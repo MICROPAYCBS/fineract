@@ -110,6 +110,13 @@ email/address, `AddressData.instance(...)` 23-arg, `ClientData.instance(...)` 31
 - `fineract-provider/.../client/service/ClientIdentifierValidationService` +
   `NoOpClientIdentifierValidationService` (used by `client/service`
   `MicropayClientIdentifierValidationServiceImpl`). Injected into `ClientDataValidator`.
+- `fineract-provider/.../savings/service/DepositAccountActivationFundingService` +
+  `NoOpDepositAccountActivationFundingService` (used by `savings/service`
+  `MicropayDepositAccountActivationFundingService`: `fundingSource` `TRANSFER`/`CASH` on the FD/RD activate command).
+  Called from `DepositAccountWritePlatformServiceJpaRepositoryImpl.activateFDAccount` / `activateRDAccount` before the
+  standard linked-account/no-payment-detail funding; injected through `SavingsConfiguration`. Its extra parameters are
+  accepted by the new `DepositAccountTransactionDataValidator.validateActivation(command, additionalParameters)`
+  overload (the one-argument form is unchanged).
 - `CommandSourceService` (+5) maker-checker hook, `CommandStrategyProvider` (+2) batch strategy.
   After 1.15.0, `CommandSourceService` threads `JsonCommand` into `validateMakerChecker` so the
   hook still receives the command extracted from `processCommandAndSaveResult`.
@@ -267,7 +274,13 @@ FINERACT Jira ticket. Ordered by independence from Micropay-specific code.
 | 15 | `LoanChargeAssembler.createNewFromJson`, `LoanChargeService.update(loanCharge, amount, dueDate, numberOfRepayments)` | tiered *flat* charges (fork feature, `Charge.isTiered()`) added to a loan via `POST /loans/{id}/charges` used `0` as the tier lookup base and always resolved the first band; both paths now use the loan principal (or the `principal` parameter). Found by `TieredChargesTest` during §6. | uncommitted (Oct 2026) |
 
 Seam PRs (also upstream candidates, zero behaviour change): the 22 `@ConditionalOnMissingBean`
-annotations in §1.1, `ApprovalWorkflowHook`, `ServerExceptionReporter`.
+annotations in §1.1, `ApprovalWorkflowHook`, `ServerExceptionReporter`, `DepositAccountActivationFundingService`.
+
+A related upstream bug is fixed only in the Micropay twin, not in place: a transfer into a recurring deposit
+(`/accounttransfers`, standing instructions) goes through `SavingsAccountDomainService.handleDeposit` and never pays
+the RD instalments or refreshes maturity/overdue figures. `MicropaySavingsAccountDomainServiceJpa.handleDeposit` now
+does that for account transfers into a `RecurringDepositAccount` (`applyTransferToRecurringDepositSchedule`).
+Upstream PR candidate: the same three calls in `SavingsAccountDomainServiceJpa.handleDeposit`.
 
 ## 5. Known debt
 

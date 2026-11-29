@@ -132,6 +132,7 @@ public class DepositAccountWritePlatformServiceJpaRepositoryImpl implements Depo
     private final HolidayRepositoryWrapper holidayRepository;
     private final WorkingDaysRepositoryWrapper workingDaysRepository;
     private final DepositAccountOnHoldTransactionRepository depositAccountOnHoldTransactionRepository;
+    private final DepositAccountActivationFundingService depositAccountActivationFundingService;
 
     @Override
     public CommandProcessingResult activateFDAccount(final Long savingsId, final JsonCommand command) {
@@ -141,7 +142,8 @@ public class DepositAccountWritePlatformServiceJpaRepositoryImpl implements Depo
                 .isSavingsInterestPostingAtCurrentPeriodEnd();
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
         final boolean postReversals = false;
-        this.depositAccountTransactionDataValidator.validateActivation(command);
+        this.depositAccountTransactionDataValidator.validateActivation(command,
+                this.depositAccountActivationFundingService.supportedActivationParameters());
         final MathContext mc = MathContext.DECIMAL64;
         final FixedDepositAccount account = (FixedDepositAccount) this.depositAccountAssembler.assembleFrom(savingsId,
                 DepositAccountType.FIXED_DEPOSIT);
@@ -161,7 +163,9 @@ public class DepositAccountWritePlatformServiceJpaRepositoryImpl implements Depo
                 final PortfolioAccountData portfolioAccountData = this.accountAssociationsReadPlatformService
                         .retriveSavingsLinkedAssociation(savingsId);
 
-                if (portfolioAccountData == null) {
+                if (this.depositAccountActivationFundingService.fundActivation(account, amountForDeposit, command, fmt)) {
+                    // opening deposit posted by the custom funding service
+                } else if (portfolioAccountData == null) {
                     final PaymentDetail paymentDetail = null;
                     this.depositAccountDomainService.handleFDDeposit(account, fmt, account.getActivationDate(),
                             amountForDeposit.getAmount(), paymentDetail);
@@ -248,7 +252,8 @@ public class DepositAccountWritePlatformServiceJpaRepositoryImpl implements Depo
                 .isSavingsInterestPostingAtCurrentPeriodEnd();
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
         final boolean postReversals = false;
-        this.depositAccountTransactionDataValidator.validateActivation(command);
+        this.depositAccountTransactionDataValidator.validateActivation(command,
+                this.depositAccountActivationFundingService.supportedActivationParameters());
 
         final RecurringDepositAccount account = (RecurringDepositAccount) this.depositAccountAssembler.assembleFrom(savingsId,
                 DepositAccountType.RECURRING_DEPOSIT);
@@ -267,7 +272,9 @@ public class DepositAccountWritePlatformServiceJpaRepositoryImpl implements Depo
             if (amountForDeposit.isGreaterThanZero()) {
                 final PortfolioAccountData portfolioAccountData = this.accountAssociationsReadPlatformService
                         .retriveSavingsLinkedAssociation(savingsId);
-                if (portfolioAccountData == null) {
+                if (this.depositAccountActivationFundingService.fundActivation(account, amountForDeposit, command, fmt)) {
+                    // opening deposit posted by the custom funding service
+                } else if (portfolioAccountData == null) {
                     this.depositAccountDomainService.handleRDDeposit(account, fmt, account.getActivationDate(),
                             amountForDeposit.getAmount(), null, isRegularTransaction);
                 } else {

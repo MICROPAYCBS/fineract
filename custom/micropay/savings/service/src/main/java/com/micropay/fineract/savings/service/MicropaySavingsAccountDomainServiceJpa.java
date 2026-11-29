@@ -49,6 +49,7 @@ import org.apache.fineract.portfolio.savings.SavingsTransactionBooleanValues;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionDTO;
 import org.apache.fineract.portfolio.savings.domain.DepositAccountOnHoldTransaction;
 import org.apache.fineract.portfolio.savings.domain.DepositAccountOnHoldTransactionRepository;
+import org.apache.fineract.portfolio.savings.domain.RecurringDepositAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountChargePaidBy;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountRepositoryWrapper;
@@ -289,6 +290,10 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
             account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
                     financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
         }
+        if (isAccountTransfer && account instanceof RecurringDepositAccount recurringDepositAccount) {
+            applyTransferToRecurringDepositSchedule(recurringDepositAccount, deposit, mc, isSavingsInterestPostingAtCurrentPeriodEnd,
+                    financialYearBeginningMonth, today);
+        }
 
         saveTransactionToGenerateTransactionId(deposit);
         this.savingsChannelLimitService.record(channelLimitHold, deposit.getId());
@@ -429,6 +434,23 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         postJournalEntries(account, existingTransactionIds, existingReversedTransactionIds, false, backdatedTxnsAllowedTill);
 
         return reversal;
+    }
+
+    /**
+     * A transfer into a recurring deposit (account transfer, standing instruction, transfer-funded activation) does not
+     * go through {@code DepositAccountDomainService.handleRDDeposit}, so apply the same bookkeeping here: pay the
+     * instalments, recompute the maturity and refresh the overdue figures. {@code handleRDDeposit} itself calls this
+     * service with {@code isAccountTransfer = false} and does this on its own.
+     */
+    static void applyTransferToRecurringDepositSchedule(final RecurringDepositAccount account, final SavingsAccountTransaction deposit,
+            final MathContext mc, final boolean isSavingsInterestPostingAtCurrentPeriodEnd, final Integer financialYearBeginningMonth,
+            final LocalDate businessDate) {
+        final boolean isPreMatureClosure = false;
+        account.updateDepositAmount(deposit.getAmount());
+        account.handleScheduleInstallments(deposit);
+        account.updateMaturityDateAndAmount(mc, isPreMatureClosure, isSavingsInterestPostingAtCurrentPeriodEnd,
+                financialYearBeginningMonth);
+        account.updateOverduePayments(businessDate);
     }
 
     private void validateCashierForCashTransactionIfEnabled(final AppUser user, final PaymentDetail paymentDetail,

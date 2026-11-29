@@ -153,15 +153,20 @@ public class DepositAccountTransactionDataValidator {
     }
 
     public void validateActivation(final JsonCommand command) {
+        validateActivation(command, Set.of());
+    }
+
+    public void validateActivation(final JsonCommand command, final Set<String> additionalParameters) {
         final String json = command.json();
 
         if (StringUtils.isBlank(json)) {
             throw new InvalidJsonException();
         }
 
+        final Set<String> supportedParameters = new HashSet<>(SavingsAccountConstant.SAVINGS_ACCOUNT_ACTIVATION_REQUEST_DATA_PARAMETERS);
+        supportedParameters.addAll(additionalParameters);
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
-        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, json,
-                SavingsAccountConstant.SAVINGS_ACCOUNT_ACTIVATION_REQUEST_DATA_PARAMETERS);
+        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, json, supportedParameters);
 
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
