@@ -1,3 +1,21 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements. Licensed under the Apache License, Version 2.0.
@@ -50,7 +68,8 @@ public class TransactionBatchAccess {
     }
 
     public TransactionBatch requireBatch(final Long batchId) {
-        final TransactionBatch batch = this.batchRepository.findById(batchId).orElseThrow(() -> new TransactionBatchNotFoundException(batchId));
+        final TransactionBatch batch = this.batchRepository.findById(batchId)
+                .orElseThrow(() -> new TransactionBatchNotFoundException(batchId));
         assertOffice(batch.getOfficeId());
         return batch;
     }
@@ -82,8 +101,8 @@ public class TransactionBatchAccess {
                 where c.entityName = 'TRANSACTIONBATCH' and c.actionName = 'SUBMIT'
                 and c.resourceId = :id and c.status = :status
                 order by c.id desc
-                """, Long.class).setParameter("id", batchId).setParameter("status", CommandProcessingResultType.AWAITING_APPROVAL.getValue())
-                .setMaxResults(1).getResultList();
+                """, Long.class).setParameter("id", batchId)
+                .setParameter("status", CommandProcessingResultType.AWAITING_APPROVAL.getValue()).setMaxResults(1).getResultList();
         return ids.isEmpty() ? null : ids.get(0);
     }
 
@@ -107,8 +126,9 @@ public class TransactionBatchAccess {
             return office;
         }
         if (!this.crossBranch.isCrossBranchTransactionEnabledForCurrentUser()) {
-            throw new TransactionBatchRuleException("branch.not.allowed", office.getName()
-                    + " is outside your branch: lines there need cross-branch servicing and the cross-office permission", officeId);
+            throw new TransactionBatchRuleException("branch.not.allowed",
+                    office.getName() + " is outside your branch: lines there need cross-branch servicing and the cross-office permission",
+                    officeId);
         }
         return office;
     }
@@ -127,10 +147,8 @@ public class TransactionBatchAccess {
         final boolean subBranch = lineOffice.getHierarchy() != null && batchOffice.getHierarchy() != null
                 && lineOffice.getHierarchy().startsWith(batchOffice.getHierarchy());
         if (!subBranch && !this.crossBranch.isCrossBranchServicingEnabled()) {
-            throw new TransactionBatchRuleException("crossbranch.disabled",
-                    "Cross-branch servicing is turned off, so a line in " + lineOffice.getName() + " cannot post from a batch in "
-                            + batchOffice.getName(),
-                    batchOfficeId, lineOfficeId);
+            throw new TransactionBatchRuleException("crossbranch.disabled", "Cross-branch servicing is turned off, so a line in "
+                    + lineOffice.getName() + " cannot post from a batch in " + batchOffice.getName(), batchOfficeId, lineOfficeId);
         }
     }
 

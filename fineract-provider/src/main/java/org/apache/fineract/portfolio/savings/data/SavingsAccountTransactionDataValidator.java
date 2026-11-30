@@ -150,7 +150,8 @@ public class SavingsAccountTransactionDataValidator {
         baseDataValidator.reset().parameter(externalIdParamName).value(externalId).ignoreIfNull().notExceedingLengthOf(100);
 
         final Integer paymentType = this.fromApiJsonHelper.extractIntegerWithLocaleNamed(paymentTypeIdParamName, element);
-        // A GL substitution already names the account, so a payment type is optional. Deposits and withdrawals still require one.
+        // A GL substitution already names the account, so a payment type is optional. Deposits and withdrawals still
+        // require one.
         if (requirePaymentType) {
             baseDataValidator.reset().parameter(paymentTypeIdParamName).value(paymentType).notNull();
         } else {
@@ -163,7 +164,8 @@ public class SavingsAccountTransactionDataValidator {
             final Long glAccountId = this.fromApiJsonHelper.extractLongNamed(glAccountIdParamName, element);
             baseDataValidator.reset().parameter(glAccountIdParamName).value(glAccountId).notNull().longGreaterThanZero();
         } else if (!requirePaymentType) {
-            // GL substitution adjustment: a GL account is optional (the stored one is kept) but must be valid when sent.
+            // GL substitution adjustment: a GL account is optional (the stored one is kept) but must be valid when
+            // sent.
             final Long glAccountId = this.fromApiJsonHelper.extractLongNamed(glAccountIdParamName, element);
             baseDataValidator.reset().parameter(glAccountIdParamName).value(glAccountId).ignoreIfNull().longGreaterThanZero();
         }

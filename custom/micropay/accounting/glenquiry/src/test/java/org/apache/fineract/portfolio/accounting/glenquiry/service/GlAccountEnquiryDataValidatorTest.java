@@ -111,7 +111,7 @@ class GlAccountEnquiryDataValidatorTest {
     void rejectsAsOfDateAlone() {
         assertThatThrownBy(
                 () -> validator.validate(GlAccountEnquiryRequest.builder().asOfDate(java.time.LocalDate.of(2026, 5, 31)).build()))
-                        .isInstanceOf(PlatformApiDataValidationException.class);
+                .isInstanceOf(PlatformApiDataValidationException.class);
     }
 
     @Test

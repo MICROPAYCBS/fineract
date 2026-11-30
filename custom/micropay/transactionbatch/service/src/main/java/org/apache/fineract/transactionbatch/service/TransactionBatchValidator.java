@@ -1,3 +1,21 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements. Licensed under the Apache License, Version 2.0.
@@ -111,21 +129,25 @@ public class TransactionBatchValidator {
         validator.reset().parameter(CURRENCY_CODE).value(currency).notBlank().notExceedingLengthOf(3);
         final BigDecimal amount = this.jsonHelper.extractBigDecimalWithLocaleNamed(AMOUNT, element);
         validator.reset().parameter(AMOUNT).value(amount).notNull().positiveAmount();
-        final String narrative = this.jsonHelper.parameterExists(NARRATIVE, element) ? this.jsonHelper.extractStringNamed(NARRATIVE, element)
+        final String narrative = this.jsonHelper.parameterExists(NARRATIVE, element)
+                ? this.jsonHelper.extractStringNamed(NARRATIVE, element)
                 : null;
         if (narrative != null) {
             validator.reset().parameter(NARRATIVE).value(narrative).notExceedingLengthOf(500);
         }
-        final String reference = this.jsonHelper.parameterExists(REFERENCE, element) ? this.jsonHelper.extractStringNamed(REFERENCE, element)
+        final String reference = this.jsonHelper.parameterExists(REFERENCE, element)
+                ? this.jsonHelper.extractStringNamed(REFERENCE, element)
                 : null;
         if (StringUtils.isNotBlank(reference)) {
             validator.reset().parameter(REFERENCE).value(reference).notExceedingLengthOf(100);
         }
         final LocalDate valueDate = this.jsonHelper.parameterExists(VALUE_DATE, element)
-                && !element.getAsJsonObject().get(VALUE_DATE).isJsonNull() ? this.jsonHelper.extractLocalDateNamed(VALUE_DATE, element) : null;
+                && !element.getAsJsonObject().get(VALUE_DATE).isJsonNull() ? this.jsonHelper.extractLocalDateNamed(VALUE_DATE, element)
+                        : null;
         throwIf(errors);
         return new ItemFields(accountType, glAccountId, savingsAccountId, officeId, side, currency, amount,
-                StringUtils.isBlank(narrative) ? null : narrative.trim(), StringUtils.isBlank(reference) ? null : reference.trim(), valueDate);
+                StringUtils.isBlank(narrative) ? null : narrative.trim(), StringUtils.isBlank(reference) ? null : reference.trim(),
+                valueDate);
     }
 
     public Settings parseSettings(final String json) {
@@ -174,13 +196,17 @@ public class TransactionBatchValidator {
     }
 
     public record Header(String description, boolean recurring, LocalDate effectiveDate, Integer frequencyNumber,
-            TransactionBatchFrequency frequencyUnit, LocalDate nextPostingDate, LocalDate expiryDate) {}
+            TransactionBatchFrequency frequencyUnit, LocalDate nextPostingDate, LocalDate expiryDate) {
+    }
 
     /** {@code officeId} is the GL line's branch (null: the batch's branch); customer lines ignore it. */
     public record ItemFields(String accountType, Long glAccountId, Long savingsAccountId, Long officeId, String side, String currencyCode,
-            BigDecimal amount, String narrative, String reference, LocalDate valueDate) {}
+            BigDecimal amount, String narrative, String reference, LocalDate valueDate) {
+    }
 
-    public record CurrencySetting(String currencyCode, Long clearingGlAccountId, Long suspenseGlAccountId) {}
+    public record CurrencySetting(String currencyCode, Long clearingGlAccountId, Long suspenseGlAccountId) {
+    }
 
-    public record Settings(String codePrefix, int importRowCap, List<CurrencySetting> currencies) {}
+    public record Settings(String codePrefix, int importRowCap, List<CurrencySetting> currencies) {
+    }
 }

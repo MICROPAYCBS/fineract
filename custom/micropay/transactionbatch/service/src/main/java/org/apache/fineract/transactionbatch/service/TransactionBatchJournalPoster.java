@@ -1,3 +1,21 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements. Licensed under the Apache License, Version 2.0.
@@ -28,8 +46,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * System journal entries for batch lines. A line in the batch's branch is a balanced pair there; a line in another branch
- * is bridged through the inter-branch clearing account ({@link #postAcross}). Transaction ids are TB-, TBS- and TBR-.
+ * System journal entries for batch lines. A line in the batch's branch is a balanced pair there; a line in another
+ * branch is bridged through the inter-branch clearing account ({@link #postAcross}). Transaction ids are TB-, TBS- and
+ * TBR-.
  */
 @Component
 @RequiredArgsConstructor
@@ -57,10 +76,10 @@ public class TransactionBatchJournalPoster {
     }
 
     /**
-     * Posts one line whose own account ({@code lineGlAccountId}) is in {@code lineOfficeId} against a batch-side account
-     * ({@code batchGlAccountId}: clearing, or suspense on repair) in {@code batchOfficeId}. In the same branch this is
-     * one pair; otherwise each branch gets a pair against the inter-branch clearing account, so the batch-side account
-     * stays in the batch's branch and both branches balance. All entries share {@code transactionId}.
+     * Posts one line whose own account ({@code lineGlAccountId}) is in {@code lineOfficeId} against a batch-side
+     * account ({@code batchGlAccountId}: clearing, or suspense on repair) in {@code batchOfficeId}. In the same branch
+     * this is one pair; otherwise each branch gets a pair against the inter-branch clearing account, so the batch-side
+     * account stays in the batch's branch and both branches balance. All entries share {@code transactionId}.
      */
     public String postAcross(final String transactionId, final String currencyCode, final LocalDate date, final String description,
             final String reference, final Long batchOfficeId, final Long batchGlAccountId, final Long lineOfficeId,
@@ -118,7 +137,8 @@ public class TransactionBatchJournalPoster {
     }
 
     private void save(final Office office, final String currencyCode, final String transactionId, final LocalDate date,
-            final String description, final String reference, final Long glAccountId, final JournalEntryType type, final BigDecimal amount) {
+            final String description, final String reference, final Long glAccountId, final JournalEntryType type,
+            final BigDecimal amount) {
         final GLAccount glAccount = this.glAccountRepository.findOneWithNotFoundDetection(glAccountId);
         this.journalEntryRepository.save(JournalEntry.createNew(office, null, glAccount, currencyCode, transactionId, false, date, type,
                 amount, description, null, null, reference, null, null, null, null));

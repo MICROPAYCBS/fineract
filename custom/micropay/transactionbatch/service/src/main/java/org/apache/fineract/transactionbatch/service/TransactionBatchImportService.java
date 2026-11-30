@@ -1,3 +1,21 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements. Licensed under the Apache License, Version 2.0.
@@ -120,7 +138,8 @@ public class TransactionBatchImportService {
         final String narrative = blankToNull(cell(row, 5));
         final String reference = blankToNull(cell(row, 6));
         final String valueDateText = cell(row, 7);
-        // Optional: branch external ID for a GL line in another branch than the batch. Customer lines use the holder's branch.
+        // Optional: branch external ID for a GL line in another branch than the batch. Customer lines use the holder's
+        // branch.
         final String branchExternalId = cell(row, 8);
         if (accountTypeText == null || accountNumber == null || sideText == null || amountText == null || currency == null) {
             throw new TransactionBatchRuleException("import.row", "Row " + rowNumber + " is missing a required column");
@@ -185,8 +204,8 @@ public class TransactionBatchImportService {
             this.accountRules.requireSavings(savings.getId(), side, currency);
             savingsAccountId = savings.getId();
         }
-        return new ItemFields(accountType.getCode(), glAccountId, savingsAccountId, officeId, side.getCode(), currency, amount, narrative, reference,
-                valueDate);
+        return new ItemFields(accountType.getCode(), glAccountId, savingsAccountId, officeId, side.getCode(), currency, amount, narrative,
+                reference, valueDate);
     }
 
     private List<String[]> read(final String fileName, final InputStream input) {

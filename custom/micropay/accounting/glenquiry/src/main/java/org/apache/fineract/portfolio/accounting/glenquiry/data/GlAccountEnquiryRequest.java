@@ -38,8 +38,8 @@ public class GlAccountEnquiryRequest {
     /** Result modifier only — omitted/true excludes zero balances; false includes them. Not a search criterion. */
     private final Boolean excludeZeroBalance;
     /**
-     * Balance cut-off. Null means the tenant business date. Entries on or before this day are included.
-     * Not a search criterion.
+     * Balance cut-off. Null means the tenant business date. Entries on or before this day are included. Not a search
+     * criterion.
      */
     private final LocalDate asOfDate;
     /** Chart classification 1–5. Null means every type. A search criterion. */
