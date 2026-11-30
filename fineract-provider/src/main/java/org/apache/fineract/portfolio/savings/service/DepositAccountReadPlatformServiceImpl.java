@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -81,6 +82,7 @@ import org.apache.fineract.portfolio.savings.data.DepositAccountData;
 import org.apache.fineract.portfolio.savings.data.DepositAccountInterestRateChartData;
 import org.apache.fineract.portfolio.savings.data.DepositProductData;
 import org.apache.fineract.portfolio.savings.data.FixedDepositAccountData;
+import org.apache.fineract.portfolio.savings.data.InterestRateChartPeriodData;
 import org.apache.fineract.portfolio.savings.data.RecurringDepositAccountData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountApplicationTimelineData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountChargeData;
@@ -381,7 +383,9 @@ public class DepositAccountReadPlatformServiceImpl implements DepositAccountRead
             }
 
             // retrieve chart Slabs
-            final InterestRateChartData productChartData = this.productChartReadPlatformService.retrieveActiveChartWithTemplate(productId);
+            final Collection<InterestRateChartData> productCharts = this.productChartReadPlatformService
+                    .retrieveAllWithSlabsWithTemplate(productId);
+            final InterestRateChartData productChartData = chartForTemplate(productCharts);
             final DepositAccountInterestRateChartData accountChart = DepositAccountInterestRateChartData.from(productChartData);
 
             if (depositAccountType == DepositAccountType.FIXED_DEPOSIT) {
@@ -399,9 +403,10 @@ public class DepositAccountReadPlatformServiceImpl implements DepositAccountRead
                         interestCalculationTypeOptions, interestCalculationDaysInYearTypeOptions, lockinPeriodFrequencyTypeOptions,
                         withdrawalFeeTypeOptions, transactions, charges, chargeOptions, preClosurePenalInterestOnTypeOptions,
                         periodFrequencyTypeOptions);
-                template = RecurringDepositAccountData.withInterestChartAndRecurringDetails((RecurringDepositAccountData) template,
-                        accountChart, null, null);
-
+                template = RecurringDepositAccountData
+                        .withInterestChartAndRecurringDetails((RecurringDepositAccountData) template, accountChart, null, null)
+                        .withInterestRateChartPeriods(
+                                productCharts == null ? List.of() : productCharts.stream().map(InterestRateChartPeriodData::from).toList());
             }
 
         } else {
@@ -454,6 +459,25 @@ public class DepositAccountReadPlatformServiceImpl implements DepositAccountRead
         }
 
         return template;
+    }
+
+    /**
+     * The chart a new account submitted today would get: the one covering the business date (an open-ended chart counts
+     * up to today, as on submit). Falls back to the product's latest chart so the form can still show slabs when none
+     * covers today; the chart periods on the template let the form tell that case apart.
+     */
+    private static InterestRateChartData chartForTemplate(final Collection<InterestRateChartData> charts) {
+        if (charts == null || charts.isEmpty()) {
+            return null;
+        }
+        final LocalDate today = DateUtils.getBusinessLocalDate();
+        for (final InterestRateChartData chart : charts) {
+            final LocalDate endDate = chart.endDate() == null ? today : chart.endDate();
+            if (chart.fromDate() != null && !DateUtils.isAfter(chart.fromDate(), today) && !DateUtils.isBefore(endDate, today)) {
+                return chart;
+            }
+        }
+        return DepositProductData.activeChart(charts);
     }
 
     @Override

@@ -208,6 +208,21 @@ public class RecurringDepositAccount extends SavingsAccount {
     protected BigDecimal getEffectiveInterestRateAsFraction(final MathContext mc, final LocalDate interestPostingUpToDate,
             final boolean isPreMatureClosure) {
 
+        if (this.chart == null) {
+            // No interest rate chart on the product covers the submitted date: fall back to the nominal rate, or say
+            // plainly why the rate cannot be worked out.
+            if (this.nominalAnnualInterestRate == null || this.nominalAnnualInterestRate.compareTo(BigDecimal.ZERO) == 0) {
+                final List<ApiParameterError> errors = new ArrayList<>();
+                new DataValidatorBuilder(errors).resource(RECURRING_DEPOSIT_ACCOUNT_RESOURCE_NAME).reset().parameter("submittedOnDate")
+                        .failWithCodeAndMessage("no.interest.rate.chart.for.submitted.date",
+                                "The recurring deposit product has no interest rate chart valid on " + accountSubmittedOrActivationDate()
+                                        + ". Add or extend an interest rate chart on the product to cover this date, or choose a submitted date that a chart covers.",
+                                accountSubmittedOrActivationDate());
+                throw new PlatformApiDataValidationException(errors);
+            }
+            return this.nominalAnnualInterestRate.divide(BigDecimal.valueOf(100L), mc);
+        }
+
         boolean applyPreMaturePenalty = false;
         BigDecimal penalInterest = BigDecimal.ZERO;
         LocalDate depositCloseDate = calculateMaturityDate();

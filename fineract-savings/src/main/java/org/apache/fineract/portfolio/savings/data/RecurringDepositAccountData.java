@@ -76,6 +76,10 @@ public final class RecurringDepositAccountData extends DepositAccountData {
     private final Collection<EnumOptionData> onAccountClosureOptions;
     private final Collection<PaymentTypeData> paymentTypeOptions;
 
+    // template only: the validity dates of every interest rate chart on the selected product, so a form can warn when
+    // the chosen submitted date has no chart before the application is sent
+    private Collection<InterestRateChartPeriodData> interestRateChartPeriods;
+
     // import fields
     private transient Integer rowIndex;
     private String dateFormat;
@@ -191,6 +195,11 @@ public final class RecurringDepositAccountData extends DepositAccountData {
                 totalOverdueAmount, noOfOverdueInstallments, isMandatoryDeposit, allowWithdrawal, adjustAdvanceTowardsFuturePayments,
                 isCalendarInherited, recurringFrequency, recurringFrequencyType, depositAccountData.withHoldTax,
                 depositAccountData.taxGroup);
+    }
+
+    public RecurringDepositAccountData withInterestRateChartPeriods(final Collection<InterestRateChartPeriodData> periods) {
+        this.interestRateChartPeriods = periods;
+        return this;
     }
 
     public static RecurringDepositAccountData withInterestChartAndRecurringDetails(final RecurringDepositAccountData account,

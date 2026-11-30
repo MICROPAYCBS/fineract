@@ -50,6 +50,24 @@ final class RecurringDepositAccountsApiResourceSwagger {
         @Schema(example = "small business")
         public String clientName;
         public Set<GetRecurringProductOptions> productOptions;
+
+        static final class GetRecurringInterestRateChartPeriods {
+
+            private GetRecurringInterestRateChartPeriods() {}
+
+            @Schema(example = "1")
+            public Long id;
+            @Schema(example = "RD chart 2026")
+            public String name;
+            @Schema(example = "[2026, 1, 1]")
+            public LocalDate fromDate;
+            @Schema(description = "Null when the chart is open-ended (valid up to the current business date)", example = "[2026, 12, 31]")
+            public LocalDate endDate;
+        }
+
+        @Schema(description = "Returned when productId is given: the dates each interest rate chart on the product is valid for. "
+                + "Submitting an application on a date none of them covers is rejected.")
+        public Set<GetRecurringInterestRateChartPeriods> interestRateChartPeriods;
     }
 
     @Schema(description = "GetRecurringDepositAccountsResponse")
