@@ -18,9 +18,12 @@
  */
 package org.apache.fineract.infrastructure.jobs.sequence.service;
 
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
@@ -56,8 +59,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Slf4j
@@ -66,6 +72,11 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
 
     private static final long JOB_WAIT_POLL_MS = 1000L;
     private static final long JOB_WAIT_TIMEOUT_MS = 6L * 60L * 60L * 1000L;
+    static final String NOT_STARTED_MESSAGE = "The run could not be started: the server had no free worker (it may be busy or shutting down). Start the sequence again.";
+    static final String INTERRUPTED_STEP_MESSAGE = "Interrupted: the server stopped while this step was running; its outcome is unknown.";
+    /** How often a waiting worker records that it is alive, and how long silence means its server is gone. */
+    private static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(30);
+    private static final Duration HEARTBEAT_STALE_AFTER = Duration.ofMinutes(5);
 
     private final JobSequenceRepository jobSequenceRepository;
     private final JobSequenceRunRepository jobSequenceRunRepository;
@@ -76,6 +87,7 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
     private final BusinessDateWritePlatformService businessDateWritePlatformService;
     private final ThreadPoolTaskExecutor taskExecutor;
     private final TransactionTemplate transactionTemplate;
+    private final TransactionTemplate independentTransactionTemplate;
 
     public JobSequenceExecutionServiceImpl(final JobSequenceRepository jobSequenceRepository,
             final JobSequenceRunRepository jobSequenceRunRepository, final JobSequenceRunStepRepository jobSequenceRunStepRepository,
@@ -93,6 +105,8 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
         this.businessDateWritePlatformService = businessDateWritePlatformService;
         this.taskExecutor = taskExecutor;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.independentTransactionTemplate = new TransactionTemplate(transactionManager);
+        this.independentTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
@@ -103,6 +117,7 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
         if (!sequence.isActive()) {
             throw new JobSequenceDomainRuleException("inactive", "Job sequence " + sequenceId + " is inactive", sequenceId);
         }
+        closeInterruptedRuns(sequenceId);
         if (this.jobSequenceRunRepository.existsBySequenceIdAndStatus(sequenceId, JobSequenceRunStatus.RUNNING)) {
             throw new JobSequenceDomainRuleException("already.running", "Job sequence " + sequenceId + " already has a run in progress",
                     sequenceId);
@@ -113,22 +128,57 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
         run.setTriggeredByUserId(triggeredByUserId);
         run.setStatus(JobSequenceRunStatus.RUNNING);
         run.setStartedAt(DateUtils.getAuditOffsetDateTime());
+        run.setLastHeartbeatAt(run.getStartedAt());
         this.jobSequenceRunRepository.saveAndFlush(run);
 
         final Long runId = run.getId();
         final FineractContext context = ThreadLocalContextUtil.getContext();
-        this.taskExecutor.execute(() -> {
+        final Runnable worker = () -> {
             try {
                 ThreadLocalContextUtil.init(context);
                 executeRun(runId);
             } catch (final Exception ex) {
                 log.error("Job sequence run {} failed unexpectedly", runId, ex);
-                markRunFailed(runId, describeFailure(ex));
+                try {
+                    markRunFailed(runId, "Run stopped unexpectedly: " + describeFailure(ex));
+                } catch (final Exception recordFailure) {
+                    log.error("Could not record why job sequence run {} failed", runId, recordFailure);
+                }
             } finally {
                 ThreadLocalContextUtil.reset();
             }
-        });
+        };
+        dispatchAfterCommit(runId, worker);
         return runId;
+    }
+
+    /**
+     * The worker reads the run in its own transaction, so it must not start before the run row is committed: handed to
+     * the pool straight away it can win the race and fail with "run not found", leaving the run RUNNING for good.
+     */
+    private void dispatchAfterCommit(final Long runId, final Runnable worker) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            dispatch(runId, worker);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+
+            @Override
+            public void afterCommit() {
+                dispatch(runId, worker);
+            }
+        });
+    }
+
+    /** A run the pool refuses would otherwise stay RUNNING with no reason, blocking every later run of the sequence. */
+    private void dispatch(final Long runId, final Runnable worker) {
+        try {
+            this.taskExecutor.execute(worker);
+        } catch (final RejectedExecutionException ex) { // includes TaskRejectedException
+            log.error("Job sequence run {} could not be queued", runId, ex);
+            // afterCommit still has the finished transaction bound to this thread, so the update needs its own.
+            this.independentTransactionTemplate.executeWithoutResult(status -> closeRunAsFailed(runId, NOT_STARTED_MESSAGE));
+        }
     }
 
     @Override
@@ -261,9 +311,14 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
     private Date awaitJobCompletion(final Long runId, final Long jobId, final Date previousStart, final String shortName) {
         final long deadline = System.currentTimeMillis() + JOB_WAIT_TIMEOUT_MS;
         boolean started = false;
+        long nextHeartbeat = 0L;
         while (System.currentTimeMillis() < deadline) {
             if (!isStillRunning(runId)) {
                 throw new RunNoLongerActiveException();
+            }
+            if (System.currentTimeMillis() >= nextHeartbeat) {
+                heartbeat(runId);
+                nextHeartbeat = System.currentTimeMillis() + HEARTBEAT_INTERVAL.toMillis();
             }
             final ScheduledJobDetail current = this.scheduledJobDetailRepository.findByJobId(jobId);
             if (current == null) {
@@ -286,11 +341,53 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
                 throw new JobSequenceDomainRuleException("job.interrupted", "Interrupted while waiting for job " + shortName, shortName);
             }
         }
-        throw new JobSequenceDomainRuleException("job.timeout", "Timed out waiting for scheduler job " + shortName, shortName);
+        throw new JobSequenceDomainRuleException("job.timeout", "Gave up after " + Duration.ofMillis(JOB_WAIT_TIMEOUT_MS).toHours()
+                + " hours waiting for scheduler job " + shortName + "; it may still be running", shortName);
     }
 
     private boolean isStillRunning(final Long runId) {
         return this.jobSequenceRunRepository.findById(runId).map(r -> r.getStatus() == JobSequenceRunStatus.RUNNING).orElse(false);
+    }
+
+    private void heartbeat(final Long runId) {
+        this.transactionTemplate
+                .executeWithoutResult(status -> this.jobSequenceRunRepository.touchHeartbeat(runId, DateUtils.getAuditOffsetDateTime()));
+    }
+
+    @Override
+    public void closeInterruptedRuns(final Long sequenceId) {
+        this.transactionTemplate.executeWithoutResult(status -> {
+            final OffsetDateTime staleBefore = DateUtils.getAuditOffsetDateTime().minus(HEARTBEAT_STALE_AFTER);
+            for (final JobSequenceRun run : this.jobSequenceRunRepository.findBySequenceIdAndStatus(sequenceId,
+                    JobSequenceRunStatus.RUNNING)) {
+                final OffsetDateTime lastSeen = run.getLastHeartbeatAt() != null ? run.getLastHeartbeatAt() : run.getStartedAt();
+                if (lastSeen != null && lastSeen.isAfter(staleBefore)) {
+                    continue;
+                }
+                final JobSequenceRunStep interruptedStep = run.getSteps().stream()
+                        .filter(s -> s.getStatus() == JobSequenceRunStatus.RUNNING).findFirst().orElse(null);
+                if (interruptedStep != null) {
+                    interruptedStep.setStatus(JobSequenceRunStatus.FAILED);
+                    interruptedStep.setFinishedAt(DateUtils.getAuditOffsetDateTime());
+                    interruptedStep.setErrorMessage(INTERRUPTED_STEP_MESSAGE);
+                }
+                run.setStatus(JobSequenceRunStatus.FAILED);
+                run.setFinishedAt(DateUtils.getAuditOffsetDateTime());
+                run.setErrorMessage(trimMessage(interruptedRunMessage(interruptedStep)));
+                this.jobSequenceRunRepository.saveAndFlush(run);
+                log.warn("Job sequence run {} stopped reporting progress at {}; closed it as interrupted", run.getId(), lastSeen);
+            }
+        });
+    }
+
+    static String interruptedRunMessage(final JobSequenceRunStep step) {
+        final String base = "Interrupted: the server running this sequence stopped (for example a restart or deployment)";
+        if (step == null) {
+            return base + " before the run finished. Later steps did not run.";
+        }
+        final String what = step.getJobShortName() != null ? step.getJobShortName() : step.getOperationCode();
+        return base + " during step " + step.getStepOrder() + (what == null ? "" : " (" + what + ")")
+                + ". Later steps did not run. Check whether that step finished before starting the sequence again.";
     }
 
     /** Thrown internally when the run was cancelled while a step was in progress. */
@@ -327,6 +424,7 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
         return this.transactionTemplate.execute(status -> {
             final JobSequenceRun run = this.jobSequenceRunRepository.findById(runId).orElseThrow(
                     () -> new JobSequenceDomainRuleException("run.not.found", "Job sequence run " + runId + " not found", runId));
+            run.setLastHeartbeatAt(DateUtils.getAuditOffsetDateTime());
             final JobSequenceRunStep runStep = new JobSequenceRunStep();
             runStep.setRun(run);
             runStep.setSequenceStepId(step.getId());
@@ -411,16 +509,18 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
     }
 
     private void failRun(final Long runId, final String message) {
-        this.transactionTemplate.executeWithoutResult(status -> {
-            final JobSequenceRun run = loadRun(runId);
-            if (run.getStatus() != JobSequenceRunStatus.RUNNING) {
-                return;
-            }
-            run.setStatus(JobSequenceRunStatus.FAILED);
-            run.setFinishedAt(DateUtils.getAuditOffsetDateTime());
-            run.setErrorMessage(trimMessage(message));
-            this.jobSequenceRunRepository.saveAndFlush(run);
-        });
+        this.transactionTemplate.executeWithoutResult(status -> closeRunAsFailed(runId, message));
+    }
+
+    private void closeRunAsFailed(final Long runId, final String message) {
+        final JobSequenceRun run = loadRun(runId);
+        if (run.getStatus() != JobSequenceRunStatus.RUNNING) {
+            return;
+        }
+        run.setStatus(JobSequenceRunStatus.FAILED);
+        run.setFinishedAt(DateUtils.getAuditOffsetDateTime());
+        run.setErrorMessage(trimMessage(message));
+        this.jobSequenceRunRepository.saveAndFlush(run);
     }
 
     private void markRunFailed(final Long runId, final String message) {

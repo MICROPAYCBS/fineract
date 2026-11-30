@@ -29,4 +29,10 @@ public interface JobSequenceExecutionService {
      * Executes all enabled steps for an existing run (used by async worker and tests).
      */
     void executeRun(Long runId);
+
+    /**
+     * Closes RUNNING runs of the sequence whose worker stopped reporting progress (its server restarted or crashed) as
+     * FAILED, with a reason the user can read on the run.
+     */
+    void closeInterruptedRuns(Long sequenceId);
 }

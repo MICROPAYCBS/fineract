@@ -29,6 +29,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -66,9 +67,12 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 class JobSequenceExecutionServiceImplTest {
@@ -237,6 +241,90 @@ class JobSequenceExecutionServiceImplTest {
 
         assertThat(runId).isEqualTo(55L);
         assertThat(queued.get()).isNotNull();
+    }
+
+    @Test
+    void startExecutionQueuesWorkerOnlyAfterTheRunIsCommitted() {
+        final JobSequence sequence = sequenceWithSteps();
+        when(this.jobSequenceRepository.findByIdWithSteps(1L)).thenReturn(Optional.of(sequence));
+        when(this.jobSequenceRunRepository.existsBySequenceIdAndStatus(1L, JobSequenceRunStatus.RUNNING)).thenReturn(false);
+        when(this.jobSequenceRunRepository.saveAndFlush(any(JobSequenceRun.class))).thenAnswer(inv -> {
+            final JobSequenceRun run = inv.getArgument(0);
+            run.setId(56L);
+            return run;
+        });
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            this.underTest.startExecution(1L, 9L);
+            verify(this.taskExecutor, never()).execute(any());
+
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(this.taskExecutor).execute(any(Runnable.class));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void runWhoseServerStoppedIsClosedWithTheInterruptedStep() {
+        final JobSequenceRun run = runningRun(sequenceWithSteps());
+        run.setStartedAt(OffsetDateTime.now().minusHours(2));
+        run.setLastHeartbeatAt(OffsetDateTime.now().minusMinutes(20));
+        final JobSequenceRunStep done = new JobSequenceRunStep();
+        done.setStepOrder(1);
+        done.setStatus(JobSequenceRunStatus.COMPLETED);
+        final JobSequenceRunStep interrupted = new JobSequenceRunStep();
+        interrupted.setStepOrder(2);
+        interrupted.setJobShortName("GLBS");
+        interrupted.setStatus(JobSequenceRunStatus.RUNNING);
+        run.getSteps().add(done);
+        run.getSteps().add(interrupted);
+        when(this.jobSequenceRunRepository.findBySequenceIdAndStatus(1L, JobSequenceRunStatus.RUNNING)).thenReturn(List.of(run));
+
+        this.underTest.closeInterruptedRuns(1L);
+
+        assertThat(run.getStatus()).isEqualTo(JobSequenceRunStatus.FAILED);
+        assertThat(run.getErrorMessage()).startsWith("Interrupted: the server running this sequence stopped")
+                .contains("during step 2 (GLBS)");
+        assertThat(interrupted.getStatus()).isEqualTo(JobSequenceRunStatus.FAILED);
+        assertThat(interrupted.getErrorMessage()).isEqualTo(JobSequenceExecutionServiceImpl.INTERRUPTED_STEP_MESSAGE);
+        assertThat(done.getStatus()).isEqualTo(JobSequenceRunStatus.COMPLETED);
+    }
+
+    @Test
+    void runWithARecentHeartbeatIsLeftRunning() {
+        final JobSequenceRun run = runningRun(sequenceWithSteps());
+        run.setStartedAt(OffsetDateTime.now().minusHours(2));
+        run.setLastHeartbeatAt(OffsetDateTime.now().minusSeconds(40));
+        when(this.jobSequenceRunRepository.findBySequenceIdAndStatus(1L, JobSequenceRunStatus.RUNNING)).thenReturn(List.of(run));
+
+        this.underTest.closeInterruptedRuns(1L);
+
+        assertThat(run.getStatus()).isEqualTo(JobSequenceRunStatus.RUNNING);
+        verify(this.jobSequenceRunRepository, never()).saveAndFlush(any(JobSequenceRun.class));
+    }
+
+    @Test
+    void runThatTheWorkerPoolRejectsIsFailedWithAReason() {
+        final JobSequence sequence = sequenceWithSteps();
+        final JobSequenceRun run = runningRun(sequence);
+        when(this.jobSequenceRepository.findByIdWithSteps(1L)).thenReturn(Optional.of(sequence));
+        when(this.jobSequenceRunRepository.existsBySequenceIdAndStatus(1L, JobSequenceRunStatus.RUNNING)).thenReturn(false);
+        when(this.jobSequenceRunRepository.saveAndFlush(any(JobSequenceRun.class))).thenAnswer(inv -> {
+            final JobSequenceRun saved = inv.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(run.getId());
+            }
+            return saved;
+        });
+        when(this.jobSequenceRunRepository.findByIdWithSteps(run.getId())).thenReturn(Optional.of(run));
+        doThrow(new TaskRejectedException("pool shut down")).when(this.taskExecutor).execute(any(Runnable.class));
+
+        this.underTest.startExecution(1L, 9L);
+
+        assertThat(run.getStatus()).isEqualTo(JobSequenceRunStatus.FAILED);
+        assertThat(run.getErrorMessage()).isEqualTo(JobSequenceExecutionServiceImpl.NOT_STARTED_MESSAGE);
     }
 
     @Test

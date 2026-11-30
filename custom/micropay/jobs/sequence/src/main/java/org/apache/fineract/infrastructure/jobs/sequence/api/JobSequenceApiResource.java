@@ -47,6 +47,8 @@ import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer
 import org.apache.fineract.infrastructure.jobs.sequence.data.JobSequenceData;
 import org.apache.fineract.infrastructure.jobs.sequence.data.JobSequenceRequest;
 import org.apache.fineract.infrastructure.jobs.sequence.data.JobSequenceRunData;
+import org.apache.fineract.infrastructure.jobs.sequence.domain.JobSequenceRunStatus;
+import org.apache.fineract.infrastructure.jobs.sequence.service.JobSequenceExecutionService;
 import org.apache.fineract.infrastructure.jobs.sequence.service.JobSequenceReadPlatformService;
 import org.springframework.stereotype.Component;
 
@@ -62,6 +64,7 @@ public class JobSequenceApiResource {
             + "{ commandId, resourceId, rollbackTransaction: true } and a held create's resourceId does not exist yet.";
 
     private final JobSequenceReadPlatformService readPlatformService;
+    private final JobSequenceExecutionService executionService;
     private final ToApiJsonSerializer<JobSequenceRequest> toApiJsonSerializer;
     private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
 
@@ -167,7 +170,17 @@ public class JobSequenceApiResource {
     @ApiResponse(responseCode = "404", description = "No sequence with this id (error.msg.job.sequence.not.found).")
     public List<JobSequenceRunData> retrieveRuns(
             @PathParam("sequenceId") @Parameter(description = "Job sequence id", example = "1") final Long sequenceId) {
+        final List<JobSequenceRunData> runs = this.readPlatformService.retrieveRuns(sequenceId);
+        if (runs.stream().noneMatch(JobSequenceApiResource::isRunning)) {
+            return runs;
+        }
+        this.executionService.closeInterruptedRuns(sequenceId);
         return this.readPlatformService.retrieveRuns(sequenceId);
+    }
+
+    /** A RUNNING run whose server died is closed here, so the person looking at it sees why it stopped. */
+    private static boolean isRunning(final JobSequenceRunData run) {
+        return JobSequenceRunStatus.RUNNING.name().equals(run.getStatus());
     }
 
     @GET
@@ -180,6 +193,11 @@ public class JobSequenceApiResource {
     public JobSequenceRunData retrieveRun(
             @PathParam("sequenceId") @Parameter(description = "Job sequence id", example = "1") final Long sequenceId,
             @PathParam("runId") @Parameter(description = "Run id", example = "10") final Long runId) {
+        final JobSequenceRunData run = this.readPlatformService.retrieveRun(sequenceId, runId);
+        if (!isRunning(run)) {
+            return run;
+        }
+        this.executionService.closeInterruptedRuns(sequenceId);
         return this.readPlatformService.retrieveRun(sequenceId, runId);
     }
 

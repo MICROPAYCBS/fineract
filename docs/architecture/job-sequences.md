@@ -45,6 +45,20 @@ Base: `/v1/jobsequences`
 
 Execute starts an async run and returns `resourceId` = sequence id, `subResourceId` = run id. Poll run status until `COMPLETED` or `FAILED`. Only one `RUNNING` run per sequence is allowed.
 
+### Why a run failed
+
+Every `FAILED` run carries a one-line `errorMessage`, and the step that failed carries its own. No stack traces; those are in the server log.
+
+| Cause | Run `errorMessage` |
+|-------|--------------------|
+| A step failed | `Step N: <reason>`; for a scheduler job, the job's own recorded error |
+| Scheduler job never finished | `Step N: Gave up after 6 hours waiting for scheduler job X; it may still be running` |
+| Server restarted or crashed mid-run | `Interrupted: the server running this sequence stopped … during step N (X) …` |
+| Server could not take the run | `The run could not be started: the server had no free worker …` |
+| Anything unexpected | `Run stopped unexpectedly: <reason>` |
+
+A running worker records a heartbeat (`last_heartbeat_at`) at least every 30 seconds. A `RUNNING` run with no heartbeat for 5 minutes is closed as interrupted when its runs are read or the sequence is executed again. This is safe with several nodes, because a live run on another node keeps its heartbeat fresh.
+
 ## RFP mapping (EOD / EOM / EOY)
 
 | Requirement | Phase 1 (sequences) | Later |

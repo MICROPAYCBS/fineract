@@ -64,6 +64,10 @@ public class JobSequenceRun extends AbstractPersistableCustom<Long> {
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
 
+    /** Refreshed by the worker while it runs; a RUNNING run that stops refreshing it was interrupted. */
+    @Column(name = "last_heartbeat_at")
+    private OffsetDateTime lastHeartbeatAt;
+
     @OneToMany(mappedBy = "run", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("stepOrder ASC")
     private List<JobSequenceRunStep> steps = new ArrayList<>();
