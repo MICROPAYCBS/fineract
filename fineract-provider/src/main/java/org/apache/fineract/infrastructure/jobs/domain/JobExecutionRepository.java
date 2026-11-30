@@ -18,6 +18,7 @@
  */
 package org.apache.fineract.infrastructure.jobs.domain;
 
+import static org.springframework.batch.core.BatchStatus.ABANDONED;
 import static org.springframework.batch.core.BatchStatus.COMPLETED;
 import static org.springframework.batch.core.BatchStatus.FAILED;
 import static org.springframework.batch.core.BatchStatus.STARTED;
@@ -185,6 +186,26 @@ public class JobExecutionRepository {
                     WHERE
                         JOB_EXECUTION_ID = :jobExecutionId
                 """, Map.of("status", FAILED.name(), "jobExecutionId", stuckJobId));
+    }
+
+    /**
+     * Closes an orphaned execution (and its still-active steps) as ABANDONED so it is neither restarted nor picked up
+     * as stuck again.
+     */
+    public void markExecutionAbandoned(Long jobExecutionId) {
+        final LocalDateTime now = DateUtils.getLocalDateTimeOfSystem();
+        final Map<String, Object> params = Map.of("status", ABANDONED.name(), "jobExecutionId", jobExecutionId, "now", now,
+                "activeStatuses", ACTIVE_STEP_STATUSES);
+        namedParameterJdbcTemplate.update("""
+                    UPDATE BATCH_STEP_EXECUTION
+                    SET STATUS = :status, EXIT_CODE = :status, END_TIME = :now, LAST_UPDATED = :now
+                    WHERE JOB_EXECUTION_ID = :jobExecutionId AND STATUS IN (:activeStatuses)
+                """, params);
+        namedParameterJdbcTemplate.update("""
+                    UPDATE BATCH_JOB_EXECUTION
+                    SET STATUS = :status, EXIT_CODE = :status, END_TIME = :now, LAST_UPDATED = :now
+                    WHERE JOB_EXECUTION_ID = :jobExecutionId AND STATUS IN (:activeStatuses)
+                """, params);
     }
 
     public LocalDate getBusinessDateOfRunningJobByExecutionParameter(String jobName, String jobCustomParamKeyName, String parameterKeyName,

@@ -19,6 +19,7 @@
 package org.apache.fineract.infrastructure.jobs.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -38,7 +39,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
 import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.launch.JobRestartException;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -58,6 +61,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 public class StuckJobExecutorServiceImplTest {
 
     private static final String JOB_NAME = "LOAN_COB";
+    private static final String TASKLET_JOB_NAME = "UPDATE_GL_BALANCE_SNAPSHOTS";
     private static final String PARTITIONER_STEP = LoanCOBConstant.LOAN_COB_PARTITIONER_STEP;
     private static final Duration STUCK_PARTITION_TIMEOUT = Duration.ofMinutes(10);
 
@@ -144,15 +148,47 @@ public class StuckJobExecutorServiceImplTest {
         assertThat(jobExecutionRepository.getActivePartitionsCount(jobExecutionId, PARTITIONER_STEP)).isEqualTo(1L);
     }
 
+    @Test
+    public void startedExecutionOfAnAlreadyCompleteInstanceIsAbandonedInsteadOfFailingStartup() throws Exception {
+        long jobExecutionId = insertStartedJobExecution(TASKLET_JOB_NAME);
+        long step = insertStep(jobExecutionId, TASKLET_JOB_NAME, "STARTED", minutesAgo(30));
+        when(jobOperator.restart(any(JobExecution.class))).thenThrow(new JobRestartException("Illegal state",
+                new JobInstanceAlreadyCompleteException("A job instance already exists and is complete")));
+
+        service.resumeStuckJob(TASKLET_JOB_NAME);
+
+        assertThat(statusOf(step)).isEqualTo("ABANDONED");
+        assertThat(jobStatusOf(jobExecutionId)).isEqualTo("ABANDONED");
+        assertThat(jobExecutionRepository.getStuckJobIdsByJobName(TASKLET_JOB_NAME)).isEmpty();
+    }
+
+    @Test
+    public void otherRestartFailuresStillSurface() throws Exception {
+        long jobExecutionId = insertStartedJobExecution(TASKLET_JOB_NAME);
+        when(jobOperator.restart(any(JobExecution.class))).thenThrow(new JobRestartException("boom"));
+
+        assertThatThrownBy(() -> service.resumeStuckJob(TASKLET_JOB_NAME)).isInstanceOf(RuntimeException.class)
+                .hasCauseInstanceOf(JobRestartException.class);
+        assertThat(jobStatusOf(jobExecutionId)).isEqualTo("STARTED");
+    }
+
+    private String jobStatusOf(long jobExecutionId) {
+        return jdbc.queryForObject("SELECT STATUS FROM BATCH_JOB_EXECUTION WHERE JOB_EXECUTION_ID = ?", String.class, jobExecutionId);
+    }
+
     private LocalDateTime minutesAgo(long minutes) {
         return DateUtils.getLocalDateTimeOfSystem().minusMinutes(minutes);
     }
 
     private long insertStartedJobExecution() {
+        return insertStartedJobExecution(JOB_NAME);
+    }
+
+    private long insertStartedJobExecution(String jobName) {
         long instanceId = nextId++;
         long executionId = nextId++;
-        jdbc.update("INSERT INTO BATCH_JOB_INSTANCE (JOB_INSTANCE_ID, VERSION, JOB_NAME, JOB_KEY) VALUES (?, 0, ?, ?)", instanceId,
-                JOB_NAME, "key" + instanceId);
+        jdbc.update("INSERT INTO BATCH_JOB_INSTANCE (JOB_INSTANCE_ID, VERSION, JOB_NAME, JOB_KEY) VALUES (?, 0, ?, ?)", instanceId, jobName,
+                "key" + instanceId);
         jdbc.update("""
                 INSERT INTO BATCH_JOB_EXECUTION (JOB_EXECUTION_ID, VERSION, JOB_INSTANCE_ID, CREATE_TIME, START_TIME, STATUS, LAST_UPDATED)
                 VALUES (?, 0, ?, ?, ?, 'STARTED', ?)

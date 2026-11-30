@@ -27,6 +27,7 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.jobs.data.partitionedjobs.PartitionedJob;
 import org.apache.fineract.infrastructure.jobs.domain.JobExecutionRepository;
 import org.springframework.batch.core.job.JobExecution;
+import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.launch.NoSuchJobExecutionException;
 import org.springframework.batch.core.repository.JobRepository;
@@ -64,8 +65,32 @@ public class StuckJobExecutorServiceImpl implements StuckJobExecutorService {
         try {
             jobOperator.restart(getJobExecutionOrFail(stuckJobId));
         } catch (Exception e) {
+            if (isInstanceAlreadyComplete(e)) {
+                abandonOrphanedExecution(stuckJobId);
+                return;
+            }
             throw new RuntimeException("Exception while handling a stuck job", e);
         }
+    }
+
+    /**
+     * A STARTED execution whose instance already finished (another execution of it COMPLETED or was ABANDONED) is a
+     * leftover of a killed node, not work to resume: Spring Batch will never restart it, so without this it is retried,
+     * and reported, on every startup.
+     */
+    private static boolean isInstanceAlreadyComplete(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof JobInstanceAlreadyCompleteException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void abandonOrphanedExecution(Long stuckJobId) {
+        requiresNewTransactionJdbcTemplate.executeWithoutResult(status -> jobExecutionRepository.markExecutionAbandoned(stuckJobId));
+        log.warn("Job execution {} was left STARTED but its job instance is already complete; marked it ABANDONED instead of restarting",
+                stuckJobId);
     }
 
     /**
