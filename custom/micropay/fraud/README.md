@@ -5,6 +5,7 @@ Fineract streams every money movement out to the fraud engine, and analysts or t
 - `service`: fraud hold API, command handlers, validation and JDBC storage (package `org.apache.fineract.fraud`).
 - `starter`: auto-configuration, `micropay-fraud.properties` and the Liquibase changelogs.
 - `engine`: the fraud engine, a separate Spring Boot service that scores every transaction, screens clients against sanctions lists, and raises alerts (see [Fraud engine](#fraud-engine) and [Watchlist screening](#watchlist-screening)). It is not part of the Fineract jar or image.
+- `local`: a Docker Compose file with Kafka and the engine's database for a developer machine (see [Run it locally](#run-it-locally)).
 
 `fineract.module.fraud.enabled` (`FINERACT_MODULE_FRAUD_ENABLED`, default `true`) switches the hold API off for a deployment.
 
@@ -212,3 +213,133 @@ POST /api/v1/watchlist/check
 - A name in another script (for example Cyrillic or Arabic) only matches a listed name in the same script; there is no transliteration yet.
 - Screening covers client names only, not guarantors, signatories or transfer counterparties.
 - Matching is name-based and tuned to favour recall; expect analysts to clear common-name false positives.
+
+## Run it locally
+
+The whole chain on one machine: Fineract publishes events to Kafka, the engine scores them and raises alerts, and the staff app (`apps/web` in mifos-web-next) shows them under **Fraud**. The commands are for PowerShell on Windows, run from the Fineract repository root; the same steps work in a POSIX shell with `export` in place of `$env:`.
+
+| Part | Port | Started with |
+| --- | --- | --- |
+| Kafka (single node, KRaft) | 9092 | `local/compose.yml` |
+| Engine database (`fraud_engine`) | 5433 | `local/compose.yml` |
+| Fineract | 8443 | `gradlew :custom:micropay:app:boot:devRun` |
+| Fraud engine | 8090 | `java -jar` on the engine's bootJar |
+| Staff app | 3000 | `pnpm dev` in mifos-web-next `apps/web` |
+
+You need JDK 25, Docker Desktop, Node with pnpm, and the PostgreSQL on `localhost:5432` that Fineract normally runs against. Fineract does not start without it ("Connection to localhost:5432 refused"); on Windows that is usually the `postgresql-x64-18` service, which only an administrator can start. With everything running the machine needs about 6 GB of free memory.
+
+### 1. Kafka and the engine database
+
+```powershell
+docker compose -f custom/micropay/fraud/local/compose.yml up -d
+```
+
+This starts `micropay-kafka` on 9092 and `micropay-fraud-db` (PostgreSQL 18, `postgres`/`postgres`, database `fraud_engine`) on 5433. Both keep their data in Docker volumes and restart with Docker Desktop. If the first image pull fails with "no such host", Docker Desktop's network was not ready yet; run the command again.
+
+To keep the engine's tables in the PostgreSQL you already have instead, run `CREATE DATABASE fraud_engine;` there, start only Kafka (`... up -d kafka`) and point `FRAUD_DB_URL` at port 5432 in step 3.
+
+No topic needs to be created: Fineract creates `external-events` (10 partitions) when it starts.
+
+### 2. Fineract with events going to Kafka
+
+In the PowerShell window you start Fineract from (after your usual TLS keystore settings, if you use your own):
+
+```powershell
+$env:FINERACT_EXTERNAL_EVENTS_ENABLED = 'true'
+$env:FINERACT_EXTERNAL_EVENTS_KAFKA_ENABLED = 'true'
+$env:FINERACT_EXTERNAL_EVENTS_KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
+$env:FINERACT_EXTERNAL_EVENTS_KAFKA_TOPIC_NAME = 'external-events'
+.\gradlew.bat :custom:micropay:app:boot:devRun
+```
+
+It is up when the log shows `Started ServerApplication` (about 3 minutes including the compile). On a machine short of memory, cap the Gradle daemon for this run with `"-Dorg.gradle.jvmargs=-Xmx4g <the other flags from gradle.properties>"` and `--max-workers=2`; `gradle.properties` asks for 12 GB.
+
+The events the engine needs are switched on by the module's changelog. The "Send Asynchronous Events" job is what actually sends them; it runs every minute and is active by default. To check:
+
+```powershell
+curl.exe -s -k -u mifos:password -H "Fineract-Platform-TenantId: default" https://localhost:8443/fineract-provider/api/v1/jobs
+```
+
+### 3. The fraud engine
+
+Build it once (and after engine changes):
+
+```powershell
+.\gradlew.bat :custom:micropay:fraud:engine:bootJar -x test
+```
+
+The engine calls Fineract over HTTPS, so its JVM has to trust Fineract's self-signed certificate. Make a truststore from the JDK's own (so the sanctions list downloads keep working) plus the certificate Fineract presents. Keep it outside the repository:
+
+```powershell
+$ts = "$env:USERPROFILE\.fineract\fraud-engine-truststore.jks"
+$jdk = Split-Path -Parent (Split-Path -Parent (Get-Command java).Source)
+Copy-Item "$jdk\lib\security\cacerts" $ts
+keytool -printcert -sslserver localhost:8443 -rfc | Out-File -Encoding ascii "$env:TEMP\fineract.pem"
+keytool -importcert -noprompt -alias fineract-localhost -file "$env:TEMP\fineract.pem" -keystore $ts -storepass changeit
+```
+
+Redo the import whenever Fineract's certificate changes. Then start the engine. `FRAUD_API_KEY` is any long random value; the staff app sends the same value (step 4).
+
+```powershell
+$env:FRAUD_API_KEY = '<a long random value>'
+$env:FRAUD_DB_URL = 'jdbc:postgresql://localhost:5433/fraud_engine'
+$env:FRAUD_DB_USERNAME = 'postgres'
+$env:FRAUD_DB_PASSWORD = 'postgres'
+$env:FRAUD_FINERACT_ENABLED = 'true'
+$env:FRAUD_FINERACT_USERNAME = 'mifos'
+$env:FRAUD_FINERACT_PASSWORD = 'password'
+java -Xmx512m "-Djavax.net.ssl.trustStore=$ts" "-Djavax.net.ssl.trustStorePassword=changeit" -jar custom/micropay/fraud/engine/build/libs/micropay-fraud-engine-<version>.jar
+```
+
+Quote the `-D` arguments: PowerShell splits them at the dot otherwise, and Java fails with "Could not find or load main class". The engine is up after about 20 seconds (`Started FraudEngineApplication`), creates its `fe_*` tables on first start, and starts downloading the sanctions lists. Check it with:
+
+```powershell
+curl.exe -s -H "X-API-Key: <the same value>" http://localhost:8090/api/v1/alerts
+curl.exe -s -H "X-API-Key: <the same value>" http://localhost:8090/api/v1/watchlist/sources
+```
+
+Without the header the API answers 401. A list whose download fails shows its error in `watchlist/sources` and on the Watchlists page; the others still load. If OFAC cannot be reached from your network, download `SDN.XML` yourself and set `FRAUD_WATCHLIST_OFAC_URL` to its path.
+
+### 4. The staff app
+
+In mifos-web-next `apps/web/.env.local`:
+
+```properties
+FRAUD_ENGINE_URL=http://localhost:8090
+FRAUD_ENGINE_API_KEY=<the same value as FRAUD_API_KEY>
+```
+
+Then start the app:
+
+```powershell
+cd <mifos-web-next>\apps\web
+pnpm dev
+```
+
+`pnpm dev` accepts Fineract's self-signed certificate on its own (Node prints a `NODE_TLS_REJECT_UNAUTHORIZED` warning once). With `FINERACT_STRICT_TLS=true` it checks certificates; then set `$env:NODE_EXTRA_CA_CERTS = "$env:TEMP\fineract.pem"` (the PEM file from step 3) before `pnpm dev`.
+
+On the sign-in page, add a server with URL `https://localhost:8443/fineract-provider/api/v1` and tenant `default` (the tenant box is already filled in; typing over it without clearing it gives `defaultdefault` and sign-in fails with HTTP 400). Sign in with a user that has `READ_FRAUD_HOLD` or `ALL_FUNCTIONS`, then open **Fraud**: overview, alerts, watchlists and reports.
+
+### 5. Smoke test
+
+Two checks that exercise the whole chain. Alerts appear within about a minute, after the next run of the "Send Asynchronous Events" job.
+
+1. **Transaction alert.** Create a client, a savings product and a savings account, approve and activate the account, deposit an amount, then withdraw 80% or more of it within the hour. The withdrawal raises a `RAPID_IN_OUT` alert (in USD, 5,000 in and 4,500 out scores 81, high, with `FIRST_LARGE_AMOUNT` and `NEW_CLIENT_HIGH_VALUE`).
+2. **Watchlist alert.** Pick a name from a list that loaded (`POST /api/v1/watchlist/check` or the Watchlists page shows whether it matches) and create a client with it. A `WATCHLIST` alert follows, with the matched entries.
+
+Micropay's own validation applies to the test data: a person client needs at least one identifier and a `Mobile` and an `Email` contact, and savings deposits and withdrawals need a `paymentTypeId`. A minimal client:
+
+```json
+{
+  "officeId": 1, "legalFormId": 1, "firstname": "Fraud", "lastname": "Test",
+  "active": true, "activationDate": "02 December 2026", "submittedOnDate": "02 December 2026",
+  "dateFormat": "dd MMMM yyyy", "locale": "en",
+  "clientIdentifiers": [{ "documentTypeId": 4, "documentKey": "FT-0001", "status": "Active" }],
+  "contacts": [
+    { "contactTypeId": 1, "contactValue": "+256700000001", "primary": true },
+    { "contactTypeId": 2, "contactValue": "fraud.test@example.test", "primary": false }
+  ]
+}
+```
+
+`documentTypeId` is a value of the `Customer Identifier` code (`GET /codes/1/codevalues`); one that is not a national ID avoids the ID number format check.
