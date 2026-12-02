@@ -19,9 +19,11 @@
 package com.micropay.fraud.engine.watchlist;
 
 import com.micropay.fraud.engine.alert.AlertRepository;
+import com.micropay.fraud.engine.alert.AlertType;
 import com.micropay.fraud.engine.alert.WatchlistMatchData;
 import com.micropay.fraud.engine.config.FraudEngineProperties;
 import com.micropay.fraud.engine.fineract.FineractClient;
+import com.micropay.fraud.engine.notify.AlertRaised;
 import com.micropay.fraud.engine.rule.RuleHit;
 import com.micropay.fraud.engine.scoring.Severity;
 import com.micropay.fraud.engine.store.ClientProfileRepository;
@@ -37,6 +39,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,17 +61,19 @@ public class WatchlistService {
     private final AlertRepository alerts;
     private final FineractClient fineract;
     private final FraudEngineProperties.Watchlist config;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
     private final AtomicReference<WatchlistIndex> index = new AtomicReference<>();
     private final Object alertLock = new Object();
 
     public WatchlistService(WatchlistRepository lists, ClientProfileRepository clients, AlertRepository alerts, FineractClient fineract,
-            FraudEngineProperties properties, Clock clock) {
+            FraudEngineProperties properties, ApplicationEventPublisher events, Clock clock) {
         this.lists = lists;
         this.clients = clients;
         this.alerts = alerts;
         this.fineract = fineract;
         this.config = properties.watchlist();
+        this.events = events;
         this.clock = clock;
     }
 
@@ -136,6 +141,8 @@ public class WatchlistService {
         final Long alertId = alerts.insertWatchlist(subject.tenantId(), subject.clientId(), top, severity, reasons, rows, now);
         log.info("Watchlist alert {} for client {} of tenant {}: {} listed entries matched, best {} {} (score {})", alertId,
                 subject.clientId(), subject.tenantId(), matches.size(), matches.get(0).entry().source(), matches.get(0).entry().uid(), top);
+        events.publishEvent(new AlertRaised(alertId, subject.tenantId(), AlertType.WATCHLIST, severity, top, subject.clientId(),
+                reasons.get(0).detail()));
         maybeHold(alertId, subject, matches.get(0));
         return alertId;
     }

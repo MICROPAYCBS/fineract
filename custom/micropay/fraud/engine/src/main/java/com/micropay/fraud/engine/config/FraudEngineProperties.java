@@ -18,6 +18,7 @@
  */
 package com.micropay.fraud.engine.config;
 
+import com.micropay.fraud.engine.scoring.Severity;
 import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.List;
@@ -31,7 +32,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "fraud")
 public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZone, @DefaultValue Kafka kafka, @DefaultValue Alerts alerts,
         @DefaultValue Rules rules, @DefaultValue Anomaly anomaly, @DefaultValue Fineract fineract, @DefaultValue AutoHold autoHold,
-        @DefaultValue Api api, @DefaultValue Watchlist watchlist) {
+        @DefaultValue Api api, @DefaultValue Watchlist watchlist, @DefaultValue Notify notifications) {
 
     public record Kafka(@DefaultValue("external-events") String topic, @DefaultValue("fraud-engine") String groupId,
             @DefaultValue("true") boolean enabled) {
@@ -136,5 +137,23 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
      * Off by default. When on, a watchlist alert at {@code minScore} or above puts a fraud hold on the client.
      */
     public record WatchlistHold(@DefaultValue("false") boolean enabled, @DefaultValue("95") int minScore) {
+    }
+
+    /**
+     * Off by default. When on, each new alert at {@code minSeverity} or above is emailed to {@code to} (a
+     * comma-separated list in FRAUD_NOTIFY_TO). {@code alertUrl} is the staff app's address for one alert, with
+     * {@code {id}} where the id goes, for example https://cbs.example.com/fraud/alerts/{id}; blank leaves the link out.
+     */
+    public record Notify(@DefaultValue("false") boolean enabled, List<String> to, @DefaultValue("") String from,
+            @DefaultValue("HIGH") Severity minSeverity, @DefaultValue("") String alertUrl, @DefaultValue Smtp smtp) {
+    }
+
+    /**
+     * The mail server for alert emails. {@code startTls} upgrades a plain connection (port 587); {@code ssl} connects
+     * over TLS from the start (port 465). No username means no login.
+     */
+    public record Smtp(@DefaultValue("") String host, @DefaultValue("587") int port, @DefaultValue("") String username,
+            @DefaultValue("") String password, @DefaultValue("true") boolean startTls, @DefaultValue("false") boolean ssl,
+            @DefaultValue("10000") int timeoutMs) {
     }
 }

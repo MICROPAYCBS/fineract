@@ -94,6 +94,14 @@ All settings are in `fraud-engine.properties` and can be set by environment vari
 | `FRAUD_ALERTS_THRESHOLD` | `40` | Lowest score that raises an alert; 60 and up is medium, 80 and up is high |
 | `FRAUD_FINERACT_ENABLED`, `FRAUD_FINERACT_BASE_URL`, `FRAUD_FINERACT_USERNAME`, `FRAUD_FINERACT_PASSWORD` | off | Fineract API access, used to find the client behind an account and to place holds |
 | `FRAUD_AUTO_HOLD_ENABLED` | off | Place a `FRAUD_ENGINE` hold on the account for alerts scoring 90 or more |
+| `FRAUD_NOTIFY_ENABLED` | off | Email each new alert (transaction or watchlist) at `FRAUD_NOTIFY_MIN_SEVERITY` or above |
+| `FRAUD_NOTIFY_TO`, `FRAUD_NOTIFY_FROM` | none | Comma-separated recipients, and the sender address |
+| `FRAUD_NOTIFY_MIN_SEVERITY` | `HIGH` | `LOW`, `MEDIUM` or `HIGH` |
+| `FRAUD_NOTIFY_ALERT_URL` | none | The staff app's alert page with `{id}` for the alert id, e.g. `https://cbs.example.com/fraud/alerts/{id}`; no link when empty |
+| `FRAUD_NOTIFY_SMTP_HOST`, `FRAUD_NOTIFY_SMTP_PORT`, `FRAUD_NOTIFY_SMTP_USERNAME`, `FRAUD_NOTIFY_SMTP_PASSWORD` | port `587` | The mail server; no username means no login |
+| `FRAUD_NOTIFY_SMTP_START_TLS`, `FRAUD_NOTIFY_SMTP_SSL` | `true`, `false` | STARTTLS on port 587, or TLS from the start on port 465 |
+
+Alert emails are sent after the alert is stored, on a thread of their own, so a slow or failing mail server never delays scoring. A failed send is logged and not retried; the alert itself is unaffected. The staff app also shows the count of new high alerts on the Fraud menu and a pop-up when one arrives, so email is for analysts who are not in the app.
 
 `fraud.rules.material-amount.<currency>` is the smallest amount worth an alert (UGX 1,000,000, KES 40,000, USD 300). `fraud.rules.reporting-threshold.<currency>` is the large transaction reporting limit that the structuring rule watches (UGX 20,000,000, KES 1,000,000, USD 10,000; the UGX value still needs confirming with compliance). Other currencies use the `DEFAULT` entries.
 

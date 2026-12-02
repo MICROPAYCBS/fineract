@@ -19,6 +19,7 @@
 package com.micropay.fraud.engine.scoring;
 
 import com.micropay.fraud.engine.alert.AlertRepository;
+import com.micropay.fraud.engine.alert.AlertType;
 import com.micropay.fraud.engine.anomaly.AnomalyDetector;
 import com.micropay.fraud.engine.config.FraudEngineProperties;
 import com.micropay.fraud.engine.event.AccountType;
@@ -30,6 +31,7 @@ import com.micropay.fraud.engine.feature.BehaviourFeatures;
 import com.micropay.fraud.engine.feature.FeatureService;
 import com.micropay.fraud.engine.fineract.AccountOwnerResolver;
 import com.micropay.fraud.engine.fineract.FineractClient;
+import com.micropay.fraud.engine.notify.AlertRaised;
 import com.micropay.fraud.engine.store.ClientProfileRepository;
 import com.micropay.fraud.engine.store.ProcessedEventRepository;
 import com.micropay.fraud.engine.store.TransactionRecord;
@@ -40,6 +42,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -63,6 +66,7 @@ public class TransactionProcessor {
     private final FineractClient fineract;
     private final WatchlistService watchlist;
     private final FraudEngineProperties properties;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     /**
@@ -102,6 +106,8 @@ public class TransactionProcessor {
             final Long alertId = alerts.insert(transactionRef, event, risk, clock.instant());
             log.info("Alert {} for {} account {} of tenant {}: score {} ({})", alertId, event.accountType(), event.accountId(),
                     event.tenantId(), risk.score(), risk.reasons().get(0).code());
+            events.publishEvent(new AlertRaised(alertId, event.tenantId(), AlertType.TRANSACTION, risk.severity(), risk.score(),
+                    event.clientId(), risk.reasons().get(0).detail()));
             maybeHold(alertId, event, risk);
         }
         return Optional.of(risk);
