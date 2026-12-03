@@ -6,7 +6,14 @@ Hides clients' personal data from users who do not need it, lets permitted users
 
 `fineract.module.privacy.enabled` (`FINERACT_MODULE_PRIVACY_ENABLED`, default `true`) switches it off.
 
-Steps 1 (masking), 2 (read-access log), 3 (consent records), 4 (personal data export) and 5 (retention and erasure) are built. The encryption and backup notes are a later step.
+Steps 1 (masking), 2 (read-access log), 3 (consent records), 4 (personal data export) and 5 (retention and erasure) are built. Step 6 is documentation only: protecting the data in the deployment (encryption at rest, encrypted and tested backups, backup retention matching erasure, TLS to the databases, Kafka and the fraud engine, S3 encryption, Kafka retention, secrets).
+
+User and operator documentation (documentation repository, `content/docs`):
+
+- `administrators/system/privacy-overview.mdx`: every privacy feature in one table, and the known gaps (batch requests and PDF/Excel reports not masked, credit bureau consent not enforced, erasure not tested against accounting entries).
+- `administrators/system/privacy-controls.mdx`: permissions, what is hidden, the access log, consent, export, retention and erasure, settings and limits.
+- `administrators/system/data-protection.mdx`: data protection in deployment, with an operator checklist. *Assumption — to be confirmed by compliance/management: the operator is responsible for encryption at rest and backups; backups are kept 35 days daily and 12 months monthly; the `external-events` topic keeps events 7 days.*
+- `end-users/clients/hidden-customer-details.mdx`, `customer-consent.mdx`, `export-personal-data.mdx`, `erase-personal-data.mdx`: how staff use each feature.
 
 ## Permissions
 
