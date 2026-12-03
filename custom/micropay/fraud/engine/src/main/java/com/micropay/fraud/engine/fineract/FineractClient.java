@@ -128,6 +128,18 @@ public class FineractClient {
     /**
      * A customer whose tier in effect changed in Fineract.
      */
+    /**
+     * The tenant's fraud rules in force and the next scheduled version, as Fineract sends them
+     * (/fraud/rulesets/effective).
+     *
+     * @throws RestClientException
+     *             when Fineract cannot be reached or refuses
+     */
+    public String effectiveRuleSets(String tenantId) {
+        return restClient.get().uri("/fraud/rulesets/effective").header("Fineract-Platform-TenantId", tenantId).retrieve()
+                .body(String.class);
+    }
+
     public record RiskTierChange(Long clientId, String tier, String changedOn) {
     }
 

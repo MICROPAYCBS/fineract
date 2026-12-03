@@ -23,12 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.micropay.fraud.engine.config.FraudEngineProperties;
 import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class RiskTierTighteningTest {
 
     private static final FraudEngineProperties.Rules RULES = new FraudEngineProperties.Rules(Map.of("UGX", BigDecimal.valueOf(1_000_000)),
-            Map.of("UGX", BigDecimal.valueOf(20_000_000)), 4.0, 10, 30, 180, 0.8, 3, 30, 0, 5);
+            Map.of("UGX", BigDecimal.valueOf(20_000_000)), 4.0, 10, 30, 180, 0.8, 3, 30, 0, 5, 5, 5, Map.of(), Set.of());
     private static final FraudEngineProperties.RiskTiers TIERS = new FraudEngineProperties.RiskTiers(true, 60000, 0.5, 30, 2.0);
 
     @Test

@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: fraud rules editable at runtime. Each version of the fraud engine's rules and the large cash report
+  settings is a row of m_fraud_rule_set with its settings as JSON. A version is a DRAFT, then PENDING (sent for
+  approval), then APPROVED by a second user with the time it takes effect (effective_from_utc), or CANCELLED before
+  then. The version in force is the approved one with the latest effective time that has passed. Version 1 holds the
+  values the engine and the large cash report used before (fraud-engine.properties and micropay-fraud.properties), so
+  nothing changes on upgrade.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0008_fraud_rule_sets.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-rule-set-001" author="micropay">
+        <createTable tableName="m_fraud_rule_set">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="version_no" type="INT">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_fraud_rule_set_version"/>
+            </column>
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="settings" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="VARCHAR(300)"/>
+            <column name="effective_from_utc" type="DATETIME"/>
+            <column name="created_by" type="BIGINT"/>
+            <column name="created_on_utc" type="DATETIME"/>
+            <column name="last_modified_by" type="BIGINT"/>
+            <column name="last_modified_on_utc" type="DATETIME"/>
+            <column name="submitted_by" type="BIGINT"/>
+            <column name="submitted_on_utc" type="DATETIME"/>
+            <column name="approved_by" type="BIGINT"/>
+            <column name="approved_on_utc" type="DATETIME"/>
+            <column name="rejected_by" type="BIGINT"/>
+            <column name="rejected_on_utc" type="DATETIME"/>
+            <column name="reject_reason" type="VARCHAR(500)"/>
+            <column name="cancelled_by" type="BIGINT"/>
+            <column name="cancelled_on_utc" type="DATETIME"/>
+        </createTable>
+        <createIndex tableName="m_fraud_rule_set" indexName="idx_fraud_rule_set_effective">
+            <column name="status"/>
+            <column name="effective_from_utc"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_fraud_rule_set</sqlCheck>
+        </preConditions>
+        <insert tableName="m_fraud_rule_set">
+            <column name="version_no" valueNumeric="1"/>
+            <column name="status" value="APPROVED"/>
+            <column name="settings" value='{"schemaVersion":1,"alerts":{"threshold":40,"mediumFrom":60,"highFrom":80},"rules":{"LARGE_AMOUNT":{"enabled":true,"score":45,"zScore":4.0},"FIRST_LARGE_AMOUNT":{"enabled":true,"score":35,"materialMultiple":5},"VELOCITY_HOUR":{"enabled":true,"score":40,"count":10},"VELOCITY_DAY":{"enabled":true,"score":30,"count":30},"DORMANT_REACTIVATION":{"enabled":true,"score":50,"days":180},"RAPID_IN_OUT":{"enabled":true,"score":55,"share":0.8},"STRUCTURING":{"enabled":true,"score":60,"count":3},"NEW_CLIENT_HIGH_VALUE":{"enabled":true,"score":35,"days":30,"materialMultiple":5},"ODD_HOURS":{"enabled":true,"score":20,"fromHour":0,"toHour":5}},"anomaly":{"enabled":true,"alertFrom":0.62,"maxScore":60},"autoHold":{"enabled":false,"minScore":90},"watchlist":{"matchThreshold":85,"autoHold":{"enabled":false,"minScore":95},"sources":{"OFAC":true,"UN":true,"EU":true}},"riskTiers":{"enabled":true,"materialAmountFactor":0.5,"alertThreshold":30,"newClientDaysFactor":2.0},"notifications":{"enabled":false,"minSeverity":"HIGH","to":[]},"largeCash":{"aggregateDaily":true,"period":"DAILY","dueWorkingDays":5},"amounts":{"materialAmount":{"UGX":1000000,"KES":40000,"USD":300,"DEFAULT":1000000},"reportingThreshold":{"UGX":20000000,"KES":1000000,"USD":10000,"DEFAULT":20000000}}}'/>
+            <column name="description" value="Starting values: the settings in use before rules could be changed here"/>
+            <column name="effective_from_utc" valueDate="2000-01-01T00:00:00"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="approved_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="approved_on_utc" valueDate="${current_datetime}"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-010" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-011" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CREATE_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-012" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-013" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'DELETE_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="DELETE_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="DELETE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-014" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'SUBMIT_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="SUBMIT_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="SUBMIT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-015" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'APPROVE_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="APPROVE_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="APPROVE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-016" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REJECT_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="REJECT_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="REJECT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-rule-set-017" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CANCEL_FRAUDRULESET'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CANCEL_FRAUDRULESET"/>
+            <column name="entity_name" value="FRAUDRULESET"/>
+            <column name="action_name" value="CANCEL"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>

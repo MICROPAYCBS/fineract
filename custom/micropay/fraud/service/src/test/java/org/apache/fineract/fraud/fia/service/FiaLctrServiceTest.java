@@ -30,6 +30,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -38,6 +40,8 @@ import org.apache.fineract.fraud.fia.data.FiaReportStatus;
 import org.apache.fineract.fraud.fia.data.FiaReportType;
 import org.apache.fineract.fraud.fia.data.FiaTransactionData;
 import org.apache.fineract.fraud.fia.data.StoredFiaReport;
+import org.apache.fineract.fraud.ruleset.data.FraudRuleSettings;
+import org.apache.fineract.fraud.ruleset.service.FraudRuleSetReadService;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -63,6 +67,9 @@ class FiaLctrServiceTest {
     @Mock
     private FiaTransactionReader transactionReader;
 
+    @Mock
+    private FraudRuleSetReadService ruleSets;
+
     private FiaLctrService underTest;
 
     @BeforeEach
@@ -72,7 +79,24 @@ class FiaLctrServiceTest {
         lenient().when(user.getId()).thenReturn(SYSTEM);
         lenient().when(context.authenticatedUser()).thenReturn(user);
         lenient().when(repository.headOffice()).thenReturn(Optional.empty());
-        underTest = new FiaLctrService(context, repository, transactionReader, THRESHOLD, true, "DAILY", 5);
+        lenient().when(transactionReader.localCurrency()).thenReturn("UGX");
+        lenient().when(ruleSets.inForce()).thenReturn(FraudRuleSettings.DEFAULTS);
+        underTest = new FiaLctrService(context, repository, transactionReader, ruleSets);
+    }
+
+    @Test
+    void theLargeCashSettingsComeFromTheFraudRulesInForce() {
+        assertEquals(0, THRESHOLD.compareTo(underTest.settings().threshold()));
+        assertEquals(FiaLctrService.Period.DAILY, underTest.settings().period());
+        final JsonObject changes = JsonParser.parseString(
+                "{\"amounts\":{\"reportingThreshold\":{\"UGX\":15000000}},\"largeCash\":{\"period\":\"WEEKLY\",\"aggregateDaily\":false,\"dueWorkingDays\":3}}")
+                .getAsJsonObject();
+        when(ruleSets.inForce()).thenReturn(FraudRuleSettings.DEFAULTS.with(changes));
+        final FiaLctrService.Settings settings = underTest.settings();
+        assertEquals(0, new BigDecimal("15000000").compareTo(settings.threshold()));
+        assertEquals(FiaLctrService.Period.WEEKLY, settings.period());
+        assertEquals(false, settings.aggregateDaily());
+        assertEquals(3, settings.dueWorkingDays());
     }
 
     @Test

@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -32,7 +33,18 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "fraud")
 public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZone, @DefaultValue Kafka kafka, @DefaultValue Alerts alerts,
         @DefaultValue Rules rules, @DefaultValue Anomaly anomaly, @DefaultValue Fineract fineract, @DefaultValue AutoHold autoHold,
-        @DefaultValue Api api, @DefaultValue Watchlist watchlist, @DefaultValue Notify notifications, @DefaultValue RiskTiers riskTiers) {
+        @DefaultValue Api api, @DefaultValue Watchlist watchlist, @DefaultValue Notify notifications, @DefaultValue RiskTiers riskTiers,
+        @DefaultValue RuleSets ruleSets) {
+
+    /**
+     * Reading the fraud rules from Fineract (/fraud/rulesets/effective) for each tenant in fraud.watchlist.tenants
+     * every sync-interval-ms. The last version read is kept in the engine database and used while Fineract cannot be
+     * reached; the fraud.* values here apply only to a tenant whose rules were never read. stale-after-ms: how long
+     * without a successful read before the status shows the rules as stale.
+     */
+    public record RuleSets(@DefaultValue("true") boolean enabled, @DefaultValue("60000") long syncIntervalMs,
+            @DefaultValue("300000") long staleAfterMs) {
+    }
 
     public record Kafka(@DefaultValue("external-events") String topic, @DefaultValue("fraud-engine") String groupId,
             @DefaultValue("true") boolean enabled) {
@@ -52,7 +64,9 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
     public record Rules(Map<String, BigDecimal> materialAmount, Map<String, BigDecimal> reportingThreshold,
             @DefaultValue("4.0") double largeAmountZScore, @DefaultValue("10") int velocityPerHour, @DefaultValue("30") int velocityPerDay,
             @DefaultValue("180") int dormantDays, @DefaultValue("0.8") double rapidOutShare, @DefaultValue("3") int structuringCount,
-            @DefaultValue("30") int newClientDays, @DefaultValue("0") int oddHoursFrom, @DefaultValue("5") int oddHoursTo) {
+            @DefaultValue("30") int newClientDays, @DefaultValue("0") int oddHoursFrom, @DefaultValue("5") int oddHoursTo,
+            @DefaultValue("5") double firstLargeMultiple, @DefaultValue("5") double newClientMultiple, Map<String, Integer> scores,
+            Set<String> disabled) {
 
         private static final BigDecimal FALLBACK_MATERIAL_AMOUNT = BigDecimal.valueOf(1_000_000);
         private static final BigDecimal FALLBACK_REPORTING_THRESHOLD = BigDecimal.valueOf(20_000_000);
@@ -63,6 +77,21 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
 
         public BigDecimal reportingThresholdFor(String currency) {
             return lookup(reportingThreshold, currency, FALLBACK_REPORTING_THRESHOLD);
+        }
+
+        /** The points a rule adds, from the fraud rules in force; the rule's built-in points when none is set. */
+        public int scoreFor(String code, int builtIn) {
+            final Integer score = scores == null ? null : scores.get(code);
+            return score != null ? score : builtIn;
+        }
+
+        public boolean isEnabled(String code) {
+            return disabled == null || !disabled.contains(code);
+        }
+
+        /** Whether the hour (0 to 23) falls in the odd hours window; a window may run past midnight (from 22 to 5). */
+        public boolean isOddHour(int hour) {
+            return oddHoursFrom < oddHoursTo ? hour >= oddHoursFrom && hour < oddHoursTo : hour >= oddHoursFrom || hour < oddHoursTo;
         }
 
         /**
@@ -77,7 +106,8 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
             }
             scaled.putIfAbsent("DEFAULT", FALLBACK_MATERIAL_AMOUNT.multiply(factor));
             return new Rules(scaled, reportingThreshold, largeAmountZScore, velocityPerHour, velocityPerDay, dormantDays, rapidOutShare,
-                    structuringCount, (int) Math.round(newClientDays * newClientDaysFactor), oddHoursFrom, oddHoursTo);
+                    structuringCount, (int) Math.round(newClientDays * newClientDaysFactor), oddHoursFrom, oddHoursTo, firstLargeMultiple,
+                    newClientMultiple, scores, disabled);
         }
 
         private static BigDecimal lookup(Map<String, BigDecimal> amounts, String currency, BigDecimal fallback) {

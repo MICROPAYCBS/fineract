@@ -50,8 +50,8 @@ public class TransactionRepository {
     public Long insert(TransactionRecord record) {
         final TransactionEvent e = record.event();
         final String sql = "INSERT INTO fe_transaction (tenant_id, event_key, event_type, kind, debit, account_type, account_id, client_id, "
-                + "transaction_id, amount, currency, occurred_at, business_date, channel, risk_score, anomaly_score, features) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "transaction_id, amount, currency, occurred_at, business_date, channel, risk_score, anomaly_score, features, "
+                + "rule_set_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         final KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             final PreparedStatement ps = con.prepareStatement(sql, new String[] { "id" });
@@ -72,6 +72,7 @@ public class TransactionRepository {
             ps.setInt(15, record.riskScore());
             ps.setObject(16, record.anomalyScore());
             ps.setString(17, record.features());
+            ps.setObject(18, record.ruleSetVersion());
             return ps;
         }, keyHolder);
         return Objects.requireNonNull(keyHolder.getKey()).longValue();

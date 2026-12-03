@@ -82,7 +82,7 @@ The `STANDALONE_SERVICE` file in the module keeps it out of `app/boot` and `cust
 
 ### Settings
 
-All settings are in `fraud-engine.properties` and can be set by environment variable.
+All settings are in `fraud-engine.properties` and can be set by environment variable. The alert threshold, auto-hold, alert email (on/off, severity, recipients), rule and watchlist matching settings below are only the fallback for a tenant whose [fraud rules](#fraud-rules) were never read.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ Each transaction is compared with the history of the same account: the usual amo
 | `ODD_HOURS` | 20 | A material withdrawal between 00:00 and 05:00 local time |
 | `ANOMALY` | 25 to 60 | The anomaly model rates the transaction as unusual for the tenant |
 
-Scores combine so that several weak signals add up without passing 100: two 50s make 75, not 100. The thresholds are under `fraud.rules.*` in the properties file.
+Scores combine so that several weak signals add up without passing 100: two 50s make 75, not 100. The points, thresholds and on/off switches are in the [fraud rules](#fraud-rules) in force; the `fraud.rules.*` properties only apply to a tenant whose rules were never read.
 
 The anomaly model is an isolation forest trained per tenant on recent transactions, with no fraud labels needed. It starts scoring once a tenant has 500 transactions and retrains every 6 hours (`fraud.anomaly.*`). Analyst verdicts are stored with each alert so a supervised model can be trained on them later.
 
@@ -154,6 +154,36 @@ Every change is kept in the alert's `history`, with the `actor` who made it (the
 - Fineract's savings and loan events do not name the client, so the engine looks the client up through the Fineract API once per account. While `FRAUD_FINERACT_ENABLED` is off, rules that need the client (new client) only work for transfers.
 - Every event is processed once per tenant; replays from Kafka are skipped.
 - Auto-hold is off until the thresholds are agreed.
+
+## Fraud rules
+
+The engine's rules, scores and thresholds, and the large cash report settings, are kept in Fineract as numbered **rule set versions** (`org.apache.fineract.fraud.ruleset`, table `m_fraud_rule_set`) and changed in the staff app under **Fraud › Rules**, with a second user approving. One version is in force per tenant at any time; the engine reads it without a restart.
+
+- **Version 1** is seeded by `micropay_fraud_0008_fraud_rule_sets.xml` with the values the engine and the LCTR job used before (the table under [How a transaction is scored](#how-a-transaction-is-scored), the `fraud.rules.*` amounts and the old `fineract.module.fraud.fia.lctr.*` defaults), approved and in force from 2000-01-01, so nothing changes on upgrade.
+- **Lifecycle.** `POST /v1/fraud/rulesets` copies the version in force into a `DRAFT` (one draft or pending version at a time). `PUT` changes it (only the settings sent; `null` removes a currency or watchlist), `DELETE` discards it. `?command=submit` makes it `PENDING`; `?command=approve` with an optional `effectiveFrom` (ISO time with offset; empty is now, up to 5 minutes past counts as now) makes it `APPROVED`; `?command=reject` with a `reason` sends it back to `DRAFT`; `?command=cancel` withdraws an approved version that is not yet in force. The approver must not be the user who created, last changed or submitted it.
+- **Which version is in force.** The `APPROVED` version with the latest `effective_from_utc` at or before now (the higher version wins a tie). The API shows approved versions as `SCHEDULED`, `ACTIVE` or `RETIRED`. `GET /v1/fraud/rulesets/effective` returns the current and next scheduled version with the server time; the engine reads it.
+- **Settings.** `alerts` (threshold and severity bands), `rules.<CODE>` (on/off, points and each rule's own numbers), `anomaly`, `autoHold`, `watchlist` (match threshold, auto-hold, the lists screened), `riskTiers`, `notifications` (on/off, minimum severity, recipients), `largeCash` (daily aggregation, period, working days to the due date) and `amounts.materialAmount` / `amounts.reportingThreshold` per currency with a `DEFAULT`. Bounds and checks between settings are in `FraudRuleSettings` and `FraudRuleSetDataValidator`.
+- **One reporting threshold.** `amounts.reportingThreshold` is both the amount the structuring rule watches and the LCTR threshold (in the local currency, `fineract.module.fraud.fia.local-currency`). The `fineract.module.fraud.fia.lctr.*` properties are no longer read.
+- **Permissions** (grouping `fraud`): `READ_FRAUDRULESET`, `CREATE_`, `UPDATE_`, `DELETE_`, `SUBMIT_`, `APPROVE_`, `REJECT_`, `CANCEL_FRAUDRULESET`. The engine's Fineract user needs `READ_FRAUDRULESET`.
+
+### How the engine reads the rules
+
+`RuleSetSync` reads `/fraud/rulesets/effective` for each tenant in `fraud.watchlist.tenants` every `fraud.rule-sets.sync-interval-ms` (60 s) and `RuleSetProvider` keeps the current and next version; the next one takes over at its effective time even if Fineract cannot be reached then. Every read is saved in `fe_rule_set_cache`, so after a restart with Fineract down the engine scores with the last version it read (source `CACHE`). A tenant never read uses the engine's own `fraud.*` properties (source `PROPERTIES`). A read that fails or does not parse keeps the version the engine has and is reported as the last error.
+
+Each scored transaction (`fe_transaction.rule_set_version`) and each alert (`fe_alert.rule_set_version`, shown on the alert page) records the version it was scored with.
+
+```http
+GET  /api/v1/rules/status?tenantId=default      (X-API-Key) version, source, next version, last read, last error, stale
+POST /api/v1/rules/refresh?tenantId=default     read now; the staff app calls it after an approval or cancel
+```
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `fraud.rule-sets.enabled` (`FRAUD_RULE_SETS_ENABLED`) | `true` | Read the rules from Fineract (needs `FRAUD_FINERACT_ENABLED`) |
+| `fraud.rule-sets.sync-interval-ms` | `60000` | How often |
+| `fraud.rule-sets.stale-after-ms` | `300000` | When the status shows the rules as out of date |
+
+Once a tenant's rules are read, the alert, rule, anomaly, auto-hold, watchlist match, risk tier and notification **properties no longer apply to it**: change them under Fraud › Rules. Properties still set the database, Kafka, Fineract access, SMTP server, sender, alert link and time zone. An installation that switched on auto-hold or alert emails through environment variables must set the same in a new rule set version, since version 1 has them off.
 
 ## Watchlist screening
 
@@ -273,10 +303,7 @@ Settings (`fineract.module.fraud.fia.*`):
 | --- | --- | --- |
 | `str-due-working-days` | `2` | Working days from suspicion to the due date |
 | `local-currency` | `UGX` | Currency of `amount_local` and the goAML local amounts |
-| `lctr.threshold` | `20000000` | Large cash threshold in the local currency |
-| `lctr.aggregate-daily` | `true` | Add up a customer's cash in the same direction on one day |
-| `lctr.period` | `DAILY` | Period of one LCTR: DAILY, WEEKLY or MONTHLY |
-| `lctr.due-working-days` | `5` | Working days after the period ends to the due date |
+| `lctr.*` | (removed) | The large cash threshold, daily aggregation, period and due working days are now in the [fraud rules](#fraud-rules) (`amounts.reportingThreshold` for the local currency and `largeCash.*`) |
 | `goaml.rentity-id` | `TO-BE-CONFIRMED` | The institution's goAML reporting entity id |
 | `goaml.rentity-branch` | empty | Branch code, if FIA issued one |
 | `goaml.submission-code` | `E` | Electronic submission |
@@ -293,8 +320,8 @@ Settings (`fineract.module.fraud.fia.*`):
 `FiaLctrService` builds the LCTR of a period; the **FIA Large Cash Transactions** job (`FIA_LARGE_CASH_TRANSACTIONS`, short name `FRD_LCTR`, nightly at 02:00) runs it as the system user for the previous business day, and `POST /v1/fia/reports/lctr/run` (command `FIALCTR`/`RUN`, permission `RUN_FIALCTR`) runs it for a chosen day.
 
 - **What is read.** Every customer's savings deposits and withdrawals and loan disbursements and repayments in the period up to the day, not reversed, whose payment type has `is_cash_payment`. Accounts of groups (no `client_id`) are left out. Foreign currency is converted with the active treasury MID rate on or before the transaction date.
-- **What is reported.** A line is `SINGLE` when its local amount is at or above `lctr.threshold`, `AGGREGATE` when (with `lctr.aggregate-daily`) the customer's cash on that day in the same direction (IN: deposits and repayments; OUT: withdrawals and disbursements) reaches it together, and `NO_RATE` when it is in a foreign currency with no rate; the reason is stored in `m_fia_report_transaction.lctr_basis`.
-- **One report per period.** `m_fia_report` with `report_type = 'LCTR'`, `period_from`/`period_to` and no client; reference `LCTR-<year>-<n>`. `lctr.period` is `DAILY` (default), `WEEKLY` (Monday to Sunday) or `MONTHLY`. The due date is `lctr.due-working-days` working days after the period ends, skipping weekends and the head office's holidays. A period with nothing at the threshold gets no report.
+- **What is reported.** A line is `SINGLE` when its local amount is at or above the reporting threshold of the fraud rules in force, `AGGREGATE` when (with `largeCash.aggregateDaily`) the customer's cash on that day in the same direction (IN: deposits and repayments; OUT: withdrawals and disbursements) reaches it together, and `NO_RATE` when it is in a foreign currency with no rate; the reason is stored in `m_fia_report_transaction.lctr_basis`.
+- **One report per period.** `m_fia_report` with `report_type = 'LCTR'`, `period_from`/`period_to` and no client; reference `LCTR-<year>-<n>`. `largeCash.period` is `DAILY` (default), `WEEKLY` (Monday to Sunday) or `MONTHLY`. The due date is `largeCash.dueWorkingDays` working days after the period ends, skipping weekends and the head office's holidays. A period with nothing at the threshold gets no report.
 - **Running again.** A `DRAFT` or `REJECTED` report is built again from the transactions as they are now; lines that were excluded stay excluded. A report that is `PENDING_APPROVAL`, `APPROVED` or `SUBMITTED` is left as it is (`changes.outcome` `UNCHANGED`). Each build is a `BUILT` event in the history.
 - **Review.** An LCTR cannot be edited (`PUT`) or deleted. A line is excluded with a reason, or included again, with `POST /v1/fia/reports/{id}?command=exclude` (`EXCLUDE_FIAREPORT`, also usable on an STR); the user then counts as a preparer and a rejected report goes back to `DRAFT`. Sending for approval needs no grounds.
 - **Approval.** The goAML XML has one transaction per included line, each with its own customer (read from the customer record at approval) and branch. A line without a local amount blocks approval unless a rate has been recorded since. With every line excluded the XML has no transactions (a nil report).
@@ -317,6 +344,18 @@ GET  /v1/fia/reports/7/export?format=xlsx
 - **Flag after posting.** Transactions are scored after Fineract posts them, so the engine flags rather than stops them. Automatic holds are off; when switched on, they apply from a transaction score of 90 and a watchlist score of 95. *Assumption — to be confirmed by compliance/management.*
 - **Anomaly model.** The model starts scoring once a tenant has 500 transactions and retrains every 6 hours. *Assumption — to be confirmed by compliance/management.*
 - **Email alerts.** Email is off by default; when switched on, only high-severity alerts are sent. *Assumption — to be confirmed by compliance/management.*
+
+### Fraud rules
+
+- **One approver.** A rule set version needs one approval by a user other than the one who created, last changed or sent it; no second approval level. *Assumption — to be confirmed by compliance/management.*
+- **Who may change and approve.** The eight `*_FRAUDRULESET` permissions are given to roles by the administrator; no role has them by default except super users. Compliance is expected to hold approve, and analysts create and submit. *Assumption — to be confirmed by compliance/management.*
+- **Effective times.** An approval can take effect at once or from a chosen future time (to the minute); up to 5 minutes in the past counts as now, and a version cannot be backdated. Times are stored in UTC and shown in the user's time zone. *Assumption — to be confirmed by compliance/management.*
+- **Up to a minute's delay.** The engine reads the rules every 60 seconds; a scheduled version takes over at its time from what the engine already read. Transactions scored in the minute after an approval made "now" may still use the previous version (the staff app asks the engine to read at once after an approval). *Assumption — to be confirmed by compliance/management.*
+- **Fineract down.** The engine keeps scoring with the last version it read, also after a restart, and the status shows it as out of date after 5 minutes. *Assumption — to be confirmed by compliance/management.*
+- **Shared reporting threshold.** The structuring rule and the large cash report use the same reporting threshold (UGX 20,000,000 for the local currency). *Assumption — to be confirmed by compliance/management.*
+- **Ranges.** The editor's limits (for example alert threshold 1 to 100, watchlist match 50 to 100, dormancy 30 to 1,095 days, at least one rule or the anomaly model on) are sanity limits, not policy. *Assumption — to be confirmed by compliance/management.*
+- **Version 1 has auto-hold and alert emails off,** as the engine's defaults were. Installations that switched them on by environment variable must do so again in a new version. *Assumption — to be confirmed by compliance/management.*
+- **Not in the rule set.** The anomaly model's training settings (500 transactions, every 6 hours), the watchlist download schedule, the time zone for odd hours, customer risk scoring settings (already versioned separately) and FIA goAML codes stay in configuration. *Assumption — to be confirmed by compliance/management.*
 
 ### Watchlist screening
 
@@ -345,9 +384,9 @@ GET  /v1/fia/reports/7/export?format=xlsx
 - **goAML format, uploaded by hand.** Reports are made as goAML XML and uploaded to the FIA portal by a user; there is no direct submission. *Assumption — to be confirmed by compliance/management.*
 - **goAML codes are placeholders.** The reporting entity id (`TO-BE-CONFIRMED`), submission code, report codes, funds and transaction mode codes, identifier types and indicators must be replaced with the values FIA issues, and the goAML XSD set in `xsd-path`. *Assumption — to be confirmed by compliance/management.*
 - **STR due in 2 working days** from the date suspicion was formed; weekends and the office's holidays do not count. *Assumption — to be confirmed by compliance/management.*
-- **Large cash threshold UGX 20,000,000** per transaction (`lctr.threshold`). *Assumption — to be confirmed by compliance/management.*
+- **Large cash threshold UGX 20,000,000** per transaction, the same value as the structuring reporting threshold (`amounts.reportingThreshold` in the fraud rules). *Assumption — to be confirmed by compliance/management.*
 - **Cash is the payment type's cash flag.** A transaction is cash when its payment type is marked as cash. *Assumption — to be confirmed by compliance/management.*
-- **Same-day aggregation** of a customer's cash for the large cash threshold, counting deposits and repayments apart from withdrawals and disbursements (`lctr.aggregate-daily`). *Assumption — to be confirmed by compliance/management.*
+- **Same-day aggregation** of a customer's cash for the large cash threshold, counting deposits and repayments apart from withdrawals and disbursements (`largeCash.aggregateDaily`). *Assumption — to be confirmed by compliance/management.*
 - **Savings and loan transactions only.** Share accounts and GL journal entries are not reported. *Assumption — to be confirmed by compliance/management.*
 - **LCTR prepared daily**, for the previous business day, and due 5 working days after it (head office holidays skipped). A day with nothing at the threshold needs no nil report. *Assumption — to be confirmed by compliance/management.*
 - **Closing rate is the MID rate.** Treasury has no closing rate type, so the active MID rate in effect on the transaction date is used; a line with no rate is reported for review (`NO_RATE`) and blocks approval until a rate is recorded or the line is excluded. *Assumption — to be confirmed by compliance/management.*

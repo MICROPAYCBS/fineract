@@ -19,6 +19,8 @@
 package com.micropay.fraud.engine.notify;
 
 import com.micropay.fraud.engine.config.FraudEngineProperties;
+import com.micropay.fraud.engine.config.RuleSet;
+import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import jakarta.annotation.PreDestroy;
 import jakarta.mail.Authenticator;
 import jakarta.mail.Message;
@@ -36,6 +38,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -54,26 +57,29 @@ public class AlertEmailNotifier {
     private static final int QUEUE = 100;
 
     private final FraudEngineProperties.Notify config;
+    private final Function<String, RuleSet.NotifyRules> tenantRules;
     private final ThreadPoolExecutor sender = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(QUEUE), r -> {
         final Thread t = new Thread(r, "fraud-alert-email");
         t.setDaemon(true);
         return t;
     });
 
+    /** Who gets which alerts follows each tenant's fraud rules; the mail server and sender are the engine's. */
     @Autowired
-    public AlertEmailNotifier(FraudEngineProperties properties) {
-        this(properties.notifications());
+    public AlertEmailNotifier(FraudEngineProperties properties, RuleSetProvider ruleSets) {
+        this(properties.notifications(), tenantId -> ruleSets.forTenant(tenantId).notifications());
     }
 
+    /** With the fraud.notifications values for every tenant. */
     AlertEmailNotifier(FraudEngineProperties.Notify config) {
+        this(config, tenantId -> new RuleSet.NotifyRules(config.enabled(), config.minSeverity(), config.to()));
+    }
+
+    AlertEmailNotifier(FraudEngineProperties.Notify config, Function<String, RuleSet.NotifyRules> tenantRules) {
         this.config = config;
-        if (config.enabled()) {
-            if (recipients().isEmpty() || config.smtp().host().isBlank()) {
-                log.warn("Alert emails are on but fraud.notifications.to or fraud.notifications.smtp.host is empty; no email will be sent");
-            } else {
-                log.info("Alert emails on: {} and above to {} recipient(s) through {}:{}", config.minSeverity(), recipients().size(),
-                        config.smtp().host(), config.smtp().port());
-            }
+        this.tenantRules = tenantRules;
+        if (config.smtp().host().isBlank()) {
+            log.info("No mail server in fraud.notifications.smtp.host: alert emails are off whatever the fraud rules say");
         }
     }
 
@@ -82,37 +88,35 @@ public class AlertEmailNotifier {
         if (!wanted(alert)) {
             return;
         }
+        final List<String> recipients = tenantRules.apply(alert.tenantId()).recipients();
         try {
-            sender.execute(() -> send(alert));
+            sender.execute(() -> send(alert, recipients));
         } catch (RejectedExecutionException e) {
             log.warn("Alert email for alert {} dropped: {} emails already waiting", alert.alertId(), QUEUE);
         }
     }
 
     boolean wanted(AlertRaised alert) {
-        return config.enabled() && !recipients().isEmpty() && !config.smtp().host().isBlank()
-                && alert.severity().compareTo(config.minSeverity()) >= 0;
+        final RuleSet.NotifyRules rules = tenantRules.apply(alert.tenantId());
+        return rules.enabled() && !rules.recipients().isEmpty() && !config.smtp().host().isBlank()
+                && alert.severity().compareTo(rules.minSeverity()) >= 0;
     }
 
-    private List<String> recipients() {
-        return config.to() == null ? List.of() : config.to().stream().map(String::trim).filter(s -> !s.isEmpty()).toList();
-    }
-
-    private void send(AlertRaised alert) {
+    private void send(AlertRaised alert, List<String> recipients) {
         final AlertEmail email = AlertEmail.of(alert, config.alertUrl());
         try {
             final MimeMessage message = new MimeMessage(session());
             if (!config.from().isBlank()) {
                 message.setFrom(new InternetAddress(config.from()));
             }
-            for (String to : recipients()) {
+            for (String to : recipients) {
                 message.addRecipient(Message.RecipientType.TO, new InternetAddress(to));
             }
             message.setSubject(email.subject(), StandardCharsets.UTF_8.name());
             message.setText(email.body(), StandardCharsets.UTF_8.name());
             message.setSentDate(new Date());
             Transport.send(message);
-            log.info("Alert email for alert {} sent to {} recipient(s)", alert.alertId(), recipients().size());
+            log.info("Alert email for alert {} sent to {} recipient(s)", alert.alertId(), recipients.size());
         } catch (MessagingException | RuntimeException | LinkageError e) {
             log.warn("Alert email for alert {} not sent: {}", alert.alertId(), e.getMessage());
         }

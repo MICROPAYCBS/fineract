@@ -36,9 +36,10 @@ import org.apache.fineract.fraud.fia.data.FiaReportStatus;
 import org.apache.fineract.fraud.fia.data.FiaReportType;
 import org.apache.fineract.fraud.fia.data.FiaTransactionData;
 import org.apache.fineract.fraud.fia.data.StoredFiaReport;
+import org.apache.fineract.fraud.ruleset.data.FraudRuleSettings;
+import org.apache.fineract.fraud.ruleset.service.FraudRuleSetReadService;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,7 +80,7 @@ public class FiaLctrService {
             try {
                 return value == null || value.isBlank() ? DAILY : valueOf(value.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                throw new IllegalStateException(FiaConstants.LCTR_PERIOD_PROPERTY + " must be DAILY, WEEKLY or MONTHLY, not " + value, e);
+                throw new IllegalStateException("The large cash period must be DAILY, WEEKLY or MONTHLY, not " + value, e);
             }
         }
     }
@@ -92,27 +93,28 @@ public class FiaLctrService {
     private final PlatformSecurityContext context;
     private final FiaReportRepository repository;
     private final FiaTransactionReader transactionReader;
-    private final BigDecimal threshold;
-    private final boolean aggregateDaily;
-    private final Period period;
-    private final int dueWorkingDays;
+    private final FraudRuleSetReadService ruleSets;
+
+    /**
+     * The large cash settings of the fraud rules in force: the threshold (the local currency's reporting threshold),
+     * daily aggregation, the period and the working days to file.
+     */
+    public record Settings(BigDecimal threshold, boolean aggregateDaily, Period period, int dueWorkingDays) {
+    }
 
     public FiaLctrService(PlatformSecurityContext context, FiaReportRepository repository, FiaTransactionReader transactionReader,
-            @Value("${" + FiaConstants.LCTR_THRESHOLD_PROPERTY + ":20000000}") BigDecimal threshold,
-            @Value("${" + FiaConstants.LCTR_AGGREGATE_DAILY_PROPERTY + ":true}") boolean aggregateDaily,
-            @Value("${" + FiaConstants.LCTR_PERIOD_PROPERTY + ":DAILY}") String period,
-            @Value("${" + FiaConstants.LCTR_DUE_WORKING_DAYS_PROPERTY + ":5}") int dueWorkingDays) {
+            FraudRuleSetReadService ruleSets) {
         this.context = context;
         this.repository = repository;
         this.transactionReader = transactionReader;
-        this.threshold = threshold;
-        this.aggregateDaily = aggregateDaily;
-        this.period = Period.parse(period);
-        this.dueWorkingDays = dueWorkingDays;
+        this.ruleSets = ruleSets;
     }
 
-    public BigDecimal threshold() {
-        return threshold;
+    /** Read at each run, so a newly approved version of the fraud rules applies from the next run. */
+    public Settings settings() {
+        final FraudRuleSettings rules = ruleSets.inForce();
+        return new Settings(rules.largeCashThreshold(transactionReader.localCurrency()), rules.largeCashAggregateDaily(),
+                Period.parse(rules.largeCashPeriod()), rules.largeCashDueWorkingDays());
     }
 
     /** The nightly run: the previous business day. */
@@ -125,6 +127,8 @@ public class FiaLctrService {
     @Transactional
     public RunResult run(LocalDate day) {
         final Long userId = context.authenticatedUser().getId();
+        final Settings settings = settings();
+        final Period period = settings.period();
         final LocalDate from = period.start(day);
         final StoredFiaReport existing = repository.findLctr(from).orElse(null);
         if (existing != null && !existing.status().editable()) {
@@ -134,9 +138,10 @@ public class FiaLctrService {
         }
         final LocalDate to = existing != null && existing.periodTo() != null && existing.periodTo().isAfter(day) ? existing.periodTo()
                 : day;
-        final List<FiaTransactionData> lines = select(transactionReader.cashBetween(from, to), threshold, aggregateDaily);
+        final List<FiaTransactionData> lines = select(transactionReader.cashBetween(from, to), settings.threshold(),
+                settings.aggregateDaily());
         final LocalDateTime now = DateUtils.getAuditLocalDateTime();
-        final LocalDate due = dueDate(period.end(day));
+        final LocalDate due = dueDate(period.end(day), settings.dueWorkingDays());
         final int review = (int) lines.stream().filter(t -> t.amountLocal() == null).count();
         if (existing == null) {
             if (lines.isEmpty()) {
@@ -205,7 +210,7 @@ public class FiaLctrService {
     }
 
     /** Working days after the period ends, skipping weekends and the head office's holidays. */
-    LocalDate dueDate(LocalDate periodEnd) {
+    LocalDate dueDate(LocalDate periodEnd, int dueWorkingDays) {
         final Long office = repository.headOffice().orElse(null);
         final Set<LocalDate> holidays = office == null ? Set.of()
                 : repository.holidays(office, periodEnd, periodEnd.plusDays(dueWorkingDays * 7L + 31));

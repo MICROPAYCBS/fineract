@@ -22,6 +22,7 @@ import com.micropay.fraud.engine.alert.AlertRepository;
 import com.micropay.fraud.engine.alert.AlertType;
 import com.micropay.fraud.engine.anomaly.AnomalyDetector;
 import com.micropay.fraud.engine.config.FraudEngineProperties;
+import com.micropay.fraud.engine.config.RuleSet;
 import com.micropay.fraud.engine.event.AccountType;
 import com.micropay.fraud.engine.event.ClientEvent;
 import com.micropay.fraud.engine.event.FineractEvent;
@@ -32,6 +33,7 @@ import com.micropay.fraud.engine.feature.FeatureService;
 import com.micropay.fraud.engine.fineract.AccountOwnerResolver;
 import com.micropay.fraud.engine.fineract.FineractClient;
 import com.micropay.fraud.engine.notify.AlertRaised;
+import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import com.micropay.fraud.engine.store.ClientProfileRepository;
 import com.micropay.fraud.engine.store.ProcessedEventRepository;
 import com.micropay.fraud.engine.store.TransactionRecord;
@@ -65,7 +67,7 @@ public class TransactionProcessor {
     private final RiskScorer riskScorer;
     private final FineractClient fineract;
     private final WatchlistService watchlist;
-    private final FraudEngineProperties properties;
+    private final RuleSetProvider ruleSets;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -93,29 +95,29 @@ public class TransactionProcessor {
     private Optional<RiskAssessment> processTransaction(TransactionEvent raw) {
         final TransactionEvent event = ownerResolver.resolve(raw);
         if (event.kind() == TransactionKind.REVERSAL) {
-            transactions.insert(new TransactionRecord(event, 0, null, null));
+            transactions.insert(new TransactionRecord(event, 0, null, null, null));
             return Optional.empty();
         }
+        final RuleSet ruleSet = ruleSets.forTenant(event.tenantId());
         final BehaviourFeatures features = featureService.compute(event);
         final OptionalDouble anomaly = anomalyDetector.score(event.tenantId(), features);
         final String customerTier = event.clientId() == null ? null : clients.findRiskTier(event.tenantId(), event.clientId()).orElse(null);
-        final RiskAssessment risk = riskScorer.assess(event, features, anomaly, customerTier);
+        final RiskAssessment risk = riskScorer.assess(event, features, anomaly, customerTier, ruleSet);
 
-        final Long transactionRef = transactions
-                .insert(new TransactionRecord(event, risk.score(), risk.anomalyScore(), BehaviourFeatures.encode(features.vector())));
+        final Long transactionRef = transactions.insert(new TransactionRecord(event, risk.score(), risk.anomalyScore(),
+                BehaviourFeatures.encode(features.vector()), risk.ruleSetVersion()));
         if (risk.alert()) {
             final Long alertId = alerts.insert(transactionRef, event, risk, clock.instant());
             log.info("Alert {} for {} account {} of tenant {}: score {} ({})", alertId, event.accountType(), event.accountId(),
                     event.tenantId(), risk.score(), risk.reasons().get(0).code());
             events.publishEvent(new AlertRaised(alertId, event.tenantId(), AlertType.TRANSACTION, risk.severity(), risk.score(),
                     event.clientId(), risk.reasons().get(0).detail()));
-            maybeHold(alertId, event, risk);
+            maybeHold(alertId, event, risk, ruleSet.autoHold());
         }
         return Optional.of(risk);
     }
 
-    private void maybeHold(Long alertId, TransactionEvent event, RiskAssessment risk) {
-        final FraudEngineProperties.AutoHold autoHold = properties.autoHold();
+    private void maybeHold(Long alertId, TransactionEvent event, RiskAssessment risk, FraudEngineProperties.AutoHold autoHold) {
         if (!autoHold.enabled() || risk.score() < autoHold.minScore()) {
             return;
         }

@@ -23,6 +23,7 @@ import com.micropay.fraud.engine.event.TransactionEvent;
 import com.micropay.fraud.engine.event.TransactionKind;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import org.springframework.context.annotation.Bean;
@@ -45,6 +46,10 @@ public class FraudRules {
     public static final String NEW_CLIENT_HIGH_VALUE = "NEW_CLIENT_HIGH_VALUE";
     public static final String ODD_HOURS = "ODD_HOURS";
 
+    /** Every rule, in the order the staff app shows them. */
+    public static final List<String> ALL = List.of(LARGE_AMOUNT, FIRST_LARGE_AMOUNT, VELOCITY_HOUR, VELOCITY_DAY, DORMANT_REACTIVATION,
+            RAPID_IN_OUT, STRUCTURING, NEW_CLIENT_HIGH_VALUE, ODD_HOURS);
+
     /**
      * Far above what this client usually moves.
      */
@@ -65,12 +70,12 @@ public class FraudRules {
     @Bean
     FraudRule firstLargeAmountRule() {
         return (event, f, config) -> {
-            final BigDecimal bar = config.materialAmountFor(event.currency()).multiply(BigDecimal.valueOf(5));
+            final BigDecimal bar = config.materialAmountFor(event.currency()).multiply(BigDecimal.valueOf(config.firstLargeMultiple()));
             if (f.amountZScore() != null || event.amount().compareTo(bar) < 0) {
                 return Optional.empty();
             }
-            return hit(FIRST_LARGE_AMOUNT, 35, "Amount %s is at least 5x the material amount with only %d past transactions to compare",
-                    plain(event.amount()), f.pastSameDirection());
+            return hit(FIRST_LARGE_AMOUNT, 35, "Amount %s is at least %sx the material amount with only %d past transactions to compare",
+                    plain(event.amount()), plain(BigDecimal.valueOf(config.firstLargeMultiple())), f.pastSameDirection());
         };
     }
 
@@ -80,10 +85,10 @@ public class FraudRules {
     @Bean
     FraudRule velocityRule() {
         return (event, f, config) -> {
-            if (f.countLastHour() + 1 >= config.velocityPerHour()) {
+            if (config.isEnabled(VELOCITY_HOUR) && f.countLastHour() + 1 >= config.velocityPerHour()) {
                 return hit(VELOCITY_HOUR, 40, "%d transactions within one hour", f.countLastHour() + 1);
             }
-            if (f.countLastDay() + 1 >= config.velocityPerDay()) {
+            if (config.isEnabled(VELOCITY_DAY) && f.countLastDay() + 1 >= config.velocityPerDay()) {
                 return hit(VELOCITY_DAY, 30, "%d transactions within 24 hours", f.countLastDay() + 1);
             }
             return Optional.empty();
@@ -141,7 +146,7 @@ public class FraudRules {
     @Bean
     FraudRule newClientHighValueRule() {
         return (event, f, config) -> {
-            final BigDecimal bar = config.materialAmountFor(event.currency()).multiply(BigDecimal.valueOf(5));
+            final BigDecimal bar = config.materialAmountFor(event.currency()).multiply(BigDecimal.valueOf(config.newClientMultiple()));
             if (f.clientAgeDays() == null || f.clientAgeDays() >= config.newClientDays() || event.amount().compareTo(bar) < 0) {
                 return Optional.empty();
             }
@@ -155,8 +160,7 @@ public class FraudRules {
     @Bean
     FraudRule oddHoursRule() {
         return (event, f, config) -> {
-            if (!event.kind().isDebit() || !isMaterial(event, config) || f.localHour() < config.oddHoursFrom()
-                    || f.localHour() >= config.oddHoursTo()) {
+            if (!event.kind().isDebit() || !isMaterial(event, config) || !config.isOddHour(f.localHour())) {
                 return Optional.empty();
             }
             return hit(ODD_HOURS, 20, "Withdrawal at %02d:00 local time", f.localHour());

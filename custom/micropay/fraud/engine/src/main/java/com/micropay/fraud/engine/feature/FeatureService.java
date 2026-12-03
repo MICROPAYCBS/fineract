@@ -20,6 +20,7 @@ package com.micropay.fraud.engine.feature;
 
 import com.micropay.fraud.engine.config.FraudEngineProperties;
 import com.micropay.fraud.engine.event.TransactionEvent;
+import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import com.micropay.fraud.engine.store.ClientProfileRepository;
 import com.micropay.fraud.engine.store.Subject;
 import com.micropay.fraud.engine.store.TransactionRepository;
@@ -47,6 +48,7 @@ public class FeatureService {
     private final TransactionRepository transactions;
     private final ClientProfileRepository clients;
     private final FraudEngineProperties properties;
+    private final RuleSetProvider ruleSets;
 
     public BehaviourFeatures compute(TransactionEvent event) {
         final Subject subject = Subject.of(event);
@@ -68,7 +70,7 @@ public class FeatureService {
         final Long clientAge = Optional.ofNullable(event.clientId()).flatMap(id -> clients.findActivationDate(event.tenantId(), id))
                 .map(activated -> ChronoUnit.DAYS.between(activated, LocalDate.ofInstant(at, properties.timeZone()))).orElse(null);
 
-        final BigDecimal threshold = properties.rules().reportingThresholdFor(event.currency());
+        final BigDecimal threshold = ruleSets.forTenant(event.tenantId()).rules().reportingThresholdFor(event.currency());
         final BigDecimal nearLow = threshold.multiply(NEAR_THRESHOLD_SHARE);
         int nearThreshold = transactions.countAmountsInRange(subject, at.minus(Duration.ofDays(1)), at, nearLow, threshold);
         if (event.amount().compareTo(nearLow) >= 0 && event.amount().compareTo(threshold) < 0) {

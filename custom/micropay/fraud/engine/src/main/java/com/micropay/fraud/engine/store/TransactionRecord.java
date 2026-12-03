@@ -23,5 +23,5 @@ import com.micropay.fraud.engine.event.TransactionEvent;
 /**
  * A scored transaction as stored, with the feature vector the anomaly model learns from.
  */
-public record TransactionRecord(TransactionEvent event, int riskScore, Double anomalyScore, String features) {
+public record TransactionRecord(TransactionEvent event, int riskScore, Double anomalyScore, String features, Integer ruleSetVersion) {
 }

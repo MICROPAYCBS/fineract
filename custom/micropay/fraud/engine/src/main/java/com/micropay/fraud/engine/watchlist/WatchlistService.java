@@ -22,9 +22,11 @@ import com.micropay.fraud.engine.alert.AlertRepository;
 import com.micropay.fraud.engine.alert.AlertType;
 import com.micropay.fraud.engine.alert.WatchlistMatchData;
 import com.micropay.fraud.engine.config.FraudEngineProperties;
+import com.micropay.fraud.engine.config.RuleSet;
 import com.micropay.fraud.engine.fineract.FineractClient;
 import com.micropay.fraud.engine.notify.AlertRaised;
 import com.micropay.fraud.engine.rule.RuleHit;
+import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import com.micropay.fraud.engine.scoring.Severity;
 import com.micropay.fraud.engine.store.ClientProfileRepository;
 import java.nio.charset.StandardCharsets;
@@ -61,18 +63,20 @@ public class WatchlistService {
     private final AlertRepository alerts;
     private final FineractClient fineract;
     private final FraudEngineProperties.Watchlist config;
+    private final RuleSetProvider ruleSets;
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final AtomicReference<WatchlistIndex> index = new AtomicReference<>();
     private final Object alertLock = new Object();
 
     public WatchlistService(WatchlistRepository lists, ClientProfileRepository clients, AlertRepository alerts, FineractClient fineract,
-            FraudEngineProperties properties, ApplicationEventPublisher events, Clock clock) {
+            FraudEngineProperties properties, RuleSetProvider ruleSets, ApplicationEventPublisher events, Clock clock) {
         this.lists = lists;
         this.clients = clients;
         this.alerts = alerts;
         this.fineract = fineract;
         this.config = properties.watchlist();
+        this.ruleSets = ruleSets;
         this.events = events;
         this.clock = clock;
     }
@@ -100,7 +104,12 @@ public class WatchlistService {
      * Checks a name without raising an alert, for example before a client is created.
      */
     public List<WatchlistMatch> check(ScreeningSubject subject) {
-        return index().search(subject, config.matchThreshold());
+        return search(index(), subject, ruleSets.forTenant(subject.tenantId()).watchlist());
+    }
+
+    /** Matches at or above the tenant's match threshold, on the lists the tenant screens against. */
+    static List<WatchlistMatch> search(WatchlistIndex index, ScreeningSubject subject, RuleSet.WatchlistRules rules) {
+        return index.search(subject, rules.matchThreshold()).stream().filter(m -> rules.screensAgainst(m.entry().source())).toList();
     }
 
     /**
@@ -111,7 +120,8 @@ public class WatchlistService {
     @Transactional
     public Optional<Long> screenClient(ScreeningSubject subject) {
         final WatchlistIndex current = index();
-        final List<WatchlistMatch> found = current.search(subject, config.matchThreshold());
+        final RuleSet ruleSet = ruleSets.forTenant(subject.tenantId());
+        final List<WatchlistMatch> found = search(current, subject, ruleSet.watchlist());
         final Instant now = clock.instant();
         Optional<Long> alertId = Optional.empty();
         if (!found.isEmpty()) {
@@ -120,7 +130,7 @@ public class WatchlistService {
                         m -> !alerts.watchlistPairAlerted(subject.tenantId(), subject.clientId(), m.entry().source(), m.entry().uid()))
                         .limit(MAX_MATCHES_PER_ALERT).toList();
                 if (!fresh.isEmpty()) {
-                    alertId = Optional.of(raise(subject, fresh, now));
+                    alertId = Optional.of(raise(subject, fresh, ruleSet, now));
                 }
             }
         }
@@ -128,7 +138,7 @@ public class WatchlistService {
         return alertId;
     }
 
-    private Long raise(ScreeningSubject subject, List<WatchlistMatch> matches, Instant now) {
+    private Long raise(ScreeningSubject subject, List<WatchlistMatch> matches, RuleSet ruleSet, Instant now) {
         final int top = matches.get(0).score();
         final Severity severity = top >= HIGH_FROM ? Severity.HIGH : top >= MEDIUM_FROM ? Severity.MEDIUM : Severity.LOW;
         final List<RuleHit> reasons = new ArrayList<>();
@@ -138,17 +148,17 @@ public class WatchlistService {
             rows.add(new WatchlistMatchData(m.entry().source(), m.entry().uid(), m.entry().primaryName(), m.matchedName(), subject.name(),
                     m.score(), m.birthDateCheck().name(), m.entry().programs()));
         }
-        final Long alertId = alerts.insertWatchlist(subject.tenantId(), subject.clientId(), top, severity, reasons, rows, now);
+        final Long alertId = alerts.insertWatchlist(subject.tenantId(), subject.clientId(), top, severity, reasons, rows, ruleSet.version(),
+                now);
         log.info("Watchlist alert {} for client {} of tenant {}: {} listed entries matched, best {} {} (score {})", alertId,
                 subject.clientId(), subject.tenantId(), matches.size(), matches.get(0).entry().source(), matches.get(0).entry().uid(), top);
         events.publishEvent(new AlertRaised(alertId, subject.tenantId(), AlertType.WATCHLIST, severity, top, subject.clientId(),
                 reasons.get(0).detail()));
-        maybeHold(alertId, subject, matches.get(0));
+        maybeHold(alertId, subject, matches.get(0), ruleSet.watchlist().autoHold());
         return alertId;
     }
 
-    private void maybeHold(Long alertId, ScreeningSubject subject, WatchlistMatch best) {
-        final FraudEngineProperties.WatchlistHold hold = config.autoHold();
+    private void maybeHold(Long alertId, ScreeningSubject subject, WatchlistMatch best, FraudEngineProperties.WatchlistHold hold) {
         if (!hold.enabled() || best.score() < hold.minScore()) {
             return;
         }

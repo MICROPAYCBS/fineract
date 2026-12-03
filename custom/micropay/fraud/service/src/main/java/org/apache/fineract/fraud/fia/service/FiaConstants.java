@@ -83,10 +83,6 @@ public final class FiaConstants {
     public static final String PROPERTY_PREFIX = "fineract.module.fraud.fia.";
     public static final String STR_DUE_WORKING_DAYS_PROPERTY = PROPERTY_PREFIX + "str-due-working-days";
     public static final String LOCAL_CURRENCY_PROPERTY = PROPERTY_PREFIX + "local-currency";
-    public static final String LCTR_THRESHOLD_PROPERTY = PROPERTY_PREFIX + "lctr.threshold";
-    public static final String LCTR_AGGREGATE_DAILY_PROPERTY = PROPERTY_PREFIX + "lctr.aggregate-daily";
-    public static final String LCTR_PERIOD_PROPERTY = PROPERTY_PREFIX + "lctr.period";
-    public static final String LCTR_DUE_WORKING_DAYS_PROPERTY = PROPERTY_PREFIX + "lctr.due-working-days";
 
     private FiaConstants() {}
 }

@@ -48,7 +48,7 @@ import org.springframework.stereotype.Repository;
 public class AlertRepository {
 
     private static final String COLUMNS = "id, tenant_id, alert_type, transaction_ref, account_type, account_id, client_id, kind, amount, currency, occurred_at, "
-            + "risk_score, severity, status, verdict, assigned_to, note, fineract_hold_id, created_at, updated_at";
+            + "risk_score, severity, status, verdict, assigned_to, note, fineract_hold_id, created_at, updated_at, rule_set_version";
     private static final RowMapper<AlertData> MAPPER = AlertRepository::map;
     private static final int MAX_DETAIL = 500;
 
@@ -56,7 +56,8 @@ public class AlertRepository {
 
     public Long insert(Long transactionRef, TransactionEvent e, RiskAssessment risk, Instant now) {
         final String sql = "INSERT INTO fe_alert (tenant_id, transaction_ref, account_type, account_id, client_id, kind, amount, currency, "
-                + "occurred_at, risk_score, severity, status, created_at, updated_at, alert_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "occurred_at, risk_score, severity, status, created_at, updated_at, alert_type, rule_set_version) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         final KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             final PreparedStatement ps = con.prepareStatement(sql, new String[] { "id" });
@@ -75,6 +76,7 @@ public class AlertRepository {
             ps.setTimestamp(13, Timestamp.from(now));
             ps.setTimestamp(14, Timestamp.from(now));
             ps.setString(15, AlertType.TRANSACTION.name());
+            ps.setObject(16, risk.ruleSetVersion());
             return ps;
         }, keyHolder);
         final Long alertId = Objects.requireNonNull(keyHolder.getKey()).longValue();
@@ -86,9 +88,9 @@ public class AlertRepository {
      * A watchlist alert for one client, with one reason and one match row per listed entry it matched.
      */
     public Long insertWatchlist(String tenantId, Long clientId, int score, Severity severity, List<RuleHit> reasons,
-            List<WatchlistMatchData> matches, Instant now) {
+            List<WatchlistMatchData> matches, Integer ruleSetVersion, Instant now) {
         final String sql = "INSERT INTO fe_alert (tenant_id, alert_type, client_id, occurred_at, risk_score, severity, status, created_at, "
-                + "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "updated_at, rule_set_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         final KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(con -> {
             final PreparedStatement ps = con.prepareStatement(sql, new String[] { "id" });
@@ -101,6 +103,7 @@ public class AlertRepository {
             ps.setString(7, AlertStatus.NEW.name());
             ps.setTimestamp(8, Timestamp.from(now));
             ps.setTimestamp(9, Timestamp.from(now));
+            ps.setObject(10, ruleSetVersion);
             return ps;
         }, keyHolder);
         final Long alertId = Objects.requireNonNull(keyHolder.getKey()).longValue();
@@ -281,6 +284,7 @@ public class AlertRepository {
                 rs.getTimestamp("occurred_at").toInstant(), rs.getInt("risk_score"), Severity.valueOf(rs.getString("severity")),
                 AlertStatus.valueOf(rs.getString("status")), verdict == null ? null : AlertVerdict.valueOf(verdict),
                 rs.getString("assigned_to"), rs.getString("note"), rs.getObject("fineract_hold_id", Long.class),
-                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(), List.of(), List.of(), List.of());
+                rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
+                rs.getObject("rule_set_version", Integer.class), List.of(), List.of(), List.of());
     }
 }

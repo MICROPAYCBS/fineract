@@ -26,6 +26,9 @@ import java.util.List;
  *
  * @param anomalyScore
  *            the isolation forest score (0 to 1), or null when no model exists yet
+ * @param ruleSetVersion
+ *            the version of the fraud rules it was scored with, null for the engine's own settings
  */
-public record RiskAssessment(int score, Severity severity, boolean alert, List<RuleHit> reasons, Double anomalyScore) {
+public record RiskAssessment(int score, Severity severity, boolean alert, List<RuleHit> reasons, Double anomalyScore,
+        Integer ruleSetVersion) {
 }

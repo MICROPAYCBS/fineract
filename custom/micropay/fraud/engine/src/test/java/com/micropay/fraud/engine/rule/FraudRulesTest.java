@@ -28,12 +28,13 @@ import com.micropay.fraud.engine.feature.BehaviourFeatures;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class FraudRulesTest {
 
     private static final FraudEngineProperties.Rules CONFIG = new FraudEngineProperties.Rules(Map.of("UGX", BigDecimal.valueOf(1_000_000)),
-            Map.of("UGX", BigDecimal.valueOf(20_000_000)), 4.0, 10, 30, 180, 0.8, 3, 30, 0, 5);
+            Map.of("UGX", BigDecimal.valueOf(20_000_000)), 4.0, 10, 30, 180, 0.8, 3, 30, 0, 5, 5, 5, Map.of(), Set.of());
     private static final Instant NOON = Instant.parse("2026-10-20T09:00:00Z");
 
     private final FraudRules rules = new FraudRules();
@@ -105,6 +106,18 @@ class FraudRulesTest {
                 .map(RuleHit::code).contains(FraudRules.ODD_HOURS);
         assertThat(rules.oddHoursRule().evaluate(withdrawal(2_000_000), features(2_000_000, true, null, 0, 0, 0, 1L, 14, null, 0), CONFIG))
                 .isEmpty();
+    }
+
+    @Test
+    void anOddHoursWindowMayRunPastMidnightAndVelocityRulesSwitchOffApart() {
+        final FraudEngineProperties.Rules night = new FraudEngineProperties.Rules(CONFIG.materialAmount(), CONFIG.reportingThreshold(), 4.0,
+                10, 30, 180, 0.8, 3, 30, 22, 5, 5, 5, Map.of(), Set.of(FraudRules.VELOCITY_HOUR));
+        assertThat(night.isOddHour(23)).isTrue();
+        assertThat(night.isOddHour(2)).isTrue();
+        assertThat(night.isOddHour(12)).isFalse();
+        // the hour rule is off: a burst within the hour that also passes the day count is reported as the day rule
+        assertThat(rules.velocityRule().evaluate(withdrawal(20_000), features(20_000, true, null, 40, 40, 0, 1L, 12, null, 0), night))
+                .map(RuleHit::code).contains(FraudRules.VELOCITY_DAY);
     }
 
     @Test

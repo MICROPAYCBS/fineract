@@ -245,4 +245,19 @@
         </createTable>
         <addPrimaryKey tableName="fe_sync_state" columnNames="tenant_id, name" constraintName="pk_fe_sync_state"/>
     </changeSet>
+    <changeSet id="fe-008-rule-sets" author="micropay">
+        <!-- The last fraud rules read from Fineract per tenant (/fraud/rulesets/effective as sent), used while Fineract is down -->
+        <createTable tableName="fe_rule_set_cache">
+            <column name="tenant_id" type="VARCHAR(100)"><constraints primaryKey="true" primaryKeyName="pk_fe_rule_set_cache" nullable="false"/></column>
+            <column name="payload" type="TEXT"><constraints nullable="false"/></column>
+            <column name="fetched_at" type="TIMESTAMP"><constraints nullable="false"/></column>
+        </createTable>
+        <!-- The fraud rules version a transaction and an alert were scored with (null: the engine's own settings) -->
+        <addColumn tableName="fe_transaction">
+            <column name="rule_set_version" type="INT"/>
+        </addColumn>
+        <addColumn tableName="fe_alert">
+            <column name="rule_set_version" type="INT"/>
+        </addColumn>
+    </changeSet>
 </databaseChangeLog>
