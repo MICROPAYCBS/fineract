@@ -222,6 +222,40 @@ POST /api/v1/watchlist/check
 - Screening covers client names only, not guarantors, signatories or transfer counterparties.
 - Matching is name-based and tuned to favour recall; expect analysts to clear common-name false positives.
 
+## Assumptions to confirm
+
+> **Assumption — to be confirmed by compliance/management.** Each item below is a safe default chosen where the requirements left the choice open. All of them can be changed through settings or configuration. Confirm or replace them before go-live and record the decision here.
+
+### Fraud engine
+
+- **Structuring threshold.** Structuring is measured against a large-transaction reporting limit of UGX 20,000,000 (KES 1,000,000, USD 10,000). *Assumption — to be confirmed by compliance/management.*
+- **Material amounts and alert bands.** The smallest amount worth an alert is UGX 1,000,000, KES 40,000 or USD 300. An alert is raised from a score of 40; it is medium from 60 and high from 80. *Assumption — to be confirmed by compliance/management.*
+- **Flag after posting.** Transactions are scored after Fineract posts them, so the engine flags rather than stops them. Automatic holds are off; when switched on, they apply from a transaction score of 90 and a watchlist score of 95. *Assumption — to be confirmed by compliance/management.*
+- **Anomaly model.** The model starts scoring once a tenant has 500 transactions and retrains every 6 hours. *Assumption — to be confirmed by compliance/management.*
+- **Email alerts.** Email is off by default; when switched on, only high-severity alerts are sent. *Assumption — to be confirmed by compliance/management.*
+
+### Watchlist screening
+
+- **Match threshold.** A name is a match from a similarity score of 85. *Assumption — to be confirmed by compliance/management.*
+- **New customers.** A watchlist name match only warns and must be ticked as reviewed; only a blacklisted identification number stops onboarding. *Assumption — to be confirmed by compliance/management.*
+
+### Fraud holds and blacklist
+
+- **Maker-checker.** Holds and blacklist changes can go through maker-checker, but it is off by default. *Assumption — to be confirmed by compliance/management.*
+- **Block transfers.** "Block transfers" blocks all money going out of the customer's savings accounts, not only transfers. *Assumption — to be confirmed by compliance/management.*
+- **Digital channel and card blocks.** These blocks are recorded on the entry but not enforced, because Fineract has no digital channel or card to stop. *Assumption — to be confirmed by compliance/management.*
+- **Overdue reviews.** An entry whose review date has passed keeps blocking until someone reviews or removes it. *Assumption — to be confirmed by compliance/management.*
+- **Beneficial owners.** An organisation without an owner at or above 25% gets a warning, and the owners' shares cannot add up to more than 100%. *Assumption — to be confirmed by compliance/management.*
+
+### Customer risk scoring
+
+- **Weights and tier bands.** The starting settings (version 1) give, for example: politically exposed customer 25, politically exposed owner 20, high-risk country 20, medium 10, high-risk industry 15, blacklist 30, confirmed fraud 20, open watchlist match 15, open alerts 10, new customer 5 (first 6 months), cash-heavy deposits 10 (60% cash over 90 days). Medium starts at 30 and High at 60. A blacklist entry in force or confirmed fraud gives Very high. *Assumption — to be confirmed by compliance/management.*
+- **Alerts and matches count once.** Open alerts, confirmed fraud and open watchlist matches add their points once per customer, however many there are. *Assumption — to be confirmed by compliance/management.*
+- **FATF country list.** The list was seeded from a secondary source dated 30 October 2026 (FATF black list as High, grey list as Medium), because the FATF site could not be read automatically. Every row is marked unconfirmed. *Assumption — to be confirmed by compliance/management.*
+- **Review periods.** High and Very high customers are reviewed every 12 months, Medium every 24 and Low every 36. *Assumption — to be confirmed by compliance/management.*
+- **Tighter engine rules for high-risk customers.** For High and Very high customers the engine halves the material amount, raises alerts from a score of 30 and doubles the new-client window (`fraud.risk-tiers.*`). *Assumption — to be confirmed by compliance/management.*
+- **Scoring details.** Expected turnover is read as monthly and scaled to the look-back period. Only the highest-risk country among the nationality and active addresses counts, and a prohibited industry counts as high. Customers pending activation are scored; closed, rejected and withdrawn ones are not. *Assumption — to be confirmed by compliance/management.*
+
 ## Run it locally
 
 The whole chain on one machine: Fineract publishes events to Kafka, the engine scores them and raises alerts, and the staff app (`apps/web` in mifos-web-next) shows them under **Fraud**. The commands are for PowerShell on Windows, run from the Fineract repository root; the same steps work in a POSIX shell with `export` in place of `$env:`.
