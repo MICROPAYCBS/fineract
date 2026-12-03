@@ -28,6 +28,8 @@ public final class PrivacyConstants {
     public static final String CLIENTPII_ENTITY = "CLIENTPII";
     public static final String REVEAL_ACTION = "REVEAL";
     public static final String ACCESS_LOG_ENTITY = "PRIVACYACCESSLOG";
+    /** Clients' consent records: READ_, CREATE_ (give) and WITHDRAW_CLIENTCONSENT. */
+    public static final String CONSENT_ENTITY = "CLIENTCONSENT";
 
     /** Added to a JSON object whose values were masked: the names of those fields. */
     public static final String MASKED_FIELDS = "maskedFields";

@@ -21,7 +21,7 @@ package com.micropay.fineract.privacy.mask;
 /** What a user looked at, as recorded in the access log. */
 public enum PrivacyItem {
 
-    PROFILE, CONTACTS, ADDRESSES, FAMILY, IDENTIFIERS, COMPLIANCE_PROFILE, DOCUMENTS, PHOTO, DATATABLE, PII_REPORT, EXPORT, REVEAL;
+    PROFILE, CONTACTS, ADDRESSES, FAMILY, IDENTIFIERS, COMPLIANCE_PROFILE, DOCUMENTS, PHOTO, DATATABLE, PII_REPORT, EXPORT, REVEAL, CONSENTS;
 
     /** Reveals and exports are logged every time; views once per user, client and item within the dedup window. */
     public boolean alwaysLogged() {

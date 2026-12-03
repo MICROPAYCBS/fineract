@@ -41,7 +41,6 @@ import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
-import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -67,7 +66,7 @@ public class PrivacyRevealService {
     public CommandProcessingResult reveal(Long clientId, JsonCommand command) {
         final AppUser user = context.authenticatedUser();
         final String reason = validateReason(command.json());
-        checkClientInScope(user, clientId);
+        accessService.requireClientInScope(user, clientId);
         final LocalDateTime now = DateUtils.getAuditLocalDateTime();
         final LocalDateTime until = now.plusMinutes(settings.getRevealMinutes());
         final KeyHolder key = new GeneratedKeyHolder();
@@ -98,7 +97,7 @@ public class PrivacyRevealService {
     public Map<String, Object> status(Long clientId) {
         final AppUser user = context.authenticatedUser();
         user.validateHasReadPermission("CLIENT");
-        checkClientInScope(user, clientId);
+        accessService.requireClientInScope(user, clientId);
         final boolean seesAll = accessService.seesAllPersonalData(user);
         final LocalDateTime until = seesAll ? null : accessService.revealedUntil(user.getId(), clientId);
         final Map<String, Object> status = new LinkedHashMap<>();
@@ -123,17 +122,6 @@ public class PrivacyRevealService {
                 .notExceedingLengthOf(PrivacyConstants.REASON_MAX_LENGTH);
         validator.throwValidationErrors();
         return reason;
-    }
-
-    /** The client exists and is in the user's office or one below it. */
-    private void checkClientInScope(AppUser user, Long clientId) {
-        final String hierarchy = user.getOffice() == null ? "." : user.getOffice().getHierarchy();
-        final List<Long> found = jdbcTemplate.queryForList(
-                "SELECT c.id FROM m_client c JOIN m_office o ON o.id = c.office_id " + "WHERE c.id = ? AND o.hierarchy LIKE ?", Long.class,
-                clientId, (hierarchy == null ? "." : hierarchy) + "%");
-        if (found.isEmpty()) {
-            throw new ClientNotFoundException(clientId);
-        }
     }
 
     static String iso(LocalDateTime utc) {

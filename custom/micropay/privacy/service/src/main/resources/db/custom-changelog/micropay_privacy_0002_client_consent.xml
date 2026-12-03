@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: clients' consent records (m_client_consent), one row per change, never updated or deleted.
+  - Codes ConsentPurpose and ConsentChannel. The code value description holds the purpose or channel key the module
+    works with (for example MARKETING_SMS); the name can be renamed, the description must not be changed.
+  - READ_CLIENTCONSENT, CREATE_CLIENTCONSENT (give) and WITHDRAW_CLIENTCONSENT, with _CHECKER permissions so the writes
+    can be put under maker-checker (off by default). No role gets these permissions here.
+  - View v_client_consent_current: each client's latest record per purpose, for reports and SMS campaigns.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/privacy/parts/0002_client_consent.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="privacy-consent-perm-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_CLIENTCONSENT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="READ_CLIENTCONSENT"/>
+            <column name="entity_name" value="CLIENTCONSENT"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-perm-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_CLIENTCONSENT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="CREATE_CLIENTCONSENT"/>
+            <column name="entity_name" value="CLIENTCONSENT"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-perm-003" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_CLIENTCONSENT_CHECKER'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="CREATE_CLIENTCONSENT_CHECKER"/>
+            <column name="entity_name" value="CLIENTCONSENT"/>
+            <column name="action_name" value="CREATE_CHECKER"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-perm-004" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'WITHDRAW_CLIENTCONSENT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="WITHDRAW_CLIENTCONSENT"/>
+            <column name="entity_name" value="CLIENTCONSENT"/>
+            <column name="action_name" value="WITHDRAW"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-perm-005" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'WITHDRAW_CLIENTCONSENT_CHECKER'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="WITHDRAW_CLIENTCONSENT_CHECKER"/>
+            <column name="entity_name" value="CLIENTCONSENT"/>
+            <column name="action_name" value="WITHDRAW_CHECKER"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-code-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code WHERE code_name = 'ConsentPurpose'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code">
+            <column name="code_name" value="ConsentPurpose"/>
+            <column name="is_system_defined" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-code-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code WHERE code_name = 'ConsentChannel'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code">
+            <column name="code_name" value="ConsentChannel"/>
+            <column name="is_system_defined" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-code-003" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'ConsentPurpose'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentPurpose')"/>
+            <column name="code_value" value="Core processing (contract)"/>
+            <column name="code_description" value="CORE_PROCESSING"/>
+            <column name="order_position" valueNumeric="1"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentPurpose')"/>
+            <column name="code_value" value="Marketing by SMS"/>
+            <column name="code_description" value="MARKETING_SMS"/>
+            <column name="order_position" valueNumeric="2"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentPurpose')"/>
+            <column name="code_value" value="Marketing by email"/>
+            <column name="code_description" value="MARKETING_EMAIL"/>
+            <column name="order_position" valueNumeric="3"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentPurpose')"/>
+            <column name="code_value" value="Sharing with credit bureaus"/>
+            <column name="code_description" value="CREDIT_BUREAU_SHARING"/>
+            <column name="order_position" valueNumeric="4"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentPurpose')"/>
+            <column name="code_value" value="Sharing with third parties"/>
+            <column name="code_description" value="THIRD_PARTY_SHARING"/>
+            <column name="order_position" valueNumeric="5"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-code-004" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'ConsentChannel'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentChannel')"/>
+            <column name="code_value" value="Branch, paper form"/>
+            <column name="code_description" value="BRANCH_PAPER"/>
+            <column name="order_position" valueNumeric="1"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentChannel')"/>
+            <column name="code_value" value="Branch, digital"/>
+            <column name="code_description" value="BRANCH_DIGITAL"/>
+            <column name="order_position" valueNumeric="2"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentChannel')"/>
+            <column name="code_value" value="USSD"/>
+            <column name="code_description" value="USSD"/>
+            <column name="order_position" valueNumeric="3"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentChannel')"/>
+            <column name="code_value" value="Mobile app"/>
+            <column name="code_description" value="APP"/>
+            <column name="order_position" valueNumeric="4"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'ConsentChannel')"/>
+            <column name="code_value" value="Call centre"/>
+            <column name="code_description" value="CALL_CENTRE"/>
+            <column name="order_position" valueNumeric="5"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-consent-table-001" author="micropay">
+        <createTable tableName="m_client_consent">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_consent_client" referencedTableName="m_client"
+                             referencedColumnNames="id"/>
+            </column>
+            <column name="purpose_cv_id" type="INT">
+                <constraints nullable="false" foreignKeyName="fk_client_consent_purpose" referencedTableName="m_code_value"
+                             referencedColumnNames="id"/>
+            </column>
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="consent_date" type="DATE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="channel_cv_id" type="INT">
+                <constraints nullable="false" foreignKeyName="fk_client_consent_channel" referencedTableName="m_code_value"
+                             referencedColumnNames="id"/>
+            </column>
+            <column name="evidence_document_id" type="BIGINT"/>
+            <column name="notes" type="VARCHAR(500)"/>
+            <column name="captured_by_appuser_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="captured_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="command_id" type="BIGINT"/>
+        </createTable>
+        <createIndex tableName="m_client_consent" indexName="idx_client_consent_client_purpose">
+            <column name="client_id"/>
+            <column name="purpose_cv_id"/>
+            <column name="id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="privacy-consent-view-001" author="micropay">
+        <!-- The latest record per client and purpose (records are only added, in date order) -->
+        <createView viewName="v_client_consent_current" replaceIfExists="true">
+            SELECT cc.client_id, cv.code_description AS purpose_key, cv.code_value AS purpose_name, cc.status, cc.consent_date,
+                   cc.id AS consent_id
+            FROM m_client_consent cc
+            JOIN m_code_value cv ON cv.id = cc.purpose_cv_id
+            WHERE NOT EXISTS (SELECT 1 FROM m_client_consent later
+                              WHERE later.client_id = cc.client_id AND later.purpose_cv_id = cc.purpose_cv_id AND later.id > cc.id)
+        </createView>
+    </changeSet>
+</databaseChangeLog>

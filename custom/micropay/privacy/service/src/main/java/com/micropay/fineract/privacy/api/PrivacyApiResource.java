@@ -21,6 +21,7 @@ package com.micropay.fineract.privacy.api;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.micropay.fineract.privacy.PrivacyConstants;
+import com.micropay.fineract.privacy.consent.ClientConsentService;
 import com.micropay.fineract.privacy.mask.PrivacyItem;
 import com.micropay.fineract.privacy.service.PrivacyAccessLogService;
 import com.micropay.fineract.privacy.service.PrivacyAccessService;
@@ -70,6 +71,7 @@ public class PrivacyApiResource {
     private final PrivacyRevealService revealService;
     private final PrivacyAccessService accessService;
     private final PrivacyAccessLogService accessLogService;
+    private final ClientConsentService consentService;
     private final FromJsonHelper fromJsonHelper;
     private final DefaultToApiJsonSerializer<Object> toApiJsonSerializer;
     private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
@@ -102,11 +104,57 @@ public class PrivacyApiResource {
     }
 
     @GET
+    @Path("consents/template")
+    @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(summary = "Consent purposes and channels", operationId = "getClientConsentTemplate", description = "Needs READ_, CREATE_ or "
+            + "WITHDRAW_CLIENTCONSENT. The active values of the ConsentPurpose and ConsentChannel codes: {id, key, name}; a purpose that is recorded for "
+            + "information only (core processing, whose lawful basis is the contract) has informationOnly true.")
+    public String consentTemplate() {
+        return toApiJsonSerializer.serialize(consentService.template());
+    }
+
+    @GET
+    @Path("clients/{clientId}/consents")
+    @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(summary = "A client's consent", operationId = "listClientConsents", description = "Needs READ_CLIENTCONSENT. current: "
+            + "the consent in force per purpose (status GIVEN, WITHDRAWN or NOT_RECORDED, which counts as not given); history: every "
+            + "change, newest first. Logged in the privacy access log (CONSENTS).")
+    public String consents(@PathParam("clientId") final Long clientId, @HeaderParam("X-Forwarded-For") final String forwardedFor) {
+        return toApiJsonSerializer.serialize(consentService.consents(clientId, forwardedFor));
+    }
+
+    @POST
+    @Path("clients/{clientId}/consents")
+    @Consumes({ MediaType.APPLICATION_JSON })
+    @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(summary = "Record that a client gave or withdrew consent", operationId = "recordClientConsent", description = "Body "
+            + "{purposeId, channelId, consentDate, dateFormat, locale, evidenceDocumentId?, notes?}. Without command, or command=give: "
+            + "consent given (CREATE_CLIENTCONSENT). command=withdraw: consent withdrawn, effective at once (WITHDRAW_CLIENTCONSENT). "
+            + "A new record each time; earlier records are kept. Can be put under maker-checker.")
+    public String recordConsent(@PathParam("clientId") final Long clientId, @QueryParam("command") final String command,
+            @Parameter(hidden = true) final String apiRequestBodyAsJson) {
+        final String name = StringUtils.trimToEmpty(command).toLowerCase(Locale.ROOT);
+        final String action;
+        if (name.isEmpty() || "give".equals(name)) {
+            action = "CREATE";
+        } else if ("withdraw".equals(name)) {
+            action = "WITHDRAW";
+        } else {
+            throw new UnrecognizedQueryParamException("command", command, "give", "withdraw");
+        }
+        final String href = "/privacy/clients/" + clientId + "/consents" + (name.isEmpty() ? "" : "?command=" + name);
+        final CommandWrapper wrapper = new CommandWrapper(null, null, clientId, null, null, action, PrivacyConstants.CONSENT_ENTITY,
+                clientId, null, href, StringUtils.isBlank(apiRequestBodyAsJson) ? "{}" : apiRequestBodyAsJson, null, null, null, null, null,
+                null, null, null, null);
+        return toApiJsonSerializer.serialize(commandsSourceWritePlatformService.logCommandSource(wrapper));
+    }
+
+    @GET
     @Path("accesslog")
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Who viewed which client's data", operationId = "listPrivacyAccessLog", description = "Needs "
             + "READ_PRIVACYACCESSLOG. Newest first. Filters: clientId, userId, item (PROFILE, CONTACTS, ADDRESSES, FAMILY, "
-            + "IDENTIFIERS, COMPLIANCE_PROFILE, DOCUMENTS, PHOTO, DATATABLE, PII_REPORT, EXPORT, REVEAL), fromDate and toDate "
+            + "IDENTIFIERS, COMPLIANCE_PROFILE, DOCUMENTS, PHOTO, DATATABLE, PII_REPORT, EXPORT, REVEAL, CONSENTS), fromDate and toDate "
             + "(yyyy-MM-dd, UTC, inclusive); offset, limit (at most 500).")
     public String accessLog(@QueryParam("clientId") final Long clientId, @QueryParam("userId") final Long userId,
             @QueryParam("item") final String item, @QueryParam("fromDate") final String fromDate, @QueryParam("toDate") final String toDate,

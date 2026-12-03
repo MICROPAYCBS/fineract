@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
+import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -78,6 +79,17 @@ public class PrivacyAccessService {
     /** True when the user sees this client's personal data in full. */
     public boolean seesClient(AppUser user, Long clientId) {
         return seesAllPersonalData(user) || (user != null && revealedUntil(user.getId(), clientId) != null);
+    }
+
+    /** Refuses (client not found) a client that does not exist or is outside the user's office and those below it. */
+    public void requireClientInScope(AppUser user, Long clientId) {
+        final String hierarchy = user == null || user.getOffice() == null ? null : user.getOffice().getHierarchy();
+        final List<Long> found = jdbcTemplate.queryForList(
+                "SELECT c.id FROM m_client c JOIN m_office o ON o.id = c.office_id WHERE c.id = ? AND o.hierarchy LIKE ?", Long.class,
+                clientId, (hierarchy == null ? "." : hierarchy) + "%");
+        if (found.isEmpty()) {
+            throw new ClientNotFoundException(clientId);
+        }
     }
 
     /** The client of a client identifier, or null. */
