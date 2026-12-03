@@ -1,12 +1,12 @@
 # Micropay privacy controls
 
-Hides clients' personal data from users who do not need it, lets permitted users show one client's data for a while with a reason, logs who viewed which client's data, and keeps clients' consent records. It works on the API responses as they leave Fineract (JAX-RS filters registered by `JerseyConfig`, which picks up every `@Provider` bean), so no Fineract core class is changed and every caller with the same user (the staff app, an integration, curl) gets the same result.
+Hides clients' personal data from users who do not need it, lets permitted users show one client's data for a while with a reason, logs who viewed which client's data, keeps clients' consent records and exports a client's personal data for a data subject access request. It works on the API responses as they leave Fineract (JAX-RS filters registered by `JerseyConfig`, which picks up every `@Provider` bean), so no Fineract core class is changed and every caller with the same user (the staff app, an integration, curl) gets the same result.
 
-- `service`: the filters, the reveal command, the access log, consent records, the API (package `com.micropay.fineract.privacy`), `micropay-privacy.properties` and the Liquibase changelogs `micropay_privacy_0001_privacy_controls.xml` and `micropay_privacy_0002_client_consent.xml`.
+- `service`: the filters, the reveal command, the access log, consent records, the API (package `com.micropay.fineract.privacy`), `micropay-privacy.properties` and the Liquibase changelogs `micropay_privacy_0001_privacy_controls.xml`, `micropay_privacy_0002_client_consent.xml` and `micropay_privacy_0003_personal_data_export.xml`.
 
 `fineract.module.privacy.enabled` (`FINERACT_MODULE_PRIVACY_ENABLED`, default `true`) switches it off.
 
-Steps 1 (masking), 2 (read-access log) and 3 (consent records) are built. Personal data export, retention and erasure, and the encryption and backup notes are later steps.
+Steps 1 (masking), 2 (read-access log), 3 (consent records) and 4 (personal data export) are built. Retention and erasure, and the encryption and backup notes are later steps.
 
 ## Permissions
 
@@ -18,6 +18,7 @@ Steps 1 (masking), 2 (read-access log) and 3 (consent records) are built. Person
 | `READ_CLIENTCONSENT` | `CLIENTCONSENT` / `READ` | Reads a client's consent records |
 | `CREATE_CLIENTCONSENT` (+ `_CHECKER`) | `CLIENTCONSENT` / `CREATE` | Records that a client gave consent |
 | `WITHDRAW_CLIENTCONSENT` (+ `_CHECKER`) | `CLIENTCONSENT` / `WITHDRAW` | Records that a client withdrew consent |
+| `EXPORT_CLIENTPERSONALDATA` | `CLIENTPERSONALDATA` / `EXPORT` | Exports a client's personal data, unmasked, giving a reason (never under maker-checker) |
 
 `ALL_FUNCTIONS` sees everything. `ALL_FUNCTIONS_READ` does not imply `READ_CLIENTPII`. No role gets the new permissions from the changelog. *Assumption — to be confirmed by compliance/management.*
 
@@ -59,7 +60,7 @@ POST, PUT and PATCH bodies on these paths are refused with 400 `error.msg.privac
 | --- | --- |
 | `PROFILE`, `CONTACTS`, `ADDRESSES`, `FAMILY`, `IDENTIFIERS`, `COMPLIANCE_PROFILE`, `DOCUMENTS`, `PHOTO`, `DATATABLE` | A successful GET of that client data (detail: the data table) |
 | `PII_REPORT` | A report run that had personal data columns (detail: the report, `(CSV)` for an export) |
-| `EXPORT` | `POST /v1/privacy/accesslog/exports` `{what, clientId?, rows?}`: the staff app calls it for its CSV downloads |
+| `EXPORT` | a personal data export (detail `Personal data export. Reason: …`), or `POST /v1/privacy/accesslog/exports` `{what, clientId?, rows?}`: the staff app calls it for its CSV downloads |
 | `REVEAL` | Each reveal (detail: the reason) |
 | `CONSENTS` | A read of the client's consent records |
 
@@ -103,6 +104,33 @@ A change is refused (403, `error.msg.privacy.consent.*`) when consent is already
 
 *Assumption — to be confirmed by compliance/management:* the purposes and channels above; core processing relies on the contract, not on consent; no record means consent is not given; a withdrawal takes effect immediately.
 
+## Personal data export
+
+`POST /v1/privacy/clients/{clientId}/export` with `{reason}` (at most 500 characters) answers a data subject access request. It needs `EXPORT_CLIENTPERSONALDATA` and the client in the user's office or one below it. It runs the command `CLIENTPERSONALDATA` / `EXPORT` first, so the export is in the audit trail (`m_portfolio_command_source`, with the reason) and in the access log (`EXPORT`, masked `false`), and then returns the data in one JSON document, unmasked: the export is the client's own data. The permission cannot be put under maker-checker, because the export is handed over at once.
+
+It is a `POST`, not a `GET`, so that the reason travels in the body and is audited, not in a URL that proxies and server logs keep.
+
+| Key | Contents |
+| --- | --- |
+| `export` | when, by whom, the business date and the transaction period |
+| `client` | profile: names, title, date of birth, gender, marital status, nationality, phone numbers, emails, TIN, client type and classification, customer class, industry, office, relationship officer, dates; `nonPerson` for an organisation |
+| `identifiers` | identification documents: type, number, status, issue and expiry dates |
+| `addresses`, `contacts`, `familyMembers`, `incomeSources` | as captured |
+| `complianceProfile` | PEP and FATCA answers, other bank |
+| `otherBankAccounts`, `beneficialOwners` | as captured |
+| `datatables` | every data table registered against `m_client`: its rows for the client (none are registered today) |
+| `consents` | `current` and `history`, as on the consent API |
+| `savingsAccounts`, `loans` | each account with its product, status, balances and the transactions of the last 12 months to the business date (type, amount, balance after, reversed, payment type, receipt number) |
+| `shareAccounts` | product, shares, dates |
+| `notes` | notes written on the client (not on its accounts) |
+| `documents` | the client's and its identification documents' details (name, file name, type, size, dates), not the files |
+
+**Left out on purpose.** Nothing in the export may tip the client off about an investigation, so these are never read: FIA reports and their transactions (`m_fia_report*`), AML alerts and regulatory reports (`m_aml_*`), fraud signals and alerts, watchlist matches, blacklist entries (`m_client_blacklist`), risk scores, history and overrides (`m_client_risk_*`), the customer risk profile and the client sub-status, credit scoring decisions and overrides (`m_scoring_*`), amount holds and releases with their reasons, account block reasons, and loan fraud and NPA flags. Internal accruals, the privacy access log and the files themselves are also left out. A new table holding investigation data must not be registered as a client data table, or it will be exported.
+
+The staff app turns the JSON into a PDF (and offers the JSON file) on the client's Privacy tab.
+
+*Assumption — to be confirmed by compliance/management:* what is included and left out above; 12 months of transactions; the export is unmasked for authorised staff; staff hand it to the client after checking who they are (there is no self-service); notes written on the client are included, so staff must not write investigation notes there.
+
 ## Settings
 
 | Property (environment variable) | Default |
@@ -131,4 +159,5 @@ A change is refused (403, `error.msg.privacy.consent.*`) when consent is already
 - The access log deduplicates views over 15 minutes and is kept for 10 years. *Assumption — to be confirmed by compliance/management.*
 - Consent purposes are core processing (contract, for information only), marketing by SMS, marketing by email, credit bureau sharing and third-party sharing; channels are branch paper, branch digital, USSD, app and call centre. *Assumption — to be confirmed by compliance/management.*
 - Core processing relies on the contract, not on consent. No consent record means consent is not given. A withdrawal takes effect immediately. *Assumption — to be confirmed by compliance/management.*
+- The personal data export includes and leaves out what is listed under Personal data export, covers 12 months of transactions, is unmasked for staff with the permission, and is handed to the client by staff (no self-service). Client notes are included. *Assumption — to be confirmed by compliance/management.*
 - Default roles get no new permissions. *Assumption — to be confirmed by compliance/management.*

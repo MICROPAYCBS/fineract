@@ -130,6 +130,16 @@ public class ClientConsentService {
         final AppUser user = context.authenticatedUser();
         user.validateHasReadPermission(PrivacyConstants.CONSENT_ENTITY);
         accessService.requireClientInScope(user, clientId);
+        final Map<String, Object> result = consentData(clientId);
+        accessLogService.record(user.getId(), clientId, PrivacyItem.CONSENTS, null, false, PrivacyRequestInfo.ipAddress(forwardedFor),
+                PrivacyRequestInfo.correlationId());
+        return result;
+    }
+
+    /**
+     * The client's consent, without permission checks or logging (callers check and log): {clientId, current, history}.
+     */
+    public Map<String, Object> consentData(Long clientId) {
         final List<ConsentRecord> records = records(clientId);
         final List<Map<String, Object>> current = new ArrayList<>();
         for (Option purpose : options(ConsentPurpose.CODE_NAME, false)) {
@@ -151,8 +161,6 @@ public class ClientConsentService {
         for (int i = records.size() - 1; i >= 0; i--) {
             history.add(recordJson(records.get(i)));
         }
-        accessLogService.record(user.getId(), clientId, PrivacyItem.CONSENTS, null, false, PrivacyRequestInfo.ipAddress(forwardedFor),
-                PrivacyRequestInfo.correlationId());
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("clientId", clientId);
         result.put("current", current);

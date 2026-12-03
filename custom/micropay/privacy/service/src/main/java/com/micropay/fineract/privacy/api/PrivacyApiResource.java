@@ -22,6 +22,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.micropay.fineract.privacy.PrivacyConstants;
 import com.micropay.fineract.privacy.consent.ClientConsentService;
+import com.micropay.fineract.privacy.export.ClientPersonalDataExportService;
 import com.micropay.fineract.privacy.mask.PrivacyItem;
 import com.micropay.fineract.privacy.service.PrivacyAccessLogService;
 import com.micropay.fineract.privacy.service.PrivacyAccessService;
@@ -72,6 +73,7 @@ public class PrivacyApiResource {
     private final PrivacyAccessService accessService;
     private final PrivacyAccessLogService accessLogService;
     private final ClientConsentService consentService;
+    private final ClientPersonalDataExportService exportService;
     private final FromJsonHelper fromJsonHelper;
     private final DefaultToApiJsonSerializer<Object> toApiJsonSerializer;
     private final PortfolioCommandSourceWritePlatformService commandsSourceWritePlatformService;
@@ -147,6 +149,29 @@ public class PrivacyApiResource {
                 clientId, null, href, StringUtils.isBlank(apiRequestBodyAsJson) ? "{}" : apiRequestBodyAsJson, null, null, null, null, null,
                 null, null, null, null);
         return toApiJsonSerializer.serialize(commandsSourceWritePlatformService.logCommandSource(wrapper));
+    }
+
+    @POST
+    @Path("clients/{clientId}/export")
+    @Consumes({ MediaType.APPLICATION_JSON })
+    @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(summary = "Export a client's personal data", operationId = "exportClientPersonalData", description = "For a data "
+            + "subject access request. Body {reason}. Needs EXPORT_CLIENTPERSONALDATA and the client in the user's office or below. "
+            + "Logged as a command (audit) and in the privacy access log (EXPORT). Returns the client's data unmasked: profile, "
+            + "identifiers, addresses, contacts, family, income sources, compliance profile, other bank accounts, beneficial owners, "
+            + "client data tables, consents, accounts with balances and the last 12 months of transactions, notes and the list of "
+            + "documents (not the files). Investigation data (FIA reports, alerts, watchlist matches, blacklist, risk scores, holds "
+            + "and block reasons) is left out.")
+    public String exportPersonalData(@PathParam("clientId") final Long clientId,
+            @Parameter(hidden = true) final String apiRequestBodyAsJson) {
+        final AppUser user = context.authenticatedUser();
+        exportService.requireCanExport(user, clientId);
+        final CommandWrapper wrapper = new CommandWrapper(null, null, clientId, null, null, ClientPersonalDataExportService.ACTION,
+                ClientPersonalDataExportService.ENTITY, clientId, null, "/privacy/clients/" + clientId + "/export",
+                StringUtils.isBlank(apiRequestBodyAsJson) ? "{}" : apiRequestBodyAsJson, null, null, null, null, null, null, null, null,
+                null);
+        commandsSourceWritePlatformService.logCommandSource(wrapper);
+        return toApiJsonSerializer.serialize(exportService.export(clientId, user));
     }
 
     @GET
