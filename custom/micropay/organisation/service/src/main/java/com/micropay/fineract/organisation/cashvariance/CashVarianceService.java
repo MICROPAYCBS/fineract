@@ -311,7 +311,9 @@ public class CashVarianceService {
         changes.put("expectedAmount", expected);
         changes.put("countedAmount", counted);
         changes.put("varianceAmount", variance);
-        return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withOfficeId(office.getId()).withEntityId(varianceId)
+        // The entity stays the cashier: under maker-checker the approval replays the command against it
+        return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withOfficeId(office.getId()).withEntityId(cashierId)
+                .withSubEntityId(varianceId)
                 .with(changes).build();
     }
 
@@ -373,6 +375,10 @@ public class CashVarianceService {
         final GLAccount varianceAccount = varianceAccount(type);
         final GLAccount other = glAccountId != null ? glAccounts.findOneWithNotFoundDetection(glAccountId)
                 : requireAccount(FinancialActivity.CASH_AT_MAINVAULT);
+        if (other.getId().equals(varianceAccount.getId())) {
+            throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.same.account",
+                    "Choose an account other than the one that holds the " + (overage ? "overage" : "shortage") + ".", varianceId);
+        }
         final String label = recover ? "Shortage recovered" : overage ? "Overage cleared" : "Shortage written off";
         final String description = StringUtils.left(label + ", count " + varianceId + (note == null ? "" : ": " + note),
                 CashVarianceConstants.TEXT_MAX_LENGTH);

@@ -87,7 +87,7 @@ public class CashVarianceApiResource {
             + "counted), txnDate, txnNote, legalTenderLines, dateFormat, locale; plus expectedAmount (optional), the till balance "
             + "the cashier saw: the close is refused if the till no longer holds it. When txnAmount equals the till's net cash it "
             + "is settled and changes.status is SETTLED. Otherwise txnNote (the reason) is required, the counted cash is settled, "
-            + "the difference is posted and changes.status is APPROVED with the variance in resourceId.")
+            + "the difference is posted and changes.status is APPROVED with the variance in subResourceId.")
     public String close(@PathParam("cashierId") final Long cashierId, @QueryParam("command") final String command,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
         if (!"close".equalsIgnoreCase(StringUtils.trimToEmpty(command))) {
