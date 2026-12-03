@@ -106,6 +106,56 @@ public class FineractClient {
     }
 
     /**
+     * Reports a customer's alert counts to Fineract's risk scoring, which rescores the customer.
+     *
+     * @return the customer's tier in effect afterwards; empty when Fineract does not score them (closed customers)
+     * @throws RestClientException
+     *             when Fineract cannot be reached or refuses
+     */
+    public Optional<String> reportRiskSignals(String tenantId, Long clientId, int openAlerts, int confirmedAlerts,
+            int openWatchlistMatches) {
+        final Map<String, Object> request = new LinkedHashMap<>();
+        request.put("clientId", clientId);
+        request.put("openAlerts", openAlerts);
+        request.put("confirmedAlerts", confirmedAlerts);
+        request.put("openWatchlistMatches", openWatchlistMatches);
+        final Map<String, Object> body = restClient.post().uri("/fraud/riskscore/signals").header("Fineract-Platform-TenantId", tenantId)
+                .contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(JSON_MAP);
+        return Optional.ofNullable(body).map(b -> b.get("changes")).filter(Map.class::isInstance)
+                .map(c -> ((Map<?, ?>) c).get("effectiveTier")).filter(String.class::isInstance).map(String.class::cast);
+    }
+
+    /**
+     * A customer whose tier in effect changed in Fineract.
+     */
+    public record RiskTierChange(Long clientId, String tier, String changedOn) {
+    }
+
+    /**
+     * Customers whose tier changed after {@code changedSince} (or, at exactly that time, after {@code afterClientId}),
+     * oldest first.
+     *
+     * @throws RestClientException
+     *             when Fineract cannot be reached or refuses
+     */
+    public List<RiskTierChange> riskTierChanges(String tenantId, String changedSince, Long afterClientId, int limit) {
+        final List<Map<String, Object>> body = restClient.get()
+                .uri("/fraud/riskscore/tiers?changedSince={since}&afterClientId={after}&limit={limit}", changedSince, afterClientId, limit)
+                .header("Fineract-Platform-TenantId", tenantId).retrieve()
+                .body(new ParameterizedTypeReference<List<Map<String, Object>>>() {});
+        if (body == null) {
+            return List.of();
+        }
+        final List<RiskTierChange> changes = new ArrayList<>();
+        for (Map<String, Object> row : body) {
+            if (row.get("clientId") instanceof Number id && row.get("tier") instanceof String tier) {
+                changes.add(new RiskTierChange(id.longValue(), tier, string(row.get("changedOn"))));
+            }
+        }
+        return changes;
+    }
+
+    /**
      * One page of a tenant's clients, from {@code GET /clients}.
      *
      * @return the page's clients, empty when there are no more or the call failed

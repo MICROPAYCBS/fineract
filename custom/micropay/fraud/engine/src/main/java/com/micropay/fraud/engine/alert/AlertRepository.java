@@ -150,6 +150,20 @@ public class AlertRepository {
         return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 
+    /**
+     * A customer's open transaction alerts, alerts confirmed as fraud and open watchlist alerts, for Fineract's risk
+     * score.
+     */
+    public int[] riskSignals(String tenantId, Long clientId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT "
+                        + "COALESCE(SUM(CASE WHEN alert_type = 'TRANSACTION' AND status <> 'CLOSED' THEN 1 ELSE 0 END), 0) AS open_alerts, "
+                        + "COALESCE(SUM(CASE WHEN verdict = 'FRAUD' THEN 1 ELSE 0 END), 0) AS confirmed, "
+                        + "COALESCE(SUM(CASE WHEN alert_type = 'WATCHLIST' AND status <> 'CLOSED' THEN 1 ELSE 0 END), 0) AS watchlist "
+                        + "FROM fe_alert WHERE tenant_id = ? AND client_id = ?",
+                (rs, rowNum) -> new int[] { rs.getInt("open_alerts"), rs.getInt("confirmed"), rs.getInt("watchlist") }, tenantId, clientId);
+    }
+
     public Optional<AlertData> findById(Long id) {
         return jdbcTemplate.query("SELECT " + COLUMNS + " FROM fe_alert WHERE id = ?", MAPPER, id).stream().findFirst()
                 .map(alert -> alert.withDetails(reasons(alert.id()), watchlistMatches(alert.id()), history(alert.id())));

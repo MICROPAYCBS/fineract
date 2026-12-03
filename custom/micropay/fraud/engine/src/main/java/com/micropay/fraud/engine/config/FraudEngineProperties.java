@@ -32,7 +32,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "fraud")
 public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZone, @DefaultValue Kafka kafka, @DefaultValue Alerts alerts,
         @DefaultValue Rules rules, @DefaultValue Anomaly anomaly, @DefaultValue Fineract fineract, @DefaultValue AutoHold autoHold,
-        @DefaultValue Api api, @DefaultValue Watchlist watchlist, @DefaultValue Notify notifications) {
+        @DefaultValue Api api, @DefaultValue Watchlist watchlist, @DefaultValue Notify notifications, @DefaultValue RiskTiers riskTiers) {
 
     public record Kafka(@DefaultValue("external-events") String topic, @DefaultValue("fraud-engine") String groupId,
             @DefaultValue("true") boolean enabled) {
@@ -65,6 +65,21 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
             return lookup(reportingThreshold, currency, FALLBACK_REPORTING_THRESHOLD);
         }
 
+        /**
+         * These rules with the material amount (each currency and the fallback) scaled by {@code materialAmountFactor}
+         * and the new-client window by {@code newClientDaysFactor}.
+         */
+        public Rules tightened(double materialAmountFactor, double newClientDaysFactor) {
+            final Map<String, BigDecimal> scaled = new java.util.LinkedHashMap<>();
+            final BigDecimal factor = BigDecimal.valueOf(materialAmountFactor);
+            if (materialAmount != null) {
+                materialAmount.forEach((currency, amount) -> scaled.put(currency, amount.multiply(factor)));
+            }
+            scaled.putIfAbsent("DEFAULT", FALLBACK_MATERIAL_AMOUNT.multiply(factor));
+            return new Rules(scaled, reportingThreshold, largeAmountZScore, velocityPerHour, velocityPerDay, dormantDays, rapidOutShare,
+                    structuringCount, (int) Math.round(newClientDays * newClientDaysFactor), oddHoursFrom, oddHoursTo);
+        }
+
         private static BigDecimal lookup(Map<String, BigDecimal> amounts, String currency, BigDecimal fallback) {
             if (amounts == null) {
                 return fallback;
@@ -72,6 +87,19 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
             final BigDecimal amount = currency == null ? null : amounts.get(currency);
             return amount != null ? amount : amounts.getOrDefault("DEFAULT", fallback);
         }
+    }
+
+    /**
+     * Customer risk tiers from Fineract's risk scoring. A customer whose tier in effect is HIGH or VERY_HIGH gets
+     * tighter transaction rules: the material amount times {@code materialAmountFactor}, alerts from
+     * {@code alertThreshold} (never above the usual threshold) and the new-client window times
+     * {@code newClientDaysFactor}. When {@code fraud.fineract.enabled} is on, the engine reports each customer's alert
+     * counts to Fineract (which rescores them) and picks up tier changes every {@code syncIntervalMs}, for the tenants
+     * in {@code fraud.watchlist.tenants}.
+     */
+    public record RiskTiers(@DefaultValue("true") boolean enabled, @DefaultValue("60000") long syncIntervalMs,
+            @DefaultValue("0.5") double materialAmountFactor, @DefaultValue("30") int alertThreshold,
+            @DefaultValue("2.0") double newClientDaysFactor) {
     }
 
     /**

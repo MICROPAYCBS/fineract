@@ -1,0 +1,469 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: automated customer risk scoring. The versioned scoring settings (a new version goes live when a second
+  user activates it), the country risk list, each client's current score, tier overrides (approved by a second user),
+  the fraud engine's alert counts per client, permissions and the nightly recalculation job. Each calculation that
+  changes a score or tier is kept in the platform table m_client_risk_score_history.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0005_risk_score.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-riskscore-001" author="micropay">
+        <!-- Weights, tier bands and review periods as JSON; one ACTIVE version at a time -->
+        <createTable tableName="m_risk_score_settings">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="version_no" type="INT">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_risk_score_settings_version"/>
+            </column>
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="settings" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="VARCHAR(300)"/>
+            <column name="created_by" type="BIGINT"/>
+            <column name="created_on_utc" type="DATETIME"/>
+            <column name="last_modified_by" type="BIGINT"/>
+            <column name="last_modified_on_utc" type="DATETIME"/>
+            <column name="activated_by" type="BIGINT"/>
+            <column name="activated_on_utc" type="DATETIME"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-002" author="micropay">
+        <!-- Risk level of a country (a value of the COUNTRY code); countries not listed carry no country risk -->
+        <createTable tableName="m_country_risk">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="country_cv_id" type="INT">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_country_risk_country"
+                             foreignKeyName="fk_country_risk_country" referencedTableName="m_code_value" referencedColumnNames="id"/>
+            </column>
+            <column name="risk_level" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source" type="VARCHAR(100)"/>
+            <column name="list_date" type="DATE"/>
+            <column name="confirmed" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="notes" type="VARCHAR(500)"/>
+            <column name="created_by" type="BIGINT"/>
+            <column name="created_on_utc" type="DATETIME"/>
+            <column name="last_modified_by" type="BIGINT"/>
+            <column name="last_modified_on_utc" type="DATETIME"/>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-003" author="micropay">
+        <!-- Each client's latest calculation, the tier in effect and the next review -->
+        <createTable tableName="m_client_risk_score">
+            <column name="client_id" type="BIGINT">
+                <constraints primaryKey="true" nullable="false" foreignKeyName="fk_client_risk_score_client" referencedTableName="m_client" referencedColumnNames="id"/>
+            </column>
+            <column name="score" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="computed_tier" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="effective_tier" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="hard_trigger" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="factors" type="TEXT"/>
+            <column name="settings_version" type="INT"/>
+            <column name="trigger_source" type="VARCHAR(50)"/>
+            <column name="calculated_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tier_changed_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="first_scored_on" type="DATE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_reviewed_on" type="DATE"/>
+            <column name="last_reviewed_by" type="BIGINT"/>
+            <column name="review_note" type="VARCHAR(500)"/>
+            <column name="next_review_date" type="DATE"/>
+        </createTable>
+        <createIndex tableName="m_client_risk_score" indexName="idx_client_risk_score_tier">
+            <column name="effective_tier"/>
+        </createIndex>
+        <createIndex tableName="m_client_risk_score" indexName="idx_client_risk_score_changed">
+            <column name="tier_changed_on_utc"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-004" author="micropay">
+        <!-- A tier set by hand: PENDING until a second user approves it, then ACTIVE until removed or past its expiry -->
+        <createTable tableName="m_client_risk_override">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_risk_override_client" referencedTableName="m_client" referencedColumnNames="id"/>
+            </column>
+            <column name="risk_tier" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="VARCHAR(500)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expiry_date" type="DATE"/>
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="requested_by" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="requested_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="decided_by" type="BIGINT"/>
+            <column name="decided_on_utc" type="DATETIME"/>
+            <column name="decision_note" type="VARCHAR(500)"/>
+            <column name="ended_by" type="BIGINT"/>
+            <column name="ended_on_utc" type="DATETIME"/>
+        </createTable>
+        <createIndex tableName="m_client_risk_override" indexName="idx_client_risk_override_client">
+            <column name="client_id"/>
+            <column name="status"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-005" author="micropay">
+        <!-- What the fraud engine last reported about a client's alerts -->
+        <createTable tableName="m_client_fraud_signal">
+            <column name="client_id" type="BIGINT">
+                <constraints primaryKey="true" nullable="false" foreignKeyName="fk_client_fraud_signal_client" referencedTableName="m_client" referencedColumnNames="id"/>
+            </column>
+            <column name="open_alerts" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="confirmed_alerts" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="open_watchlist_matches" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reported_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-006" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <indexExists tableName="m_client_risk_score_history" indexName="idx_client_risk_score_history_client"/>
+            </not>
+        </preConditions>
+        <createIndex tableName="m_client_risk_score_history" indexName="idx_client_risk_score_history_client">
+            <column name="client_id"/>
+            <column name="calculation_date"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-007" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_risk_score_settings</sqlCheck>
+        </preConditions>
+        <insert tableName="m_risk_score_settings">
+            <column name="version_no" valueNumeric="1"/>
+            <column name="status" value="ACTIVE"/>
+            <column name="settings" value='{"pepClient":25,"pepOwner":20,"countryHigh":20,"countryMedium":10,"industryHigh":15,"industryMedium":7,"industryEdd":5,"entity":5,"customerClassHigh":10,"customerClassMedium":0,"cashIntensive":10,"cashSharePercent":60,"turnoverAboveExpected":10,"lookbackDays":90,"openAlert":10,"confirmedAlert":20,"watchlistMatch":15,"blacklist":30,"newCustomer":5,"newCustomerMonths":6,"mediumFrom":30,"highFrom":60,"veryHighOnHardTrigger":true,"reviewMonthsLow":36,"reviewMonthsMedium":24,"reviewMonthsHigh":12}'/>
+            <column name="description" value="Starting values"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="activated_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="activated_on_utc" valueDate="${current_datetime}"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-008" author="micropay">
+        <!--
+          FATF lists dated 30 October 2026: "high-risk jurisdictions subject to a call for action" as HIGH and
+          "jurisdictions under increased monitoring" as MEDIUM. The FATF site could not be read when this was written, so
+          the lists come from a secondary source and are marked unconfirmed until compliance checks them against
+          fatf-gafi.org. Only countries already in the COUNTRY code are listed; add the others there and set their level.
+        -->
+        <sql>
+            INSERT INTO m_country_risk (country_cv_id, risk_level, source, list_date, confirmed, notes, created_by, created_on_utc, last_modified_by, last_modified_on_utc)
+            SELECT v.id, 'HIGH', 'FATF call for action', '2026-10-30', false, 'Seeded from a secondary source; confirm against fatf-gafi.org',
+                   (SELECT MIN(id) FROM m_appuser), ${current_datetime}, (SELECT MIN(id) FROM m_appuser), ${current_datetime}
+            FROM m_code_value v JOIN m_code c ON c.id = v.code_id
+            WHERE c.code_name = 'COUNTRY' AND LOWER(v.code_value) IN ('iran', 'iran, islamic republic of', 'north korea', 'korea, democratic people''s republic of',
+                'democratic people''s republic of korea', 'dprk', 'myanmar', 'burma')
+            AND NOT EXISTS (SELECT 1 FROM m_country_risk r WHERE r.country_cv_id = v.id);
+            INSERT INTO m_country_risk (country_cv_id, risk_level, source, list_date, confirmed, notes, created_by, created_on_utc, last_modified_by, last_modified_on_utc)
+            SELECT v.id, 'MEDIUM', 'FATF increased monitoring', '2026-10-30', false, 'Seeded from a secondary source; confirm against fatf-gafi.org',
+                   (SELECT MIN(id) FROM m_appuser), ${current_datetime}, (SELECT MIN(id) FROM m_appuser), ${current_datetime}
+            FROM m_code_value v JOIN m_code c ON c.id = v.code_id
+            WHERE c.code_name = 'COUNTRY' AND LOWER(v.code_value) IN ('angola', 'bolivia', 'bolivia, plurinational state of', 'cameroon',
+                'côte d''ivoire', 'cote d''ivoire', 'ivory coast', 'democratic republic of the congo', 'democratic republic of congo', 'dr congo',
+                'congo, democratic republic of the', 'haiti', 'kenya', 'kuwait', 'laos', 'lao pdr', 'lao people''s democratic republic',
+                'lebanon', 'monaco', 'namibia', 'nepal', 'papua new guinea', 'senegal', 'south sudan', 'syria', 'syrian arab republic',
+                'venezuela', 'vietnam', 'viet nam', 'british virgin islands', 'virgin islands (uk)', 'virgin islands, british', 'yemen')
+            AND NOT EXISTS (SELECT 1 FROM m_country_risk r WHERE r.country_cv_id = v.id);
+        </sql>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-010" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_CLIENTRISKSCORE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_CLIENTRISKSCORE"/>
+            <column name="entity_name" value="CLIENTRISKSCORE"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-011" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'RECALCULATE_CLIENTRISKSCORE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="RECALCULATE_CLIENTRISKSCORE"/>
+            <column name="entity_name" value="CLIENTRISKSCORE"/>
+            <column name="action_name" value="RECALCULATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-012" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REVIEW_CLIENTRISKSCORE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="REVIEW_CLIENTRISKSCORE"/>
+            <column name="entity_name" value="CLIENTRISKSCORE"/>
+            <column name="action_name" value="REVIEW"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-013" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_CLIENTRISKOVERRIDE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CREATE_CLIENTRISKOVERRIDE"/>
+            <column name="entity_name" value="CLIENTRISKOVERRIDE"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-014" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'APPROVE_CLIENTRISKOVERRIDE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="APPROVE_CLIENTRISKOVERRIDE"/>
+            <column name="entity_name" value="CLIENTRISKOVERRIDE"/>
+            <column name="action_name" value="APPROVE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-015" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REJECT_CLIENTRISKOVERRIDE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="REJECT_CLIENTRISKOVERRIDE"/>
+            <column name="entity_name" value="CLIENTRISKOVERRIDE"/>
+            <column name="action_name" value="REJECT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-016" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REMOVE_CLIENTRISKOVERRIDE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="REMOVE_CLIENTRISKOVERRIDE"/>
+            <column name="entity_name" value="CLIENTRISKOVERRIDE"/>
+            <column name="action_name" value="REMOVE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-017" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_RISKSCORESETTINGS'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_RISKSCORESETTINGS"/>
+            <column name="entity_name" value="RISKSCORESETTINGS"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-018" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_RISKSCORESETTINGS'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CREATE_RISKSCORESETTINGS"/>
+            <column name="entity_name" value="RISKSCORESETTINGS"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-019" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_RISKSCORESETTINGS'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_RISKSCORESETTINGS"/>
+            <column name="entity_name" value="RISKSCORESETTINGS"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-020" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'ACTIVATE_RISKSCORESETTINGS'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="ACTIVATE_RISKSCORESETTINGS"/>
+            <column name="entity_name" value="RISKSCORESETTINGS"/>
+            <column name="action_name" value="ACTIVATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-030" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'DELETE_RISKSCORESETTINGS'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="DELETE_RISKSCORESETTINGS"/>
+            <column name="entity_name" value="RISKSCORESETTINGS"/>
+            <column name="action_name" value="DELETE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-021" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_COUNTRYRISK'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_COUNTRYRISK"/>
+            <column name="entity_name" value="COUNTRYRISK"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-022" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_COUNTRYRISK'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_COUNTRYRISK"/>
+            <column name="entity_name" value="COUNTRYRISK"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-023" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_CLIENTRISKSIGNAL'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_CLIENTRISKSIGNAL"/>
+            <column name="entity_name" value="CLIENTRISKSIGNAL"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-040" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM job WHERE short_name = 'FRD_CRSK'</sqlCheck>
+        </preConditions>
+        <insert tableName="job">
+            <column name="name" value="Client Risk Scoring"/>
+            <column name="display_name" value="Client Risk Scoring"/>
+            <column name="cron_expression" value="0 30 1 * * ?"/>
+            <column name="create_time" valueDate="${current_datetime}"/>
+            <column name="task_priority" valueNumeric="5"/>
+            <column name="group_name"/>
+            <column name="previous_run_start_time"/>
+            <column name="job_key" value="Client Risk Scoring _ DEFAULT"/>
+            <column name="initializing_errorlog"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="currently_running" valueBoolean="false"/>
+            <column name="updates_allowed" valueBoolean="true"/>
+            <column name="scheduler_group" valueNumeric="0"/>
+            <column name="is_misfired" valueBoolean="false"/>
+            <column name="node_id" valueNumeric="1"/>
+            <column name="is_mismatched_job" valueBoolean="true"/>
+            <column name="short_name" value="FRD_CRSK"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-riskscore-041" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="job" columnName="description"/>
+        </preConditions>
+        <update tableName="job">
+            <column name="description" value="Recalculates every open customer's risk score and tier, ends tier overrides past their expiry date and sets the customer's risk profile to the tier in effect."/>
+            <where>short_name='FRD_CRSK' AND description IS NULL</where>
+        </update>
+    </changeSet>
+</databaseChangeLog>

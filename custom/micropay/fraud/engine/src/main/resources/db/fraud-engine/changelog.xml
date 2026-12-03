@@ -226,4 +226,23 @@
             <column name="created_at"/>
         </createIndex>
     </changeSet>
+    <changeSet id="fe-007-risk-tier" author="micropay">
+        <!-- The customer's risk tier from Fineract, and whether their alert counts still have to be reported to it -->
+        <addColumn tableName="fe_client_profile">
+            <column name="risk_tier" type="VARCHAR(20)"/>
+            <column name="risk_tier_at" type="TIMESTAMP"/>
+            <column name="risk_signals_changed" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+        </addColumn>
+        <createIndex tableName="fe_client_profile" indexName="idx_fe_client_profile_signals">
+            <column name="risk_signals_changed"/>
+        </createIndex>
+        <!-- Where each periodic exchange with Fineract got to, per tenant -->
+        <createTable tableName="fe_sync_state">
+            <column name="tenant_id" type="VARCHAR(100)"><constraints nullable="false"/></column>
+            <column name="name" type="VARCHAR(100)"><constraints nullable="false"/></column>
+            <column name="value" type="VARCHAR(200)"/>
+            <column name="updated_at" type="TIMESTAMP"><constraints nullable="false"/></column>
+        </createTable>
+        <addPrimaryKey tableName="fe_sync_state" columnNames="tenant_id, name" constraintName="pk_fe_sync_state"/>
+    </changeSet>
 </databaseChangeLog>

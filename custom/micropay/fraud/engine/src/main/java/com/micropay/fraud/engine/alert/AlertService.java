@@ -36,6 +36,7 @@ public class AlertService {
 
     private final AlertRepository alerts;
     private final Clock clock;
+    private final com.micropay.fraud.engine.risktier.RiskTierSync riskTiers;
 
     public record Page(List<AlertData> items, long total, int offset, int limit) {
     }
@@ -68,6 +69,8 @@ public class AlertService {
         final String assignedTo = update.assignedTo() != null ? update.assignedTo() : current.assignedTo();
         final String note = update.note() != null ? update.note() : current.note();
         alerts.update(id, status, verdict, assignedTo, note, update.actor(), clock.instant());
+        // a verdict or closing changes the customer's alert counts, and so their risk score in Fineract
+        riskTiers.alertsChanged(current.tenantId(), current.clientId());
         return get(id);
     }
 }

@@ -41,14 +41,29 @@ import org.springframework.stereotype.Service;
 public class RiskScorer {
 
     public static final String ANOMALY = "ANOMALY";
+    public static final String HIGH_RISK_CUSTOMER = "HIGH_RISK_CUSTOMER";
 
     private final List<FraudRule> rules;
     private final FraudEngineProperties properties;
 
     public RiskAssessment assess(TransactionEvent event, BehaviourFeatures features, OptionalDouble anomaly) {
+        return assess(event, features, anomaly, null);
+    }
+
+    /**
+     * @param customerTier
+     *            the customer's risk tier in effect from Fineract, or null; HIGH and VERY_HIGH tighten the rules and
+     *            the alert threshold (fraud.risk-tiers)
+     */
+    public RiskAssessment assess(TransactionEvent event, BehaviourFeatures features, OptionalDouble anomaly, String customerTier) {
+        final FraudEngineProperties.RiskTiers tiers = properties.riskTiers();
+        final boolean tight = isHighRisk(tiers, customerTier);
+        final FraudEngineProperties.Rules ruleConfig = tight
+                ? properties.rules().tightened(tiers.materialAmountFactor(), tiers.newClientDaysFactor())
+                : properties.rules();
         final List<RuleHit> hits = new ArrayList<>();
         for (FraudRule rule : rules) {
-            rule.evaluate(event, features, properties.rules()).ifPresent(hits::add);
+            rule.evaluate(event, features, ruleConfig).ifPresent(hits::add);
         }
         final Double anomalyScore = anomaly.isPresent() ? anomaly.getAsDouble() : null;
         if (anomalyScore != null && anomalyScore >= properties.anomaly().alertFrom()) {
@@ -61,7 +76,18 @@ public class RiskScorer {
         final FraudEngineProperties.Alerts alerts = properties.alerts();
         final Severity severity = score >= alerts.highFrom() ? Severity.HIGH
                 : score >= alerts.mediumFrom() ? Severity.MEDIUM : Severity.LOW;
-        return new RiskAssessment(score, severity, score >= alerts.threshold(), List.copyOf(hits), anomalyScore);
+        final int threshold = tight ? Math.min(alerts.threshold(), tiers.alertThreshold()) : alerts.threshold();
+        if (tight && !hits.isEmpty()) {
+            // no points: says why a lower bar applied
+            hits.add(new RuleHit(HIGH_RISK_CUSTOMER, 0,
+                    "VERY_HIGH".equals(customerTier) ? "Very high-risk customer: tighter thresholds applied"
+                            : "High-risk customer: tighter thresholds applied"));
+        }
+        return new RiskAssessment(score, severity, score >= threshold, List.copyOf(hits), anomalyScore);
+    }
+
+    static boolean isHighRisk(FraudEngineProperties.RiskTiers tiers, String customerTier) {
+        return tiers != null && tiers.enabled() && ("HIGH".equals(customerTier) || "VERY_HIGH".equals(customerTier));
     }
 
     /**

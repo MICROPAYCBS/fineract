@@ -98,7 +98,8 @@ public class TransactionProcessor {
         }
         final BehaviourFeatures features = featureService.compute(event);
         final OptionalDouble anomaly = anomalyDetector.score(event.tenantId(), features);
-        final RiskAssessment risk = riskScorer.assess(event, features, anomaly);
+        final String customerTier = event.clientId() == null ? null : clients.findRiskTier(event.tenantId(), event.clientId()).orElse(null);
+        final RiskAssessment risk = riskScorer.assess(event, features, anomaly, customerTier);
 
         final Long transactionRef = transactions
                 .insert(new TransactionRecord(event, risk.score(), risk.anomalyScore(), BehaviourFeatures.encode(features.vector())));

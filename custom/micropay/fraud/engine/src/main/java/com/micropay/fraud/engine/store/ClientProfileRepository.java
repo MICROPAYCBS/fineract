@@ -100,6 +100,53 @@ public class ClientProfileRepository {
                 version, Timestamp.from(at), tenantId, clientId);
     }
 
+    /**
+     * The customer's risk tier in effect, as last reported by Fineract.
+     */
+    public Optional<String> findRiskTier(String tenantId, Long clientId) {
+        return jdbcTemplate.queryForList("SELECT risk_tier FROM fe_client_profile WHERE tenant_id = ? AND client_id = ?", String.class,
+                tenantId, clientId).stream().filter(Objects::nonNull).findFirst();
+    }
+
+    public void saveRiskTier(String tenantId, Long clientId, String tier, Instant at) {
+        final int updated = jdbcTemplate.update(
+                "UPDATE fe_client_profile SET risk_tier = ?, risk_tier_at = ? WHERE tenant_id = ? AND client_id = ?", tier,
+                Timestamp.from(at), tenantId, clientId);
+        if (updated == 0) {
+            jdbcTemplate.update(
+                    "INSERT INTO fe_client_profile (tenant_id, client_id, updated_at, risk_tier, risk_tier_at) VALUES (?, ?, ?, ?, ?)",
+                    tenantId, clientId, Timestamp.from(at), tier, Timestamp.from(at));
+        }
+    }
+
+    /**
+     * Notes that the customer's alerts changed, so their counts are reported to Fineract at the next sync.
+     */
+    public void markRiskSignalsChanged(String tenantId, Long clientId, Instant at) {
+        final int updated = jdbcTemplate.update(
+                "UPDATE fe_client_profile SET risk_signals_changed = ? WHERE tenant_id = ? AND client_id = ?", Boolean.TRUE, tenantId,
+                clientId);
+        if (updated == 0) {
+            jdbcTemplate.update(
+                    "INSERT INTO fe_client_profile (tenant_id, client_id, updated_at, risk_signals_changed) VALUES (?, ?, ?, ?)", tenantId,
+                    clientId, Timestamp.from(at), Boolean.TRUE);
+        }
+    }
+
+    public record ClientKey(String tenantId, Long clientId) {
+    }
+
+    public List<ClientKey> findRiskSignalsChanged(int limit) {
+        return jdbcTemplate.query(
+                "SELECT tenant_id, client_id FROM fe_client_profile WHERE risk_signals_changed = ? ORDER BY tenant_id, client_id LIMIT ?",
+                (rs, rowNum) -> new ClientKey(rs.getString("tenant_id"), rs.getLong("client_id")), Boolean.TRUE, limit);
+    }
+
+    public void clearRiskSignalsChanged(String tenantId, Long clientId) {
+        jdbcTemplate.update("UPDATE fe_client_profile SET risk_signals_changed = ? WHERE tenant_id = ? AND client_id = ?", Boolean.FALSE,
+                tenantId, clientId);
+    }
+
     private static ScreeningSubject subject(ResultSet rs) throws SQLException {
         final Date birth = rs.getDate("date_of_birth");
         final String party = rs.getString("party_type");
