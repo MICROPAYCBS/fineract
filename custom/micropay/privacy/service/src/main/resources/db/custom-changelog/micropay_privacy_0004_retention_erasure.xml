@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: retention and erasure of closed customers' personal data.
+  - privacy-retention-years (global configuration, per tenant): years a closed customer's data is kept, default 10.
+  - m_privacy_erasure: the erasure queue (filled by the nightly Privacy Retention job), each request, its approval or
+    rejection, and the evidence of what was erased. Never erases by itself.
+  - m_privacy_legal_hold: a manual hold that keeps a customer's data (litigation, investigation).
+  - READ_, REQUEST_, APPROVE_, REJECT_PRIVACYERASURE and SET_LEGALHOLD. Never under maker-checker: the module makes the
+    approver a different user itself. No role gets them here.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/privacy/parts/0004_retention_erasure.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="privacy-erasure-perm-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_PRIVACYERASURE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="READ_PRIVACYERASURE"/>
+            <column name="entity_name" value="PRIVACYERASURE"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-erasure-perm-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REQUEST_PRIVACYERASURE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="REQUEST_PRIVACYERASURE"/>
+            <column name="entity_name" value="PRIVACYERASURE"/>
+            <column name="action_name" value="REQUEST"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-erasure-perm-003" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'APPROVE_PRIVACYERASURE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="APPROVE_PRIVACYERASURE"/>
+            <column name="entity_name" value="PRIVACYERASURE"/>
+            <column name="action_name" value="APPROVE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-erasure-perm-004" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REJECT_PRIVACYERASURE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="REJECT_PRIVACYERASURE"/>
+            <column name="entity_name" value="PRIVACYERASURE"/>
+            <column name="action_name" value="REJECT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-erasure-perm-005" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'SET_LEGALHOLD'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="SET_LEGALHOLD"/>
+            <column name="entity_name" value="LEGALHOLD"/>
+            <column name="action_name" value="SET"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-erasure-config-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM c_configuration WHERE name = 'privacy-retention-years'</sqlCheck>
+        </preConditions>
+        <insert tableName="c_configuration">
+            <column name="name" value="privacy-retention-years"/>
+            <column name="value" valueNumeric="10"/>
+            <column name="enabled" valueBoolean="true"/>
+            <column name="is_trap_door" valueBoolean="false"/>
+            <column name="description" value="Years a closed customer's personal data is kept after the customer was closed. After that the nightly Privacy Retention job lists the customer for erasure (never erased automatically). Default 10."/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-erasure-table-001" author="micropay">
+        <createTable tableName="m_privacy_erasure">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_privacy_erasure_client" referencedTableName="m_client"
+                             referencedColumnNames="id"/>
+            </column>
+            <!-- QUEUED, REQUESTED, ERASED or REJECTED -->
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="closed_on_date" type="DATE"/>
+            <column name="retention_years" type="INT"/>
+            <column name="retention_ends_on" type="DATE"/>
+            <!-- Null when the nightly job queued it -->
+            <column name="queued_by" type="BIGINT"/>
+            <column name="queued_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="requested_by" type="BIGINT"/>
+            <column name="requested_on_utc" type="DATETIME"/>
+            <column name="request_reason" type="VARCHAR(500)"/>
+            <column name="approved_by" type="BIGINT"/>
+            <column name="approved_on_utc" type="DATETIME"/>
+            <column name="approval_note" type="VARCHAR(500)"/>
+            <column name="rejected_by" type="BIGINT"/>
+            <column name="rejected_on_utc" type="DATETIME"/>
+            <column name="reject_reason" type="VARCHAR(500)"/>
+            <column name="erased_on_utc" type="DATETIME"/>
+            <!-- JSON: what was erased, with counts -->
+            <column name="erased_summary" type="TEXT"/>
+            <!-- NOT_NEEDED, PENDING, DONE or NOT_CONFIGURED -->
+            <column name="engine_scrub_status" type="VARCHAR(20)"/>
+            <column name="engine_scrubbed_on_utc" type="DATETIME"/>
+            <column name="engine_scrub_error" type="VARCHAR(500)"/>
+            <column name="version" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="m_privacy_erasure" indexName="idx_privacy_erasure_client">
+            <column name="client_id"/>
+            <column name="status"/>
+        </createIndex>
+        <createIndex tableName="m_privacy_erasure" indexName="idx_privacy_erasure_status">
+            <column name="status"/>
+            <column name="id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="privacy-legal-hold-table-001" author="micropay">
+        <createTable tableName="m_privacy_legal_hold">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_privacy_legal_hold_client" referencedTableName="m_client"
+                             referencedColumnNames="id"/>
+            </column>
+            <column name="reason" type="VARCHAR(500)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="placed_by" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="placed_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="released_by" type="BIGINT"/>
+            <column name="released_on_utc" type="DATETIME"/>
+            <column name="release_reason" type="VARCHAR(500)"/>
+        </createTable>
+        <createIndex tableName="m_privacy_legal_hold" indexName="idx_privacy_legal_hold_client">
+            <column name="client_id"/>
+            <column name="released_on_utc"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="privacy-retention-job-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM job WHERE short_name = 'PRV_RETN'</sqlCheck>
+        </preConditions>
+        <insert tableName="job">
+            <column name="name" value="Privacy Retention"/>
+            <column name="display_name" value="Privacy Retention"/>
+            <column name="cron_expression" value="0 45 0 * * ?"/>
+            <column name="create_time" valueDate="${current_datetime}"/>
+            <column name="task_priority" valueNumeric="5"/>
+            <column name="job_key" value="Privacy Retention _ DEFAULT"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="currently_running" valueBoolean="false"/>
+            <column name="updates_allowed" valueBoolean="true"/>
+            <column name="scheduler_group" valueNumeric="0"/>
+            <column name="is_misfired" valueBoolean="false"/>
+            <column name="node_id" valueNumeric="1"/>
+            <column name="is_mismatched_job" valueBoolean="true"/>
+            <column name="short_name" value="PRV_RETN"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="privacy-retention-job-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="job" columnName="description"/>
+        </preConditions>
+        <update tableName="job">
+            <column name="description" value="Lists closed customers whose retention period (privacy-retention-years) has ended in the erasure queue, and retries scrubbing erased customers in the fraud engine. Never erases anyone."/>
+            <where>short_name='PRV_RETN' AND description IS NULL</where>
+        </update>
+    </changeSet>
+</databaseChangeLog>

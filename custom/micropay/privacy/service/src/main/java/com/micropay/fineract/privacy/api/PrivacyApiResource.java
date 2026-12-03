@@ -179,7 +179,7 @@ public class PrivacyApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Who viewed which client's data", operationId = "listPrivacyAccessLog", description = "Needs "
             + "READ_PRIVACYACCESSLOG. Newest first. Filters: clientId, userId, item (PROFILE, CONTACTS, ADDRESSES, FAMILY, "
-            + "IDENTIFIERS, COMPLIANCE_PROFILE, DOCUMENTS, PHOTO, DATATABLE, PII_REPORT, EXPORT, REVEAL, CONSENTS), fromDate and toDate "
+            + "IDENTIFIERS, COMPLIANCE_PROFILE, DOCUMENTS, PHOTO, DATATABLE, PII_REPORT, EXPORT, REVEAL, CONSENTS, ERASURE), fromDate and toDate "
             + "(yyyy-MM-dd, UTC, inclusive); offset, limit (at most 500).")
     public String accessLog(@QueryParam("clientId") final Long clientId, @QueryParam("userId") final Long userId,
             @QueryParam("item") final String item, @QueryParam("fromDate") final String fromDate, @QueryParam("toDate") final String toDate,

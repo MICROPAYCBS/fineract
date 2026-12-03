@@ -1,12 +1,12 @@
 # Micropay privacy controls
 
-Hides clients' personal data from users who do not need it, lets permitted users show one client's data for a while with a reason, logs who viewed which client's data, keeps clients' consent records and exports a client's personal data for a data subject access request. It works on the API responses as they leave Fineract (JAX-RS filters registered by `JerseyConfig`, which picks up every `@Provider` bean), so no Fineract core class is changed and every caller with the same user (the staff app, an integration, curl) gets the same result.
+Hides clients' personal data from users who do not need it, lets permitted users show one client's data for a while with a reason, logs who viewed which client's data, keeps clients' consent records, exports a client's personal data for a data subject access request, and erases closed clients' personal data once the retention period has ended. It works on the API responses as they leave Fineract (JAX-RS filters registered by `JerseyConfig`, which picks up every `@Provider` bean), so no Fineract core class is changed and every caller with the same user (the staff app, an integration, curl) gets the same result.
 
-- `service`: the filters, the reveal command, the access log, consent records, the API (package `com.micropay.fineract.privacy`), `micropay-privacy.properties` and the Liquibase changelogs `micropay_privacy_0001_privacy_controls.xml`, `micropay_privacy_0002_client_consent.xml` and `micropay_privacy_0003_personal_data_export.xml`.
+- `service`: the filters, the reveal command, the access log, consent records, the API (package `com.micropay.fineract.privacy`), `micropay-privacy.properties` and the Liquibase changelogs `micropay_privacy_0001_privacy_controls.xml`, `micropay_privacy_0002_client_consent.xml`, `micropay_privacy_0003_personal_data_export.xml` and `micropay_privacy_0004_retention_erasure.xml`.
 
 `fineract.module.privacy.enabled` (`FINERACT_MODULE_PRIVACY_ENABLED`, default `true`) switches it off.
 
-Steps 1 (masking), 2 (read-access log), 3 (consent records) and 4 (personal data export) are built. Retention and erasure, and the encryption and backup notes are later steps.
+Steps 1 (masking), 2 (read-access log), 3 (consent records), 4 (personal data export) and 5 (retention and erasure) are built. The encryption and backup notes are a later step.
 
 ## Permissions
 
@@ -19,6 +19,11 @@ Steps 1 (masking), 2 (read-access log), 3 (consent records) and 4 (personal data
 | `CREATE_CLIENTCONSENT` (+ `_CHECKER`) | `CLIENTCONSENT` / `CREATE` | Records that a client gave consent |
 | `WITHDRAW_CLIENTCONSENT` (+ `_CHECKER`) | `CLIENTCONSENT` / `WITHDRAW` | Records that a client withdrew consent |
 | `EXPORT_CLIENTPERSONALDATA` | `CLIENTPERSONALDATA` / `EXPORT` | Exports a client's personal data, unmasked, giving a reason (never under maker-checker) |
+| `READ_PRIVACYERASURE` | `PRIVACYERASURE` / `READ` | Sees the erasure queue and a client's retention, legal hold and erasure status |
+| `REQUEST_PRIVACYERASURE` | `PRIVACYERASURE` / `REQUEST` | Requests erasure of a closed client's personal data, giving a reason |
+| `APPROVE_PRIVACYERASURE` | `PRIVACYERASURE` / `APPROVE` | Approves an erasure someone else requested; the client is anonymised |
+| `REJECT_PRIVACYERASURE` | `PRIVACYERASURE` / `REJECT` | Rejects an erasure request, giving a reason |
+| `SET_LEGALHOLD` | `LEGALHOLD` / `SET` | Places or releases a legal hold on a client's data, giving a reason |
 
 `ALL_FUNCTIONS` sees everything. `ALL_FUNCTIONS_READ` does not imply `READ_CLIENTPII`. No role gets the new permissions from the changelog. *Assumption — to be confirmed by compliance/management.*
 
@@ -63,8 +68,9 @@ POST, PUT and PATCH bodies on these paths are refused with 400 `error.msg.privac
 | `EXPORT` | a personal data export (detail `Personal data export. Reason: …`), or `POST /v1/privacy/accesslog/exports` `{what, clientId?, rows?}`: the staff app calls it for its CSV downloads |
 | `REVEAL` | Each reveal (detail: the reason) |
 | `CONSENTS` | A read of the client's consent records |
+| `ERASURE` | An erasure request, approval or rejection, with the reason |
 
-A view repeated by the same user for the same client, item, detail and masking within `access-log-dedup-minutes` adds no row; `REVEAL` and `EXPORT` are always written. Client lists and search are not logged (no personal data beyond names). A failure to write the log is logged as an error and does not fail the response.
+A view repeated by the same user for the same client, item, detail and masking within `access-log-dedup-minutes` adds no row; `REVEAL`, `EXPORT` and `ERASURE` are always written. Client lists and search are not logged (no personal data beyond names). A failure to write the log is logged as an error and does not fail the response.
 
 `GET /v1/privacy/accesslog?clientId=&userId=&item=&fromDate=&toDate=&offset=&limit=` (dates `yyyy-MM-dd`, UTC, inclusive; limit at most 500) needs `READ_PRIVACYACCESSLOG` and returns `{totalFilteredRecords, pageItems}`, newest first.
 
@@ -131,6 +137,46 @@ The staff app turns the JSON into a PDF (and offers the JSON file) on the client
 
 *Assumption — to be confirmed by compliance/management:* what is included and left out above; 12 months of transactions; the export is unmasked for authorised staff; staff hand it to the client after checking who they are (there is no self-service); notes written on the client are included, so staff must not write investigation notes there.
 
+## Retention and erasure
+
+A closed client's personal data is kept for `privacy-retention-years` (global configuration, per tenant, default 10) after the closure date. After that it may be erased; it is never erased automatically. *Assumption — to be confirmed by compliance/management.*
+
+**Queue.** The nightly **Privacy Retention** job (`PRV_RETN`, 00:45) adds a `QUEUED` row to `m_privacy_erasure` for every closed client (`status_enum` 600) whose closure date is at least the retention period ago and who is not already queued, requested or erased. It also retries the fraud engine scrub of erased clients whose scrub is still `PENDING`. It erases nothing.
+
+**Request and approval.** One user requests the erasure with a reason (`POST /v1/privacy/erasure/clients/{clientId}?command=request`, `REQUEST_PRIVACYERASURE`); a different user approves it (`POST /v1/privacy/erasure/requests/{id}?command=approve`, `APPROVE_PRIVACYERASURE`, optional note) or anyone with `REJECT_PRIVACYERASURE` rejects it with a reason (`command=reject`). The approver cannot be the requester. A client can be requested without being queued if the retention period has ended. A rejected request stays as evidence and the client is queued again the next night. All four are normal audited commands (`PRIVACYERASURE` / `REQUEST`, `APPROVE`, `REJECT`; `LEGALHOLD` / `SET`), never under maker-checker, and request, approval and rejection are written to the access log (`ERASURE`, always).
+
+**Blocks.** Checked at the request and again at the approval; the refusal lists every reason (`error.msg.privacy.erasure.blocked`):
+
+| Code | Blocks while |
+| --- | --- |
+| `NOT_CLOSED` | the client is not closed |
+| `RETENTION` | the retention period has not ended (the message gives the legal reason and the date) |
+| `OPEN_ACCOUNTS` | a savings, deposit, loan or share account is not closed (withdrawn, rejected and closed count as closed) |
+| `GUARANTOR` | the client is an active guarantor (existing customer) on a loan that is not closed |
+| `FRAUD_HOLD` | a fraud hold is active on the client or one of its accounts |
+| `BLACKLIST` | a blacklist entry is not `REMOVED` |
+| `FIA_REPORT` | an FIA report names the client (as subject or in its transactions) and is within `fia-report-retention-years` of its submission (or creation, if not submitted) |
+| `OPEN_ALERTS` | the fraud engine has open (not closed) alerts on the client; an engine that cannot be reached blocks too. Without an engine URL, the counts the engine last reported (`m_client_fraud_signal`) are used |
+| `PENDING_APPROVALS` | a maker-checker command on the client or its accounts is waiting for approval |
+| `LEGAL_HOLD` | a legal hold is in force (`m_privacy_legal_hold`; `POST /v1/privacy/erasure/clients/{clientId}/legalhold` with `{active, reason}`, `SET_LEGALHOLD`) |
+| `ERASED` | the client is already erased |
+
+*Assumption — to be confirmed by compliance/management:* the block list is complete.
+
+**Anonymise, not delete.** On approval, in one transaction (JDBC, no core change):
+
+- `m_client`: the display name becomes `Erased client {id}` (first name `Erased`, last name `client {id}`; for an organisation the full name); middle name, date of birth, mobile and other mobile, email and other email, external id, TIN and photo are cleared.
+- Deleted: identification documents, addresses (and their `m_address` rows), contacts, family members, accounts at other banks, documents of the client and of its identification documents (signature included) with their stored files, and the photo with its file.
+- Cleared: employer name and address, occupation, supporting document and remarks of income sources; PEP position, PEP relative, FATCA number and alternative bank details of the compliance profile; beneficial owners' names (`Erased`), ID type, ID number and nationality; incorporation number and remarks of an organisation; consent notes and evidence document; the text of notes on the client and its accounts (`[Erased]`); outbound SMS numbers and texts and email addresses and texts; the columns of client data tables listed in `datatable-pii-columns`.
+- Kept: the client row and id, accounts, transactions, the general ledger, consent records (purpose, status, dates), FIA reports, blacklist history, risk scores, the audit trail and the access log.
+
+The evidence stays in `m_privacy_erasure`: who queued, requested and approved (or rejected) it, when, the reasons, the retention dates, and `erased_summary` with the counts of what was erased (and files that could not be deleted). `GET /v1/privacy/erasure/queue` (status, clientId, offset, limit) and `GET /v1/privacy/erasure/requests/{id}` read it; `GET /v1/privacy/erasure/clients/{clientId}` gives a client's retention, legal hold, blocks (asking the engine) and history (`READ_PRIVACYERASURE`).
+
+**Fraud engine.** After the approval is saved, Fineract calls the engine (`POST /api/v1/privacy/clients/{clientId}/scrub`, with the `X-API-Key`): the client copy's name and date of birth, the client name on watchlist matches, the analysts' notes on the client's alerts and their history, and the client's name in watchlist alert reasons are replaced or cleared. Alerts, scores, amounts and the listed entries stay. If the engine cannot be reached the scrub stays `PENDING` and the nightly job retries it. The open-alert check uses `GET /api/v1/privacy/clients/{clientId}/alerts`. *Assumption — to be confirmed by compliance/management:* the engine scrub covers what is listed here.
+
+**Not erased.** Database backups keep the data until they age out under the backup policy; the audit trail (`m_portfolio_command_source`, which holds the JSON of past commands such as the client's creation) and server logs keep what they recorded; the credit report table (`m_creditreport`) is keyed by national ID, not by client. *Assumption — to be confirmed by compliance/management.*
+
+
 ## Settings
 
 | Property (environment variable) | Default |
@@ -140,6 +186,11 @@ The staff app turns the JSON into a PDF (and offers the JSON file) on the client
 | `fineract.module.privacy.access-log-dedup-minutes` (`FINERACT_MODULE_PRIVACY_ACCESS_LOG_DEDUP_MINUTES`) | `15` |
 | `fineract.module.privacy.datatable-pii-columns` (`FINERACT_MODULE_PRIVACY_DATATABLE_PII_COLUMNS`) | empty; `table.column,...` |
 | `fineract.module.privacy.report-pii-column-pattern` (`FINERACT_MODULE_PRIVACY_REPORT_PII_COLUMN_PATTERN`) | phone, email, birth, national ID, passport, document number, street, address line |
+| `fineract.module.privacy.fraud-engine-url` (`FINERACT_MODULE_PRIVACY_FRAUD_ENGINE_URL`) | empty: the engine is not called; the alert counts it last reported are used and nothing is scrubbed there |
+| `fineract.module.privacy.fraud-engine-api-key` (`FINERACT_MODULE_PRIVACY_FRAUD_ENGINE_API_KEY`) | empty; the engine's `fraud.api.key` |
+| `fineract.module.privacy.fia-report-retention-years` (`FINERACT_MODULE_PRIVACY_FIA_REPORT_RETENTION_YEARS`) | `10` |
+
+The retention period itself is the global configuration `privacy-retention-years` (per tenant, default 10; a disabled or empty value means 10).
 
 ## Gaps (not built)
 
@@ -160,4 +211,10 @@ The staff app turns the JSON into a PDF (and offers the JSON file) on the client
 - Consent purposes are core processing (contract, for information only), marketing by SMS, marketing by email, credit bureau sharing and third-party sharing; channels are branch paper, branch digital, USSD, app and call centre. *Assumption — to be confirmed by compliance/management.*
 - Core processing relies on the contract, not on consent. No consent record means consent is not given. A withdrawal takes effect immediately. *Assumption — to be confirmed by compliance/management.*
 - The personal data export includes and leaves out what is listed under Personal data export, covers 12 months of transactions, is unmasked for staff with the permission, and is handed to the client by staff (no self-service). Client notes are included. *Assumption — to be confirmed by compliance/management.*
+- Retention: a closed client's personal data is kept for 10 years after closure (`privacy-retention-years`), then may be erased. *Assumption — to be confirmed by compliance/management.*
+- Erasure anonymises the client (name becomes "Erased client {id}", personal details cleared or deleted); it never deletes the client, accounts, transactions or ledger entries. *Assumption — to be confirmed by compliance/management.*
+- Nothing is erased automatically: the nightly job only lists clients; a person requests and a different person approves. *Assumption — to be confirmed by compliance/management.*
+- The list of blocks under Retention and erasure is complete (in particular: open AML alerts and credit bureau records are not checked, and FIA reports are kept 10 years from submission). *Assumption — to be confirmed by compliance/management.*
+- Erased data stays in database backups until they age out under the backup policy; the audit trail and the logs keep what they recorded. *Assumption — to be confirmed by compliance/management.*
+- The fraud engine scrub covers the client copy, watchlist matches, alert notes and the name in watchlist reasons; alerts, scores and amounts stay. *Assumption — to be confirmed by compliance/management.*
 - Default roles get no new permissions. *Assumption — to be confirmed by compliance/management.*

@@ -244,6 +244,17 @@ POST /api/v1/watchlist/check
 
 `check` screens a name without storing anything or raising an alert, for use during onboarding before the client exists. `partyType` is `PERSON`, `ENTITY` or left out.
 
+### Privacy API (erasure)
+
+Fineract's privacy module calls these when a closed customer's personal data is erased (custom/micropay/privacy, Retention and erasure):
+
+```http
+GET  /api/v1/privacy/clients/{clientId}/alerts?tenantId=default   # { openAlerts, openWatchlistAlerts }: open alerts block the erasure
+POST /api/v1/privacy/clients/{clientId}/scrub?tenantId=default    # after the erasure: name and notes replaced or cleared
+```
+
+The scrub replaces the name and clears the date of birth in the client copy (`fe_client_profile`), replaces the client name on watchlist matches and in watchlist alert reasons with `Erased client {id}`, and clears the analysts' notes on the client's alerts and their history. Alerts, scores, amounts and the listed entries' names stay. It can be repeated. *Assumption — to be confirmed by compliance/management:* this scope is enough.
+
 `LiveListsTest` downloads and parses the real lists; it runs only with `FRAUD_WATCHLIST_LIVE_TEST=true` and is worth running when a publisher changes its format.
 
 ### Watchlist limits
