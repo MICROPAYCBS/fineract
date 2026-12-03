@@ -26,14 +26,22 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import org.apache.fineract.fraud.blacklist.service.BlacklistRepository;
 import org.apache.fineract.fraud.hold.data.FraudHoldEffectData;
 import org.apache.fineract.fraud.hold.data.FraudHoldEffectType;
 import org.apache.fineract.fraud.hold.data.FraudHoldEntityType;
+import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
+import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.portfolio.loanaccount.service.LoanWritePlatformService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountWritePlatformService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,12 +61,22 @@ class FraudHoldEffectServiceTest {
     private SavingsAccountWritePlatformService savingsService;
     @Mock
     private LoanWritePlatformService loanService;
+    @Mock
+    private BlacklistRepository blacklistRepository;
 
     private FraudHoldEffectService underTest;
 
     @BeforeEach
     void setUp() {
-        underTest = new FraudHoldEffectService(holdRepository, targetRepository, savingsService, loanService, new FromJsonHelper());
+        ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kampala", null));
+        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 7, 19))));
+        underTest = new FraudHoldEffectService(holdRepository, targetRepository, savingsService, loanService, new FromJsonHelper(),
+                blacklistRepository);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ThreadLocalContextUtil.reset();
     }
 
     @Test

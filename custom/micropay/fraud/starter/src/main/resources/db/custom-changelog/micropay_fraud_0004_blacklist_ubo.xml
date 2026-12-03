@@ -1,0 +1,453 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: client blacklist and beneficial owner management on the platform tables m_client_blacklist,
+  m_blacklist_category and m_client_ubo: the savings account blocks each blacklist entry made, permissions (writes can
+  be put under maker-checker; off by default), the BlacklistReason code, starter categories and the nightly upkeep job.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0004_blacklist_ubo.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-blacklist-001" author="micropay">
+        <!-- What a blacklist entry actually changed, so lifting it only reverts its own changes -->
+        <createTable tableName="m_client_blacklist_effect">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="blacklist_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_blacklist_effect_entry" referencedTableName="m_client_blacklist" referencedColumnNames="id"/>
+            </column>
+            <column name="effect_type" type="VARCHAR(30)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="target_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="m_client_blacklist_effect" indexName="idx_client_blacklist_effect_target">
+            <column name="effect_type"/>
+            <column name="target_id"/>
+        </createIndex>
+        <createIndex tableName="m_client_blacklist" indexName="idx_client_blacklist_client_status">
+            <column name="client_id"/>
+            <column name="status"/>
+        </createIndex>
+        <createIndex tableName="m_client_ubo" indexName="idx_client_ubo_client">
+            <column name="client_id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_CLIENTBLACKLIST'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_CLIENTBLACKLIST"/>
+            <column name="entity_name" value="CLIENTBLACKLIST"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-003" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_CLIENTBLACKLIST'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CREATE_CLIENTBLACKLIST"/>
+            <column name="entity_name" value="CLIENTBLACKLIST"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-004" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_CLIENTBLACKLIST'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_CLIENTBLACKLIST"/>
+            <column name="entity_name" value="CLIENTBLACKLIST"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-005" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REMOVE_CLIENTBLACKLIST'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="REMOVE_CLIENTBLACKLIST"/>
+            <column name="entity_name" value="CLIENTBLACKLIST"/>
+            <column name="action_name" value="REMOVE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-006" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_BLACKLISTCATEGORY'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_BLACKLISTCATEGORY"/>
+            <column name="entity_name" value="BLACKLISTCATEGORY"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-007" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_BLACKLISTCATEGORY'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CREATE_BLACKLISTCATEGORY"/>
+            <column name="entity_name" value="BLACKLISTCATEGORY"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-008" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_BLACKLISTCATEGORY'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_BLACKLISTCATEGORY"/>
+            <column name="entity_name" value="BLACKLISTCATEGORY"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-009" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_CLIENTUBO'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="READ_CLIENTUBO"/>
+            <column name="entity_name" value="CLIENTUBO"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-010" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_CLIENTUBO'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="CREATE_CLIENTUBO"/>
+            <column name="entity_name" value="CLIENTUBO"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-011" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_CLIENTUBO'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="UPDATE_CLIENTUBO"/>
+            <column name="entity_name" value="CLIENTUBO"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-012" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'DEACTIVATE_CLIENTUBO'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="fraud"/>
+            <column name="code" value="DEACTIVATE_CLIENTUBO"/>
+            <column name="entity_name" value="CLIENTUBO"/>
+            <column name="action_name" value="DEACTIVATE"/>
+            <column name="can_maker_checker" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-020" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code WHERE code_name = 'BlacklistReason'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code">
+            <column name="code_name" value="BlacklistReason"/>
+            <column name="is_system_defined" valueBoolean="true"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-021" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Confirmed fraud'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Confirmed fraud"/>
+            <column name="code_description" value="Fraud confirmed by investigation"/>
+            <column name="order_position" valueNumeric="1"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-022" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Sanctions list match'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Sanctions list match"/>
+            <column name="code_description" value="Confirmed match on a sanctions or watch list"/>
+            <column name="order_position" valueNumeric="2"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-023" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Identity misrepresentation'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Identity misrepresentation"/>
+            <column name="code_description" value="False or forged identity documents"/>
+            <column name="order_position" valueNumeric="3"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-024" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Money laundering suspicion'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Money laundering suspicion"/>
+            <column name="code_description" value="Suspicious activity reported to the regulator"/>
+            <column name="order_position" valueNumeric="4"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-025" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Loan default or write-off'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Loan default or write-off"/>
+            <column name="code_description" value="Serious default or loan written off"/>
+            <column name="order_position" valueNumeric="5"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-026" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Regulator or court instruction'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Regulator or court instruction"/>
+            <column name="code_description" value="Instruction from a regulator, court or law enforcement"/>
+            <column name="order_position" valueNumeric="6"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-027" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE c.code_name = 'BlacklistReason' AND cv.code_value = 'Other'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_code_value">
+            <column name="code_id" valueComputed="(SELECT id FROM m_code WHERE code_name = 'BlacklistReason')"/>
+            <column name="code_value" value="Other"/>
+            <column name="code_description" value="Other reason, explained in the comments"/>
+            <column name="order_position" valueNumeric="7"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="is_mandatory" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-040" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_blacklist_category WHERE category_code = 'SANCTIONS'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_blacklist_category">
+            <column name="category_code" value="SANCTIONS"/>
+            <column name="description" value="Sanctions and watch lists"/>
+            <column name="risk_level" value="HIGH"/>
+            <column name="regulatory_flag" value="Y"/>
+            <column name="aml_relevant" value="Y"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="version" valueNumeric="1"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-041" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_blacklist_category WHERE category_code = 'FRAUD'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_blacklist_category">
+            <column name="category_code" value="FRAUD"/>
+            <column name="description" value="Fraud"/>
+            <column name="risk_level" value="HIGH"/>
+            <column name="regulatory_flag" value="N"/>
+            <column name="aml_relevant" value="Y"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="version" valueNumeric="1"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-042" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_blacklist_category WHERE category_code = 'AML'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_blacklist_category">
+            <column name="category_code" value="AML"/>
+            <column name="description" value="Money laundering and terrorist financing"/>
+            <column name="risk_level" value="HIGH"/>
+            <column name="regulatory_flag" value="Y"/>
+            <column name="aml_relevant" value="Y"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="version" valueNumeric="1"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-043" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_blacklist_category WHERE category_code = 'CREDIT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_blacklist_category">
+            <column name="category_code" value="CREDIT"/>
+            <column name="description" value="Credit default"/>
+            <column name="risk_level" value="MEDIUM"/>
+            <column name="regulatory_flag" value="N"/>
+            <column name="aml_relevant" value="N"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="version" valueNumeric="1"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-044" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_blacklist_category WHERE category_code = 'REGULATORY'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_blacklist_category">
+            <column name="category_code" value="REGULATORY"/>
+            <column name="description" value="Regulator, court or law enforcement"/>
+            <column name="risk_level" value="HIGH"/>
+            <column name="regulatory_flag" value="Y"/>
+            <column name="aml_relevant" value="N"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="version" valueNumeric="1"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-045" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_blacklist_category WHERE category_code = 'INTERNAL'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_blacklist_category">
+            <column name="category_code" value="INTERNAL"/>
+            <column name="description" value="Internal policy"/>
+            <column name="risk_level" value="LOW"/>
+            <column name="regulatory_flag" value="N"/>
+            <column name="aml_relevant" value="N"/>
+            <column name="created_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="created_on_utc" valueDate="${current_datetime}"/>
+            <column name="last_modified_by" valueComputed="(SELECT MIN(id) FROM m_appuser)"/>
+            <column name="last_modified_on_utc" valueDate="${current_datetime}"/>
+            <column name="version" valueNumeric="1"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-060" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM job WHERE short_name = 'FRD_BLUP'</sqlCheck>
+        </preConditions>
+        <insert tableName="job">
+            <column name="name" value="Blacklist Upkeep"/>
+            <column name="display_name" value="Blacklist Upkeep"/>
+            <column name="cron_expression" value="0 15 0 * * ?"/>
+            <column name="create_time" valueDate="${current_datetime}"/>
+            <column name="task_priority" valueNumeric="5"/>
+            <column name="group_name"/>
+            <column name="previous_run_start_time"/>
+            <column name="job_key" value="Blacklist Upkeep _ DEFAULT"/>
+            <column name="initializing_errorlog"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="currently_running" valueBoolean="false"/>
+            <column name="updates_allowed" valueBoolean="true"/>
+            <column name="scheduler_group" valueNumeric="0"/>
+            <column name="is_misfired" valueBoolean="false"/>
+            <column name="node_id" valueNumeric="1"/>
+            <column name="is_mismatched_job" valueBoolean="true"/>
+            <column name="short_name" value="FRD_BLUP"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-blacklist-061" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="job" columnName="description"/>
+        </preConditions>
+        <update tableName="job">
+            <column name="description" value="Removes blacklist entries past their end date, marks entries whose review date has arrived as pending review, and keeps the deposit and withdrawal blocks of entries in force on the customers' active savings accounts."/>
+            <where>short_name='FRD_BLUP' AND description IS NULL</where>
+        </update>
+    </changeSet>
+</databaseChangeLog>

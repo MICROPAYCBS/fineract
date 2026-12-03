@@ -23,11 +23,14 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.fineract.fraud.blacklist.data.BlacklistEffectType;
+import org.apache.fineract.fraud.blacklist.service.BlacklistRepository;
 import org.apache.fineract.fraud.hold.data.FraudHoldEffectData;
 import org.apache.fineract.fraud.hold.data.FraudHoldEffectType;
 import org.apache.fineract.fraud.hold.data.FraudHoldEntityType;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.portfolio.loanaccount.api.LoanApiConstants;
 import org.apache.fineract.portfolio.loanaccount.service.LoanWritePlatformService;
 import org.apache.fineract.portfolio.savings.SavingsApiConstants;
@@ -48,6 +51,7 @@ public class FraudHoldEffectService {
     private final SavingsAccountWritePlatformService savingsAccountWritePlatformService;
     private final LoanWritePlatformService loanWritePlatformService;
     private final FromJsonHelper fromJsonHelper;
+    private final BlacklistRepository blacklistRepository;
 
     public void applyEffects(Long holdId, FraudHoldEntityType entityType, Long entityId, String reason) {
         switch (entityType) {
@@ -59,8 +63,8 @@ public class FraudHoldEffectService {
     }
 
     /**
-     * Reverts each change the released hold made, unless another active hold still needs it; in that case the change is
-     * handed over to that hold so it is reverted when the last hold goes.
+     * Reverts each change the released hold made, unless another active hold or a blacklist entry in force still needs
+     * it; in that case the change is handed over so it is reverted when the last hold or entry goes.
      */
     public void revertEffects(Long holdId) {
         final List<FraudHoldEffectData> effects = holdRepository.findEffects(holdId);
@@ -72,6 +76,16 @@ public class FraudHoldEffectService {
             if (coveringHoldId.isPresent()) {
                 holdRepository.reassignEffect(effect.id(), coveringHoldId.get());
                 continue;
+            }
+            if (effect.effectType() == FraudHoldEffectType.SAVINGS_DEBIT_BLOCK) {
+                // a blacklist entry in force that blocks the owner's withdrawals or transfers takes the block over
+                final Optional<Long> blacklistEntryId = blacklistRepository.findOtherInForceEntryNeeding(
+                        BlacklistEffectType.SAVINGS_DEBIT_BLOCK, effect.targetId(), -1L, DateUtils.getBusinessLocalDate());
+                if (blacklistEntryId.isPresent()) {
+                    blacklistRepository.insertEffect(blacklistEntryId.get(), BlacklistEffectType.SAVINGS_DEBIT_BLOCK, effect.targetId());
+                    holdRepository.deleteEffect(effect.id());
+                    continue;
+                }
             }
             switch (effect.effectType()) {
                 case SAVINGS_DEBIT_BLOCK -> unblockSavingsDebits(effect.targetId());

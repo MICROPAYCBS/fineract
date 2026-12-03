@@ -146,7 +146,7 @@ public class ScoringInputCollector {
                                 + " AND expiry_date IS NOT NULL AND expiry_date < ?",
                         clientId, IDENTIFIER_STATUS_ACTIVE, Date.valueOf(today)) > 0);
         inputs.put(CLIENT_BLACKLISTED_FOR_LOANS,
-                count("SELECT COUNT(*) FROM m_client_blacklist WHERE client_id = ? AND status = 'ACTIVE'"
+                count("SELECT COUNT(*) FROM m_client_blacklist WHERE client_id = ? AND status IN ('ACTIVE', 'PENDING_REVIEW')"
                         + " AND block_loan_application = 'Y' AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)", clientId,
                         Date.valueOf(today), Date.valueOf(today)) > 0);
         final Object customerClassId = client.get("customer_class_id");

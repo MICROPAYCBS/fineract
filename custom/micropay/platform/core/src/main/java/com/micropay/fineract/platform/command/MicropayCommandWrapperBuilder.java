@@ -25,6 +25,7 @@ import static com.micropay.fineract.platform.command.MicropayCommandWrapperConst
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_MARKASNPA;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_OVERRIDE;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_RELEASE;
+import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_REMOVE;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_REPAIR;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_RESETTOTP;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_RETIRE;
@@ -42,8 +43,11 @@ import static com.micropay.fineract.platform.command.MicropayCommandWrapperConst
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_UNDOMARKASNPA;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_UNSUBSCRIBE;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ACTION_UPDATECHANNELLIMIT;
+import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_BLACKLISTCATEGORY;
+import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTBLACKLIST;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTCONTACT;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTTITLE;
+import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTUBO;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_COMPLIANCEPROFILE;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CONTACTTYPE;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CUSTOMERCLASS;
@@ -971,6 +975,73 @@ public class MicropayCommandWrapperBuilder {
         this.entityName = ENTITY_FRAUD_HOLD;
         this.entityId = holdId;
         this.href = "/fraud/holds/" + holdId + "?command=release";
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder createClientBlacklistEntry(final Long clientId) {
+        this.actionName = ACTION_CREATE;
+        this.entityName = ENTITY_CLIENTBLACKLIST;
+        this.clientId = clientId;
+        this.href = "/clients/" + clientId + "/blacklist";
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder updateClientBlacklistEntry(final Long clientId, final Long entryId) {
+        this.actionName = ACTION_UPDATE;
+        this.entityName = ENTITY_CLIENTBLACKLIST;
+        this.clientId = clientId;
+        this.entityId = entryId;
+        this.href = "/clients/" + clientId + "/blacklist/" + entryId;
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder removeClientBlacklistEntry(final Long clientId, final Long entryId) {
+        this.actionName = ACTION_REMOVE;
+        this.entityName = ENTITY_CLIENTBLACKLIST;
+        this.clientId = clientId;
+        this.entityId = entryId;
+        this.href = "/clients/" + clientId + "/blacklist/" + entryId + "?command=remove";
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder createBlacklistCategory() {
+        this.actionName = ACTION_CREATE;
+        this.entityName = ENTITY_BLACKLISTCATEGORY;
+        this.href = "/clients/blacklist/categories";
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder updateBlacklistCategory(final Long categoryId) {
+        this.actionName = ACTION_UPDATE;
+        this.entityName = ENTITY_BLACKLISTCATEGORY;
+        this.entityId = categoryId;
+        this.href = "/clients/blacklist/categories/" + categoryId;
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder createClientUbo(final Long clientId) {
+        this.actionName = ACTION_CREATE;
+        this.entityName = ENTITY_CLIENTUBO;
+        this.clientId = clientId;
+        this.href = "/clients/" + clientId + "/ubos";
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder updateClientUbo(final Long clientId, final Long uboId) {
+        this.actionName = ACTION_UPDATE;
+        this.entityName = ENTITY_CLIENTUBO;
+        this.clientId = clientId;
+        this.entityId = uboId;
+        this.href = "/clients/" + clientId + "/ubos/" + uboId;
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder deactivateClientUbo(final Long clientId, final Long uboId) {
+        this.actionName = ACTION_DEACTIVATE;
+        this.entityName = ENTITY_CLIENTUBO;
+        this.clientId = clientId;
+        this.entityId = uboId;
+        this.href = "/clients/" + clientId + "/ubos/" + uboId + "?command=deactivate";
         return this;
     }
 

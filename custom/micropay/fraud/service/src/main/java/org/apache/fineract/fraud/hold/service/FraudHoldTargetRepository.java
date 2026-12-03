@@ -68,6 +68,16 @@ public class FraudHoldTargetRepository {
                 .orElse(false);
     }
 
+    /**
+     * True when credits are already blocked, either on their own or as part of a full account block.
+     */
+    public boolean areSavingsCreditsBlocked(Long savingsId) {
+        final Optional<Integer> subStatus = jdbcTemplate
+                .queryForList("SELECT sub_status_enum FROM m_savings_account WHERE id = ?", Integer.class, savingsId).stream().findFirst();
+        return subStatus.map(s -> s.equals(SavingsAccountSubStatusEnum.BLOCK_CREDIT.getValue())
+                || s.equals(SavingsAccountSubStatusEnum.BLOCK.getValue())).orElse(false);
+    }
+
     public boolean isLoanFlaggedAsFraud(Long loanId) {
         return jdbcTemplate.queryForList("SELECT is_fraud FROM m_loan WHERE id = ?", Boolean.class, loanId).stream().findFirst()
                 .orElse(false);

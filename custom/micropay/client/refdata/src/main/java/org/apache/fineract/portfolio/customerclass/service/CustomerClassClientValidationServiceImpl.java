@@ -202,9 +202,12 @@ public class CustomerClassClientValidationServiceImpl implements CustomerClassCl
         if (client.getId() == null) {
             return;
         }
+        // in force: not removed (entries pending review still block), started and not ended
+        final LocalDate today = DateUtils.getBusinessLocalDate();
         final Integer count = this.jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM m_client_blacklist WHERE client_id = ? AND status = 'ACTIVE' AND block_account_opening = 'Y'",
-                Integer.class, client.getId());
+                "SELECT COUNT(*) FROM m_client_blacklist WHERE client_id = ? AND status IN ('ACTIVE', 'PENDING_REVIEW')"
+                        + " AND block_account_opening = 'Y' AND start_date <= ? AND (end_date IS NULL OR end_date >= ?)",
+                Integer.class, client.getId(), today, today);
         if (count != null && count > 0) {
             errors.add(ApiParameterError.parameterError("validation.msg.client.customerClassId.blacklisted",
                     "The client is blacklisted and cannot be assigned a customer class.", ClientApiConstants.customerClassIdParamName));

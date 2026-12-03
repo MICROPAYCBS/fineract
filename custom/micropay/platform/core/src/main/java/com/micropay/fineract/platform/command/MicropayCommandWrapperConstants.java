@@ -85,6 +85,10 @@ public final class MicropayCommandWrapperConstants {
     public static final String ENTITY_TREASURYDEAL = "TREASURYDEAL";
     public static final String ENTITY_FRAUD_HOLD = "FRAUD_HOLD";
     public static final String ACTION_RELEASE = "RELEASE";
+    public static final String ENTITY_CLIENTBLACKLIST = "CLIENTBLACKLIST";
+    public static final String ENTITY_BLACKLISTCATEGORY = "BLACKLISTCATEGORY";
+    public static final String ENTITY_CLIENTUBO = "CLIENTUBO";
+    public static final String ACTION_REMOVE = "REMOVE";
     public static final String ENTITY_TRANSACTIONBATCH = "TRANSACTIONBATCH";
     public static final String ENTITY_TRANSACTIONBATCHITEM = "TRANSACTIONBATCHITEM";
     public static final String ENTITY_TRANSACTIONBATCHSETTING = "TRANSACTIONBATCHSETTING";
