@@ -43,16 +43,15 @@ import org.springframework.stereotype.Component;
 @Path("/v1/cashvariances")
 @Component
 @Tag(name = "Micropay Cash Variances", description = "Close-of-day cash count for a cashier. A count equal to the expected till "
-        + "balance settles to the vault at once. A different count is a shortage or an overage: it waits for a supervisor, who "
-        + "must be a different user. On approval the counted cash is settled and the difference is posted, a shortage to the "
-        + "Cashier shortages account (recoverable from the cashier), an overage to the Cashier overages account.")
+        + "balance settles to the vault. A different count is a shortage or an overage: the counted cash is settled and the "
+        + "difference is posted, a shortage to the Cashier shortages account (recoverable from the cashier), an overage to the "
+        + "Cashier overages account. Approval by a second person is the maker-checker setting of each command.")
 @RequiredArgsConstructor
 public class CashVarianceApiResource {
 
     private static final int MAX_LIMIT = 200;
-    private static final Map<String, String> DECISIONS = Map.of("approve", CashVarianceConstants.APPROVE, "reject",
-            CashVarianceConstants.REJECT, "recover", CashVarianceConstants.RECOVER, "writeoff", CashVarianceConstants.WRITEOFF, "clear",
-            CashVarianceConstants.CLEAR);
+    private static final Map<String, String> DECISIONS = Map.of("recover", CashVarianceConstants.RECOVER, "writeoff",
+            CashVarianceConstants.WRITEOFF, "clear", CashVarianceConstants.CLEAR);
 
     private final CashVarianceService service;
     private final DefaultToApiJsonSerializer<Object> toApiJsonSerializer;
@@ -61,8 +60,8 @@ public class CashVarianceApiResource {
     @GET
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Shortages and overages", operationId = "listCashVariances", description = "Newest first, in the user's "
-            + "office and below. Users without READ_CASHVARIANCE see only the ones they declared. Filters: status (PENDING, APPROVED, "
-            + "REJECTED, CLEARED; comma-separated), type (SHORTAGE, OVERAGE), cashierId, tellerId; offset, limit (at most 200).")
+            + "office and below. Users without READ_CASHVARIANCE see only the ones they declared. Filters: status (APPROVED, CLEARED; "
+            + "comma-separated), type (SHORTAGE, OVERAGE), cashierId, tellerId; offset, limit (at most 200).")
     public String list(@QueryParam("status") final String status, @QueryParam("type") final String type,
             @QueryParam("cashierId") final Long cashierId, @QueryParam("tellerId") final Long tellerId,
             @QueryParam("offset") final Integer offset, @QueryParam("limit") final Integer limit) {
@@ -84,10 +83,11 @@ public class CashVarianceApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Close a cashier's till with the counted cash", operationId = "closeCashierTill", description = "command=close. "
-            + "Needs DECLARE_CASHVARIANCE. Body as for settle: currencyCode, txnAmount (the cash counted), txnDate, txnNote, "
-            + "legalTenderLines, dateFormat, locale. When txnAmount equals the till's net cash it is settled and changes.status is "
-            + "SETTLED. Otherwise txnNote (the reason) is required, nothing is posted, and changes.status is PENDING with the "
-            + "variance in resourceId.")
+            + "Needs DECLARE_CASHVARIANCE, and follows its maker-checker setting. Body as for settle: currencyCode, txnAmount (the cash "
+            + "counted), txnDate, txnNote, legalTenderLines, dateFormat, locale; plus expectedAmount (optional), the till balance "
+            + "the cashier saw: the close is refused if the till no longer holds it. When txnAmount equals the till's net cash it "
+            + "is settled and changes.status is SETTLED. Otherwise txnNote (the reason) is required, the counted cash is settled, "
+            + "the difference is posted and changes.status is APPROVED with the variance in resourceId.")
     public String close(@PathParam("cashierId") final Long cashierId, @QueryParam("command") final String command,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
         if (!"close".equalsIgnoreCase(StringUtils.trimToEmpty(command))) {
@@ -101,18 +101,17 @@ public class CashVarianceApiResource {
     @Path("{varianceId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Decide or resolve a shortage or overage", operationId = "decideCashVariance", description = "command=approve "
-            + "(APPROVE_CASHVARIANCE, body {note?}): not by the user who declared it; refused if the till has moved since the count. "
-            + "command=reject (REJECT_CASHVARIANCE, body {reason}). On an approved shortage: command=recover (RECOVER_CASHVARIANCE, "
-            + "body {amount, txnDate, note?, glAccountId?}; debits the main vault cash account unless glAccountId is given) and "
-            + "command=writeoff (WRITEOFF_CASHVARIANCE, body {amount, txnDate, glAccountId, note}). On an approved overage: "
-            + "command=clear (CLEAR_CASHVARIANCE, body {amount, txnDate, glAccountId, note}). Dates take dateFormat and locale.")
+    @Operation(summary = "Resolve a shortage or overage", operationId = "resolveCashVariance", description = "On a shortage: "
+            + "command=recover (RECOVER_CASHVARIANCE, body {amount, txnDate, note?, glAccountId?}; debits the main vault cash "
+            + "account unless glAccountId is given) and command=writeoff (WRITEOFF_CASHVARIANCE, body {amount, txnDate, "
+            + "glAccountId, note}). On an overage: command=clear (CLEAR_CASHVARIANCE, body {amount, txnDate, glAccountId, note}). "
+            + "Each follows its own maker-checker setting. Dates take dateFormat and locale.")
     public String decide(@PathParam("varianceId") final Long varianceId, @QueryParam("command") final String command,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
         final String name = StringUtils.trimToEmpty(command).toLowerCase(Locale.ROOT);
         final String action = DECISIONS.get(name);
         if (action == null) {
-            throw new UnrecognizedQueryParamException("command", command, "approve", "reject", "recover", "writeoff", "clear");
+            throw new UnrecognizedQueryParamException("command", command, "recover", "writeoff", "clear");
         }
         service.requireExists(varianceId);
         return toApiJsonSerializer

@@ -19,6 +19,7 @@
 package com.micropay.fineract.organisation.cashvariance;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import java.math.BigDecimal;
@@ -71,8 +72,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Close-of-day cash count for a cashier, and what happens when the count does not match the till.
  *
  * The cashier declares the cash counted. A count equal to the till's net cash is an ordinary settlement. A different
- * count is a shortage or an overage and posts nothing until a different user approves it. On approval the counted cash
- * is settled to the vault and the difference is posted as a cashier transaction, so the till ends at zero:
+ * count is a shortage or an overage: the counted cash is settled to the vault and the difference is posted as a cashier
+ * transaction, so the till ends at zero. Whether a second person approves first is the platform's maker-checker setting
+ * for the command, like any other:
  * <ul>
  * <li>shortage: debit Cashier shortages (a receivable from the cashier), credit Cash at teller;</li>
  * <li>overage: debit Cash at teller, credit Cashier overages (held until its owner is known).</li>
@@ -101,7 +103,7 @@ public class CashVarianceService {
     private static final String AMOUNT = "amount";
     private static final String GL_ACCOUNT_ID = "glAccountId";
     private static final String NOTE = "note";
-    private static final String REASON = "reason";
+    private static final String EXPECTED_AMOUNT = "expectedAmount";
     private static final Set<String> STATUSES = Set.of(CashVarianceConstants.STATUS_PENDING, CashVarianceConstants.STATUS_APPROVED,
             CashVarianceConstants.STATUS_REJECTED, CashVarianceConstants.STATUS_CLEARED);
 
@@ -197,7 +199,13 @@ public class CashVarianceService {
     // ---- Commands
 
     /**
-     * The cashier's close-of-day count. Equal to the till: settled now. Different: a pending shortage or overage.
+     * The cashier's close-of-day count. Equal to the till: an ordinary settlement. Different: the counted cash is
+     * settled, the shortage or overage is posted and it stays outstanding until recovered, written off or cleared.
+     *
+     * Whether a second person must approve is the platform's maker-checker setting for DECLARE_CASHVARIANCE, not this
+     * module's business. Under maker-checker this runs once for the maker (and is rolled back) and again when the
+     * checker approves. The optional expectedAmount is the till balance the cashier saw: if the till has moved since,
+     * the close is refused, so a checker never approves a different shortage from the one declared.
      */
     @Transactional
     public CommandProcessingResult close(Long cashierId, JsonCommand command) {
@@ -208,36 +216,43 @@ public class CashVarianceService {
         // Serialise closes of one till
         jdbcTemplate.queryForList("SELECT id FROM m_cashiers WHERE id = ? FOR UPDATE", Long.class, cashierId);
 
-        tellerDeserializer.validateForCashTxnForCashier(command.json());
-        final String currencyCode = StringUtils.trimToNull(command.stringValueOfParameterNamed(CURRENCY_CODE));
-        final BigDecimal counted = command.bigDecimalValueOfParameterNamed(TXN_AMOUNT);
-        final LocalDate txnDate = command.localDateValueOfParameterNamed(TXN_DATE);
-        final String reason = StringUtils.trimToNull(command.stringValueOfParameterNamed(TXN_NOTE));
+        // The settle body is what the teller module validates and replays; expectedAmount is ours alone
+        final JsonObject body = JsonParser.parseString(StringUtils.isBlank(command.json()) ? "{}" : command.json()).getAsJsonObject();
+        final BigDecimal declaredExpected = body.has(EXPECTED_AMOUNT) && !body.get(EXPECTED_AMOUNT).isJsonNull()
+                ? body.get(EXPECTED_AMOUNT).getAsBigDecimal()
+                : null;
+        body.remove(EXPECTED_AMOUNT);
+        final String settleJson = body.toString();
+        final JsonCommand settleCommand = JsonCommand.from(settleJson, fromJsonHelper.parse(settleJson), fromJsonHelper, null, cashierId,
+                null, null, null, null, null, null, null, null, null, null, null, null);
+
+        tellerDeserializer.validateForCashTxnForCashier(settleJson);
+        final String currencyCode = StringUtils.trimToNull(settleCommand.stringValueOfParameterNamed(CURRENCY_CODE));
+        final BigDecimal counted = settleCommand.bigDecimalValueOfParameterNamed(TXN_AMOUNT);
+        final LocalDate txnDate = settleCommand.localDateValueOfParameterNamed(TXN_DATE);
+        final String reason = StringUtils.trimToNull(settleCommand.stringValueOfParameterNamed(TXN_NOTE));
         final DataValidatorBuilder validator = new DataValidatorBuilder(new ArrayList<>()).resource("cash.variance.close");
         validator.reset().parameter(CURRENCY_CODE).value(currencyCode).notBlank();
         validator.reset().parameter(TXN_AMOUNT).value(counted).notNull().zeroOrPositiveAmount();
         validator.throwValidationErrors();
         if (counted.signum() > 0) {
             // Checks the counted denominations add up; the lines themselves are saved when the cash is settled
-            legalTenderValidator.validateAndBuildLinesRequired(command, currencyCode, counted, CashLegalTenderSourceType.CASHIER_TXN, null);
-        }
-
-        final Long pending = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM m_cashier_cash_variance WHERE cashier_id = ? AND currency_code = ? AND status = ?", Long.class,
-                cashierId, currencyCode, CashVarianceConstants.STATUS_PENDING);
-        if (pending != null && pending > 0) {
-            throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.already.pending",
-                    "A count for this till is already waiting for a supervisor. It must be approved or rejected first.", cashierId);
+            legalTenderValidator.validateAndBuildLinesRequired(settleCommand, currencyCode, counted, CashLegalTenderSourceType.CASHIER_TXN,
+                    null);
         }
 
         final BigDecimal expected = tellerReadService.retrieveCashierNetCash(cashierId, currencyCode);
+        if (declaredExpected != null && declaredExpected.compareTo(expected) != 0) {
+            throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.till.changed",
+                    "The till has changed since this count was made. Reject it if it is waiting for approval, and count again.", cashierId);
+        }
         final int difference = counted.compareTo(expected);
         if (difference == 0) {
             if (counted.signum() == 0) {
                 throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.nothing.to.close",
                         "The till is empty and no cash was counted, so there is nothing to close.", cashierId);
             }
-            final CommandProcessingResult settled = tellerWriteService.settleCashFromCashier(cashierId, command);
+            final CommandProcessingResult settled = tellerWriteService.settleCashFromCashier(cashierId, settleCommand);
             final Map<String, Object> changes = new LinkedHashMap<>();
             changes.put("status", "SETTLED");
             changes.put("expectedAmount", expected);
@@ -247,67 +262,30 @@ public class CashVarianceService {
                     .withEntityId(cashierId).with(changes).build();
         }
 
-        final String type = difference < 0 ? CashVarianceConstants.TYPE_SHORTAGE : CashVarianceConstants.TYPE_OVERAGE;
+        final boolean shortage = difference < 0;
+        final String type = shortage ? CashVarianceConstants.TYPE_SHORTAGE : CashVarianceConstants.TYPE_OVERAGE;
         validator.reset().parameter(TXN_NOTE).value(reason).notBlank().notExceedingLengthOf(CashVarianceConstants.TEXT_MAX_LENGTH);
         validator.throwValidationErrors();
-        // Fail now, not at approval, when the accounts are not set up
-        varianceAccount(type);
+        final GLAccount tellerCash = requireAccount(FinancialActivity.CASH_AT_TELLER);
+        final GLAccount varianceAccount = varianceAccount(type);
         final BigDecimal variance = counted.subtract(expected).abs();
+
+        // Under maker-checker the person who counted is the maker, and the user running this is the checker
+        final Long makerId = makerOf(command);
+        final boolean checked = makerId != null && !makerId.equals(user.getId());
+        final Timestamp now = now();
         jdbcTemplate.update(
                 "INSERT INTO m_cashier_cash_variance (cashier_id, teller_id, office_id, staff_id, currency_code, txn_date, expected_amount, "
                         + "counted_amount, variance_amount, outstanding_amount, variance_type, status, reason, request_json, declared_by, "
-                        + "declared_on_utc, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                        + "declared_on_utc, decided_by, decided_on_utc, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                 cashierId, cashier.getTeller().getId(), office.getId(), cashier.getStaff().getId(), currencyCode, sqlDate(txnDate),
-                expected, counted, variance, variance, type, CashVarianceConstants.STATUS_PENDING, reason, command.json(), user.getId(),
-                now());
+                expected, counted, variance, variance, type, CashVarianceConstants.STATUS_APPROVED, reason, settleJson,
+                checked ? makerId : user.getId(), now, checked ? user.getId() : null, checked ? now : null);
         final Long varianceId = jdbcTemplate.queryForObject("SELECT MAX(id) FROM m_cashier_cash_variance WHERE cashier_id = ?", Long.class,
                 cashierId);
-        final Map<String, Object> changes = new LinkedHashMap<>();
-        changes.put("status", CashVarianceConstants.STATUS_PENDING);
-        changes.put("varianceType", type);
-        changes.put("expectedAmount", expected);
-        changes.put("countedAmount", counted);
-        changes.put("varianceAmount", variance);
-        return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withOfficeId(office.getId()).withEntityId(varianceId)
-                .with(changes).build();
-    }
 
-    @Transactional
-    public CommandProcessingResult approve(Long varianceId, JsonCommand command) {
-        final AppUser user = context.authenticatedUser();
-        final String note = text(command.json(), "approve", Set.of(NOTE), NOTE, false);
-        final Map<String, Object> row = lock(varianceId, CashVarianceConstants.STATUS_PENDING, "approved or rejected");
-        final Long cashierId = number(row, "cashier_id").longValue();
-        final Cashier cashier = cashierRepository.findById(cashierId).orElseThrow(() -> new CashierNotFoundException(cashierId));
-        final Office office = cashier.getTeller().getOffice();
-        requireInScope(user, office);
-        if (number(row, "declared_by").longValue() == user.getId()) {
-            throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.same.user",
-                    "You declared this count. A different user must approve it.", varianceId);
-        }
-        jdbcTemplate.queryForList("SELECT id FROM m_cashiers WHERE id = ? FOR UPDATE", Long.class, cashierId);
-        final String currencyCode = String.valueOf(row.get("currency_code"));
-        final BigDecimal expected = decimal(row, "expected_amount");
-        final BigDecimal counted = decimal(row, "counted_amount");
-        final BigDecimal variance = decimal(row, "variance_amount");
-        final String type = String.valueOf(row.get("variance_type"));
-        final boolean shortage = CashVarianceConstants.TYPE_SHORTAGE.equals(type);
-        final BigDecimal netCash = tellerReadService.retrieveCashierNetCash(cashierId, currencyCode);
-        if (netCash.compareTo(expected) != 0) {
-            throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.till.changed",
-                    "The till has changed since this count was declared. Reject it and ask the cashier to count again.", varianceId);
-        }
-
-        final String requestJson = String.valueOf(row.get("request_json"));
-        final JsonCommand settleCommand = JsonCommand.from(requestJson, fromJsonHelper.parse(requestJson), fromJsonHelper, null, cashierId,
-                null, null, null, null, null, null, null, null, null, null, null, null);
-        final LocalDate txnDate = settleCommand.localDateValueOfParameterNamed(TXN_DATE);
-        final String txnNote = StringUtils.left(
-                (shortage ? "Shortage" : "Overage") + " at close, count " + varianceId + ": " + row.get("reason"),
+        final String txnNote = StringUtils.left((shortage ? "Shortage" : "Overage") + " at close, count " + varianceId + ": " + reason,
                 CashVarianceConstants.TEXT_MAX_LENGTH);
-        final GLAccount tellerCash = requireAccount(FinancialActivity.CASH_AT_TELLER);
-        final GLAccount varianceAccount = varianceAccount(type);
-
         Long settleTxnId = null;
         final Long varianceTxnId;
         final String journalId;
@@ -323,30 +301,28 @@ public class CashVarianceService {
             journalId = journal(user, office, tellerCash, varianceAccount, currencyCode, txnDate, variance, txnNote);
             settleTxnId = tellerWriteService.settleCashFromCashier(cashierId, settleCommand).getSubResourceId();
         }
-
         jdbcTemplate.update(
-                "UPDATE m_cashier_cash_variance SET status = ?, decided_by = ?, decided_on_utc = ?, decision_note = ?, settle_txn_id = ?, "
-                        + "variance_txn_id = ?, journal_transaction_id = ?, version = version + 1 WHERE id = ?",
-                CashVarianceConstants.STATUS_APPROVED, user.getId(), now(), note, settleTxnId, varianceTxnId, journalId, varianceId);
+                "UPDATE m_cashier_cash_variance SET settle_txn_id = ?, variance_txn_id = ?, journal_transaction_id = ? WHERE id = ?",
+                settleTxnId, varianceTxnId, journalId, varianceId);
+
         final Map<String, Object> changes = new LinkedHashMap<>();
         changes.put("status", CashVarianceConstants.STATUS_APPROVED);
         changes.put("varianceType", type);
+        changes.put("expectedAmount", expected);
+        changes.put("countedAmount", counted);
         changes.put("varianceAmount", variance);
-        return result(command, office, varianceId, changes);
+        return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withOfficeId(office.getId()).withEntityId(varianceId)
+                .with(changes).build();
     }
 
-    @Transactional
-    public CommandProcessingResult reject(Long varianceId, JsonCommand command) {
-        final AppUser user = context.authenticatedUser();
-        final String reason = text(command.json(), "reject", Set.of(REASON), REASON, true);
-        final Map<String, Object> row = lock(varianceId, CashVarianceConstants.STATUS_PENDING, "approved or rejected");
-        final Office office = cashierOffice(row);
-        requireInScope(user, office);
-        jdbcTemplate.update(
-                "UPDATE m_cashier_cash_variance SET status = ?, outstanding_amount = 0, decided_by = ?, decided_on_utc = ?, "
-                        + "decision_note = ?, version = version + 1 WHERE id = ?",
-                CashVarianceConstants.STATUS_REJECTED, user.getId(), now(), reason, varianceId);
-        return result(command, office, varianceId, Map.of("status", CashVarianceConstants.STATUS_REJECTED, "reason", reason));
+    /** Who submitted this command, when it went through maker-checker. Null when it is being run directly. */
+    private Long makerOf(JsonCommand command) {
+        if (command.commandId() == null) {
+            return null;
+        }
+        final List<Long> makers = jdbcTemplate.queryForList("SELECT maker_id FROM m_portfolio_command_source WHERE id = ?", Long.class,
+                command.commandId());
+        return makers.isEmpty() ? null : makers.get(0);
     }
 
     /**
@@ -489,20 +465,6 @@ public class CashVarianceService {
 
     private static boolean canReadAll(AppUser user) {
         return !user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", CashVarianceConstants.READ_PERMISSION);
-    }
-
-    private String text(String json, String resource, Set<String> supported, String name, boolean required) {
-        final String body = StringUtils.isBlank(json) ? "{}" : json;
-        fromJsonHelper.checkForUnsupportedParameters(new TypeToken<Map<String, Object>>() {}.getType(), body, supported);
-        final String value = StringUtils.trimToNull(fromJsonHelper.extractStringNamed(name, fromJsonHelper.parse(body)));
-        final DataValidatorBuilder validator = new DataValidatorBuilder(new ArrayList<>()).resource("cash.variance." + resource);
-        if (required) {
-            validator.reset().parameter(name).value(value).notBlank().notExceedingLengthOf(CashVarianceConstants.TEXT_MAX_LENGTH);
-        } else {
-            validator.reset().parameter(name).value(value).ignoreIfNull().notExceedingLengthOf(CashVarianceConstants.TEXT_MAX_LENGTH);
-        }
-        validator.throwValidationErrors();
-        return value;
     }
 
     /** Rows with camelCase keys, ISO dates and the counted denominations parsed back out of the stored request. */

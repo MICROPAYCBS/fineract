@@ -22,8 +22,6 @@ public final class CashVarianceConstants {
 
     public static final String ENTITY = "CASHVARIANCE";
     public static final String DECLARE = "DECLARE";
-    public static final String APPROVE = "APPROVE";
-    public static final String REJECT = "REJECT";
     public static final String RECOVER = "RECOVER";
     public static final String WRITEOFF = "WRITEOFF";
     public static final String CLEAR = "CLEAR";
@@ -32,12 +30,13 @@ public final class CashVarianceConstants {
     public static final String TYPE_SHORTAGE = "SHORTAGE";
     public static final String TYPE_OVERAGE = "OVERAGE";
 
-    /** Declared by the cashier, waiting for a supervisor. Nothing is posted yet. */
+    /** Not written any more: waiting for a second person is now the platform's maker-checker inbox. */
     public static final String STATUS_PENDING = "PENDING";
-    /** Approved and posted. A balance is still outstanding. */
+    /** Posted. A balance is still outstanding. */
     public static final String STATUS_APPROVED = "APPROVED";
+    /** Not written any more, see STATUS_PENDING. */
     public static final String STATUS_REJECTED = "REJECTED";
-    /** Approved and nothing outstanding: fully recovered, written off or cleared. */
+    /** Posted and nothing outstanding: fully recovered, written off or cleared. */
     public static final String STATUS_CLEARED = "CLEARED";
 
     public static final int TEXT_MAX_LENGTH = 200;
