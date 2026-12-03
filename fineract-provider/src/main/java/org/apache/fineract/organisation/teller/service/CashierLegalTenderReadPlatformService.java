@@ -39,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CashierLegalTenderReadPlatformService {
 
     private static final String SAVINGS_ENTITY_TYPE = "savings"; // set by savingsTxnSchema(): 'savings' as entity_type
+    private static final String CASH_PAYOUT_ENTITY_TYPE = "cashpayout"; // Micropay CashPayoutService
 
     private final CashLegalTenderLineRepository cashLegalTenderLineRepository;
 
@@ -89,7 +90,9 @@ public class CashierLegalTenderReadPlatformService {
 
     private boolean isCashierFundMovement(final CashierTransactionData txn) {
         final Integer typeId = txn.getTxnType() == null ? null : txn.getTxnType().getId();
-        return typeId != null && (CashierTxnType.ALLOCATE.getId().equals(typeId) || CashierTxnType.SETTLE.getId().equals(typeId));
+        return typeId != null && (CashierTxnType.ALLOCATE.getId().equals(typeId) || CashierTxnType.SETTLE.getId().equals(typeId)
+        // Micropay: a cash payout from the till is a Cash Out row of m_cashier_transactions with its own lines
+                || CASH_PAYOUT_ENTITY_TYPE.equals(txn.getEntityType()));
     }
 
     private boolean isSavingsCashMovement(final CashierTransactionData txn) {

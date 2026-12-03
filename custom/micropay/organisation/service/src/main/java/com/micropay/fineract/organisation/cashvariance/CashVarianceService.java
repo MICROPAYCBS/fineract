@@ -313,8 +313,7 @@ public class CashVarianceService {
         changes.put("varianceAmount", variance);
         // The entity stays the cashier: under maker-checker the approval replays the command against it
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withOfficeId(office.getId()).withEntityId(cashierId)
-                .withSubEntityId(varianceId)
-                .with(changes).build();
+                .withSubEntityId(varianceId).with(changes).build();
     }
 
     /** Who submitted this command, when it went through maker-checker. Null when it is being run directly. */
