@@ -38,13 +38,17 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Collection;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.core.annotation.AlternativeOperationId;
+import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
+import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
@@ -277,11 +281,14 @@ public class TellerApiResource {
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit,
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
-            @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
+            @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder,
+            @QueryParam("fromdate") @Parameter(description = "First transaction date to include, as yyyyMMdd") final String fromDateStr,
+            @QueryParam("todate") @Parameter(description = "Last transaction date to include, as yyyyMMdd") final String toDateStr) {
 
         final SearchParameters searchParameters = SearchParameters.builder().limit(limit).offset(offset).orderBy(orderBy)
                 .sortOrder(sortOrder).build();
-        return this.readPlatformService.retrieveCashierTransactions(cashierId, false, null, null, currencyCode, searchParameters);
+        return this.readPlatformService.retrieveCashierTransactions(cashierId, false, parseTransactionDate("fromdate", fromDateStr),
+                parseTransactionDate("todate", toDateStr), currencyCode, searchParameters);
     }
 
     @GET
@@ -297,13 +304,15 @@ public class TellerApiResource {
             @QueryParam("offset") @Parameter(description = "offset") final Integer offset,
             @QueryParam("limit") @Parameter(description = "limit") final Integer limit,
             @QueryParam("orderBy") @Parameter(description = "orderBy") final String orderBy,
-            @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder) {
+            @QueryParam("sortOrder") @Parameter(description = "sortOrder") final String sortOrder,
+            @QueryParam("fromdate") @Parameter(description = "First transaction date to include, as yyyyMMdd") final String fromDateStr,
+            @QueryParam("todate") @Parameter(description = "Last transaction date to include, as yyyyMMdd") final String toDateStr) {
 
         final SearchParameters searchParameters = SearchParameters.builder().limit(limit).offset(offset).orderBy(orderBy)
                 .sortOrder(sortOrder).build();
 
-        return this.readPlatformService.retrieveCashierTransactionsWithSummary(cashierId, false, null, null, currencyCode,
-                searchParameters);
+        return this.readPlatformService.retrieveCashierTransactionsWithSummary(cashierId, false,
+                parseTransactionDate("fromdate", fromDateStr), parseTransactionDate("todate", toDateStr), currencyCode, searchParameters);
     }
 
     @GET
@@ -318,4 +327,19 @@ public class TellerApiResource {
         return this.readPlatformService.retrieveCashierTxnTemplate(cashierId);
     }
 
+    // Micropay: optional date range on the cashier journal (see custom/micropay/docs/fork-patch-set.md).
+    private static LocalDate parseTransactionDate(final String parameterName, final String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(value.trim(), DateTimeFormatter.BASIC_ISO_DATE);
+        } catch (DateTimeParseException e) {
+            final ApiParameterError error = ApiParameterError.parameterError(
+                    "validation.msg.cashier.transactions." + parameterName + ".invalid.date",
+                    "The parameter `" + parameterName + "` must be a date in the format yyyyMMdd.", parameterName, value);
+            throw new PlatformApiDataValidationException("validation.msg.validation.errors.exist", "Validation errors exist.",
+                    List.of(error), e);
+        }
+    }
 }

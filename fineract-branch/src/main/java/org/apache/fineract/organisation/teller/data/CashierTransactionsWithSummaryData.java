@@ -20,6 +20,7 @@ package org.apache.fineract.organisation.teller.data;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import org.apache.fineract.infrastructure.core.service.Page;
 
 public final class CashierTransactionsWithSummaryData implements Serializable {
@@ -28,7 +29,10 @@ public final class CashierTransactionsWithSummaryData implements Serializable {
     private final BigDecimal sumInwardCash;
     private final BigDecimal sumOutwardCash;
     private final BigDecimal sumCashSettlement;
-    private final BigDecimal netCash;
+    private BigDecimal netCash;
+    // Micropay: approved close-of-day shortages and overages, both already inside netCash.
+    private BigDecimal sumCashShortage = BigDecimal.ZERO;
+    private BigDecimal sumCashOverage = BigDecimal.ZERO;
     private final String officeName;
     private final long tellerId;
     private final String tellerName;
@@ -36,6 +40,26 @@ public final class CashierTransactionsWithSummaryData implements Serializable {
     private final String cashierName;
 
     private final Page<CashierTransactionData> cashierTransactions;
+
+    // Micropay: totals for the requested transaction date range. Null when no range was requested.
+    private PeriodSummary periodSummary;
+
+    /**
+     * Cash movement inside a transaction date range. The sum* fields and netCash on the parent stay cumulative.
+     */
+    public record PeriodSummary(LocalDate fromDate, LocalDate toDate, BigDecimal openingBalance, BigDecimal cashAllocation,
+            BigDecimal inwardCash, BigDecimal outwardCash, BigDecimal cashSettlement, BigDecimal cashShortage, BigDecimal cashOverage,
+            BigDecimal closingBalance) implements Serializable {
+
+        public static PeriodSummary of(final LocalDate fromDate, final LocalDate toDate, final BigDecimal openingBalance,
+                final BigDecimal cashAllocation, final BigDecimal inwardCash, final BigDecimal outwardCash, final BigDecimal cashSettlement,
+                final BigDecimal cashShortage, final BigDecimal cashOverage) {
+            final BigDecimal closingBalance = openingBalance.add(cashAllocation).add(inwardCash).add(cashOverage).subtract(outwardCash)
+                    .subtract(cashSettlement).subtract(cashShortage);
+            return new PeriodSummary(fromDate, toDate, openingBalance, cashAllocation, inwardCash, outwardCash, cashSettlement,
+                    cashShortage, cashOverage, closingBalance);
+        }
+    }
 
     private CashierTransactionsWithSummaryData(final Page<CashierTransactionData> cashierTransactions, final BigDecimal sumCashAllocation,
             final BigDecimal sumInwardCash, final BigDecimal sumOutwardCash, final BigDecimal sumCashSettlement, final BigDecimal netCash,
@@ -105,6 +129,31 @@ public final class CashierTransactionsWithSummaryData implements Serializable {
 
     public Page<CashierTransactionData> getCashierTransactions() {
         return cashierTransactions;
+    }
+
+    public BigDecimal getSumCashShortage() {
+        return sumCashShortage;
+    }
+
+    public BigDecimal getSumCashOverage() {
+        return sumCashOverage;
+    }
+
+    /** Micropay: takes approved shortages off net cash and adds approved overages to it. */
+    public CashierTransactionsWithSummaryData withVariances(final BigDecimal cashShortage, final BigDecimal cashOverage) {
+        this.netCash = this.netCash.add(this.sumCashShortage).subtract(this.sumCashOverage).subtract(cashShortage).add(cashOverage);
+        this.sumCashShortage = cashShortage;
+        this.sumCashOverage = cashOverage;
+        return this;
+    }
+
+    public PeriodSummary getPeriodSummary() {
+        return periodSummary;
+    }
+
+    public CashierTransactionsWithSummaryData withPeriodSummary(final PeriodSummary periodSummary) {
+        this.periodSummary = periodSummary;
+        return this;
     }
 
 }

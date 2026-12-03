@@ -35,6 +35,9 @@ public final class CashierTxnType implements Serializable {
     public static final CashierTxnType SETTLE = new CashierTxnType(102, "Settle Cash");
     public static final CashierTxnType INWARD_CASH_TXN = new CashierTxnType(103, "Cash In");
     public static final CashierTxnType OUTWARD_CASH_TXN = new CashierTxnType(104, "Cash Out");
+    // Micropay: approved close-of-day count differences. A shortage takes cash off the till, an overage adds to it.
+    public static final CashierTxnType SHORTAGE = new CashierTxnType(106, "Cash Shortage");
+    public static final CashierTxnType OVERAGE = new CashierTxnType(107, "Cash Overage");
 
     @Override
     public String toString() {
@@ -56,6 +59,12 @@ public final class CashierTxnType implements Serializable {
             break;
             case 104:
                 retVal = OUTWARD_CASH_TXN;
+            break;
+            case 106:
+                retVal = SHORTAGE;
+            break;
+            case 107:
+                retVal = OVERAGE;
             break;
             default:
             break;

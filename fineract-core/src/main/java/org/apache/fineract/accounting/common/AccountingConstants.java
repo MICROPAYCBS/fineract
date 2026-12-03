@@ -443,7 +443,11 @@ public final class AccountingConstants {
         OPENING_BALANCES_TRANSFER_CONTRA(300, "openingBalancesTransferContra", GLAccountType.EQUITY), //
         ASSET_FUND_SOURCE(103, "fundSource", GLAccountType.ASSET), //
         PAYABLE_DIVIDENDS(201, "payableDividends", GLAccountType.LIABILITY), //
-        INTER_BRANCH_RECON(203, "interBranchRecon", GLAccountType.LIABILITY); //
+        INTER_BRANCH_RECON(203, "interBranchRecon", GLAccountType.LIABILITY), //
+        // Micropay: cash a cashier could not account for at close of day (recoverable from the cashier) and cash found
+        // over the expected till balance (held until its owner is known)
+        CASHIER_SHORTAGES(104, "cashierShortages", GLAccountType.ASSET), //
+        CASHIER_OVERAGES(204, "cashierOverages", GLAccountType.LIABILITY); //
 
         private final Integer value;
         private final String code;

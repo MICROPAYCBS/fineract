@@ -23,8 +23,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.service.Page;
@@ -277,13 +279,87 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
                 totals.alloc(), totals.cashIn(), totals.cashOut(), totals.settle(), cashierTxnTemplate.getOfficeName(),
                 cashierTxnTemplate.getTellerId(), cashierTxnTemplate.getTellerName(), cashierTxnTemplate.getCashierId(),
                 cashierTxnTemplate.getCashierName());
+        txnsWithSummary.withVariances(totals.shortage(), totals.overage());
+        if (fromDate != null || toDate != null) {
+            txnsWithSummary.withPeriodSummary(loadPeriodSummary(cashierId, currencyCode, fromDate, toDate));
+        }
         return txnsWithSummary;
+    }
+
+    /**
+     * Cash movement inside a transaction date range, with the balance brought forward from before it. One pass over the
+     * same rows the cumulative totals use, so the closing balance of a range that ends today equals net cash.
+     */
+    private CashierTransactionsWithSummaryData.PeriodSummary loadPeriodSummary(final Long cashierId, final String currencyCode,
+            final LocalDate fromDate, final LocalDate toDate) {
+        final String nextDay = sqlGenerator.incrementDateByOneDay("c.end_date");
+        final CashierTransactionSummaryMapper ctsm = new CashierTransactionSummaryMapper();
+
+        final List<Object> params = new ArrayList<>();
+        final StringBuilder inRange = new StringBuilder("1 = 1");
+        String beforeRange = "1 = 0";
+        if (fromDate != null) {
+            beforeRange = "txn_date < ?";
+            params.add(fromDate);
+            inRange.append(" and txn_date >= ?");
+            params.add(fromDate);
+        }
+        if (toDate != null) {
+            inRange.append(" and txn_date <= ?");
+            params.add(toDate);
+        }
+        final String sql = "SELECT cash_txn_type, sum(case when " + beforeRange + " then txn_amount else 0 end) AS before_total, "
+                + "sum(case when " + inRange + " then txn_amount else 0 end) AS period_total FROM " + ctsm.cashierTxnSummarySource(nextDay)
+                + " group by cash_txn_type LIMIT 1000";
+        for (int i = 0; i < 4; i++) {
+            params.add(cashierId);
+            params.add(currencyCode);
+        }
+
+        final BigDecimal[] before = { BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO };
+        final BigDecimal[] period = { BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO };
+        this.jdbcTemplate.query(sql, rs -> { // NOSONAR
+            final int index = periodTotalIndex(rs.getInt("cash_txn_type"));
+            if (index >= 0) {
+                before[index] = zeroIfNull(rs.getBigDecimal("before_total"));
+                period[index] = zeroIfNull(rs.getBigDecimal("period_total"));
+            }
+        }, params.toArray());
+
+        final BigDecimal openingBalance = before[0].add(before[1]).add(before[5]).subtract(before[2]).subtract(before[3])
+                .subtract(before[4]);
+        return CashierTransactionsWithSummaryData.PeriodSummary.of(fromDate, toDate, openingBalance, period[0], period[1], period[2],
+                period[3], period[4], period[5]);
+    }
+
+    private static int periodTotalIndex(final int cashTxnType) {
+        if (CashierTxnType.ALLOCATE.getId().equals(cashTxnType)) {
+            return 0;
+        } else if (CashierTxnType.INWARD_CASH_TXN.getId().equals(cashTxnType)) {
+            return 1;
+        } else if (CashierTxnType.OUTWARD_CASH_TXN.getId().equals(cashTxnType)) {
+            return 2;
+        } else if (CashierTxnType.SETTLE.getId().equals(cashTxnType)) {
+            return 3;
+        } else if (CashierTxnType.SHORTAGE.getId().equals(cashTxnType)) {
+            return 4;
+        } else if (CashierTxnType.OVERAGE.getId().equals(cashTxnType)) {
+            return 5;
+        }
+        return -1;
+    }
+
+    private static BigDecimal zeroIfNull(final BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     @Override
     public BigDecimal retrieveCashierNetCash(final Long cashierId, final String currencyCode) {
         final CashierTotals totals = loadCashierTotals(cashierId, currencyCode);
-        return totals.alloc().add(totals.cashIn()).subtract(totals.cashOut()).subtract(totals.settle());
+        return totals.alloc().add(totals.cashIn()).add(totals.overage()).subtract(totals.cashOut()).subtract(totals.settle())
+                .subtract(totals.shortage());
     }
 
     private CashierTotals loadCashierTotals(final Long cashierId, final String currencyCode) {
@@ -299,6 +375,8 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
         BigDecimal cashInAmount = new BigDecimal(0);
         BigDecimal cashOutAmount = new BigDecimal(0);
         BigDecimal settleAmount = new BigDecimal(0);
+        BigDecimal shortageAmount = BigDecimal.ZERO;
+        BigDecimal overageAmount = BigDecimal.ZERO;
 
         while (itr.hasNext()) {
             CashierTransactionTypeTotalsData total = itr.next();
@@ -311,13 +389,18 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
                     cashInAmount = total.getCashTotal();
                 } else if (total.getCashierTxnType().equals(CashierTxnType.OUTWARD_CASH_TXN.getId())) {
                     cashOutAmount = total.getCashTotal();
+                } else if (total.getCashierTxnType().equals(CashierTxnType.SHORTAGE.getId())) {
+                    shortageAmount = total.getCashTotal();
+                } else if (total.getCashierTxnType().equals(CashierTxnType.OVERAGE.getId())) {
+                    overageAmount = total.getCashTotal();
                 }
             }
         }
-        return new CashierTotals(allocAmount, cashInAmount, cashOutAmount, settleAmount);
+        return new CashierTotals(allocAmount, cashInAmount, cashOutAmount, settleAmount, shortageAmount, overageAmount);
     }
 
-    private record CashierTotals(BigDecimal alloc, BigDecimal cashIn, BigDecimal cashOut, BigDecimal settle) {
+    private record CashierTotals(BigDecimal alloc, BigDecimal cashIn, BigDecimal cashOut, BigDecimal settle, BigDecimal shortage,
+            BigDecimal overage) {
     }
 
     @Override
@@ -332,7 +415,20 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
         final CashierTransactionMapper ctm = new CashierTransactionMapper();
 
-        String sql = "SELECT * FROM (SELECT " + ctm.cashierTxnSchema() + " WHERE txn.cashier_id = ? AND txn.currency_code = ? "
+        final List<Object> params = new ArrayList<>(
+                List.of(cashierId, currencyCode, cashierId, currencyCode, cashierId, currencyCode, cashierId, currencyCode));
+        final StringBuilder dateFilter = new StringBuilder();
+        if (fromDate != null) {
+            dateFilter.append(" and txn_date >= ?");
+            params.add(fromDate);
+        }
+        if (toDate != null) {
+            dateFilter.append(" and txn_date <= ?");
+            params.add(toDate);
+        }
+
+        String sql = "SELECT * FROM (SELECT * FROM (SELECT " + ctm.cashierTxnSchema()
+                + " WHERE txn.cashier_id = ? AND txn.currency_code = ? "
                 + "AND ((txn.created_date between c.start_date AND c.end_date  ) or txn.txn_type = 101))  cashier_txns " + " union (select "
                 + ctm.savingsTxnSchema() + " where sav_txn.is_reversed = false and c.id = ? and sav.currency_code = ? "
                 + "and sav_txn.transaction_date between c.start_date and " + nextDay
@@ -344,7 +440,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
                 + " and payType.is_cash_payment = true " + " AND acnttrans.id IS NULL ) " + " union (select " + ctm.clientTxnSchema()
                 + " where cli_txn.is_reversed = false and c.id = ? and cli_txn.currency_code = ? " + "and cli_txn.transaction_date "
                 + " between c.start_date and  " + nextDay + " and renum.enum_value IN ('PAY_CHARGE', 'WAIVE_CHARGE') "
-                + " and payType.is_cash_payment = true ) " + " order by created_date ";
+                + " and payType.is_cash_payment = true ) ) all_txns where 1 = 1" + dateFilter + " order by created_date ";
 
         if (searchParameters.hasLimit()) {
             sql += " ";
@@ -359,9 +455,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
         // hierarchySearchString, cashierId, currencyCode,
         // hierarchySearchString, cashierId, currencyCode, hierarchySearchString
         // });
-        Object[] params = new Object[] { cashierId, currencyCode, cashierId, currencyCode, cashierId, currencyCode, cashierId,
-                currencyCode, };
-        final Page<CashierTransactionData> page = this.paginationHelper.fetchPage(this.jdbcTemplate, sql, params, ctm);
+        final Page<CashierTransactionData> page = this.paginationHelper.fetchPage(this.jdbcTemplate, sql, params.toArray(), ctm);
         this.cashierLegalTenderReadPlatformService.enrichTransactionsWithLegalTenderLines(page.getPageItems());
         return page;
     }
@@ -580,6 +674,17 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
             sqlBuilder.append(" cash_txn_type, sum(txn_amount) AS txn_total FROM ");
+            sqlBuilder.append(cashierTxnSummarySource(nextDay));
+            sqlBuilder.append("    group by cash_txn_type ");
+
+            return sqlBuilder.toString();
+        }
+
+        /** The cash rows of one cashier, as a derived table aliased txns. Binds cashier id and currency four times. */
+        public String cashierTxnSummarySource(String nextDay) {
+
+            final StringBuilder sqlBuilder = new StringBuilder(400);
+
             sqlBuilder.append(" (SELECT * FROM ");
             sqlBuilder.append(" (SELECT txn.id AS txn_id, txn.cashier_id AS cashier_id, ");
             sqlBuilder.append("  txn.txn_type AS cash_txn_type, ");
@@ -703,7 +808,6 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" and payType.is_cash_payment = true  ");
             sqlBuilder.append("    ) ");
             sqlBuilder.append("    ) txns ");
-            sqlBuilder.append("    group by cash_txn_type ");
 
             return sqlBuilder.toString();
         }
