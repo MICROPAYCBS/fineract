@@ -27,6 +27,14 @@ public final class CashPayoutConstants {
     /** Cashier transactions written by a payout carry this entity type, with the payout id as entity id. */
     public static final String CASHIER_TXN_ENTITY_TYPE = "cashpayout";
 
+    /** Cash received into a till against an income, asset or liability account: the same record, direction IN. */
+    public static final String PAYIN_ENTITY = "CASHPAYIN";
+    public static final String PAYIN_READ_PERMISSION = "READ_CASHPAYIN";
+    public static final String PAYIN_CASHIER_TXN_ENTITY_TYPE = "cashpayin";
+
+    public static final String DIRECTION_OUT = "OUT";
+    public static final String DIRECTION_IN = "IN";
+
     public static final int TEXT_MAX_LENGTH = 200;
     public static final int PAYEE_MAX_LENGTH = 100;
     public static final int REFERENCE_MAX_LENGTH = 50;

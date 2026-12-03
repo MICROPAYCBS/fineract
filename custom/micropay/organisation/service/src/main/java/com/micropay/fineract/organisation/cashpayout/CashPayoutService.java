@@ -94,6 +94,9 @@ public class CashPayoutService {
     private static final String GL_ACCOUNT_ID = "glAccountId";
     private static final String PAYEE = "payee";
     private static final String REFERENCE = "reference";
+    private static final String PAYER = "payer";
+    private static final List<Integer> PAYIN_ACCOUNT_TYPES = List.of(GLAccountType.INCOME.getValue(), GLAccountType.ASSET.getValue(),
+            GLAccountType.LIABILITY.getValue());
 
     private final JdbcTemplate jdbcTemplate;
     private final PlatformSecurityContext context;
@@ -111,11 +114,17 @@ public class CashPayoutService {
     // ---- Reading
 
     public Map<String, Object> list(Long cashierId, Long tellerId, int offset, int limit) {
+        return list(CashPayoutConstants.DIRECTION_OUT, cashierId, tellerId, offset, limit);
+    }
+
+    /** Payouts (OUT) or pay-ins (IN), newest first. */
+    public Map<String, Object> list(String direction, Long cashierId, Long tellerId, int offset, int limit) {
         final AppUser user = context.authenticatedUser();
-        final StringBuilder where = new StringBuilder(" WHERE o.hierarchy LIKE ?");
+        final StringBuilder where = new StringBuilder(" WHERE o.hierarchy LIKE ? AND p.direction = ?");
         final List<Object> args = new ArrayList<>();
         args.add(hierarchy(user) + "%");
-        if (!canReadAll(user)) {
+        args.add(direction);
+        if (!canReadAll(user, direction)) {
             where.append(" AND p.created_by = ?");
             args.add(user.getId());
         }
@@ -139,10 +148,14 @@ public class CashPayoutService {
     }
 
     public Map<String, Object> one(Long payoutId) {
+        return one(CashPayoutConstants.DIRECTION_OUT, payoutId);
+    }
+
+    public Map<String, Object> one(String direction, Long payoutId) {
         final AppUser user = context.authenticatedUser();
-        final List<Object> args = new ArrayList<>(List.of(payoutId, hierarchy(user) + "%"));
-        String sql = PAYOUT_SQL + " WHERE p.id = ? AND o.hierarchy LIKE ?";
-        if (!canReadAll(user)) {
+        final List<Object> args = new ArrayList<>(List.of(payoutId, hierarchy(user) + "%", direction));
+        String sql = PAYOUT_SQL + " WHERE p.id = ? AND o.hierarchy LIKE ? AND p.direction = ?";
+        if (!canReadAll(user, direction)) {
             sql += " AND p.created_by = ?";
             args.add(user.getId());
         }
@@ -169,6 +182,26 @@ public class CashPayoutService {
                 GLAccountType.EXPENSE.getValue());
     }
 
+    /**
+     * The accounts a pay-in can be credited: income, asset and liability accounts (fees, a staff advance repaid, cash
+     * held for someone) that are enabled detail accounts taking manual entries and not mapped to a financial activity,
+     * so never the vault, a till or another account the system posts to itself.
+     */
+    public List<Map<String, Object>> payInAccounts() {
+        final AppUser user = context.authenticatedUser();
+        if (user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", "CREATE_CASHPAYIN", "READ_GLACCOUNT")) {
+            throw new NoAuthorizationException("User has no authority to list the accounts for a cash pay-in.");
+        }
+        return rows("SELECT g.id, g.name, g.gl_code, g.classification_enum AS account_type FROM acc_gl_account g "
+                + "WHERE g.classification_enum IN (?, ?, ?) AND g.account_usage = 1 "
+                + "AND g.disabled = false AND g.manual_journal_entries_allowed = true "
+                + "AND NOT EXISTS (SELECT 1 FROM acc_gl_financial_activity_account f WHERE f.gl_account_id = g.id) "
+                // A loan or savings control account would drift from its customer accounts
+                + "AND (g.classification_enum = ? OR NOT EXISTS (SELECT 1 FROM acc_product_mapping m WHERE m.gl_account_id = g.id)) "
+                + "ORDER BY g.gl_code", GLAccountType.INCOME.getValue(), GLAccountType.ASSET.getValue(), GLAccountType.LIABILITY.getValue(),
+                GLAccountType.INCOME.getValue());
+    }
+
     // ---- Command
 
     /**
@@ -178,6 +211,22 @@ public class CashPayoutService {
      */
     @Transactional
     public CommandProcessingResult payOut(Long cashierId, JsonCommand command) {
+        return post(cashierId, command, false);
+    }
+
+    /**
+     * Receives cash into the till against an income, asset or liability account: debit Cash at teller, credit the
+     * account. A Cash in transaction on the till. Whether a second person approves first is the maker-checker setting
+     * for CREATE_CASHPAYIN.
+     */
+    @Transactional
+    public CommandProcessingResult payIn(Long cashierId, JsonCommand command) {
+        return post(cashierId, command, true);
+    }
+
+    private CommandProcessingResult post(Long cashierId, JsonCommand command, boolean in) {
+        final String party = in ? PAYER : PAYEE;
+        final String resource = in ? "cash.payin" : "cash.payout";
         final AppUser user = context.authenticatedUser();
         final Cashier cashier = cashierRepository.findById(cashierId).orElseThrow(() -> new CashierNotFoundException(cashierId));
         final Office office = cashier.getTeller().getOffice();
@@ -188,10 +237,10 @@ public class CashPayoutService {
         // The cash part is a cashier transaction body, which the teller module validates; the rest is ours
         final JsonObject body = JsonParser.parseString(StringUtils.isBlank(command.json()) ? "{}" : command.json()).getAsJsonObject();
         final Long glAccountId = longOf(body, GL_ACCOUNT_ID);
-        final String payee = stringOf(body, PAYEE);
+        final String payee = stringOf(body, party);
         final String reference = stringOf(body, REFERENCE);
         body.remove(GL_ACCOUNT_ID);
-        body.remove(PAYEE);
+        body.remove(party);
         body.remove(REFERENCE);
         final String cashJson = body.toString();
         final JsonCommand cashCommand = JsonCommand.from(cashJson, fromJsonHelper.parse(cashJson), fromJsonHelper, null, cashierId, null,
@@ -202,12 +251,12 @@ public class CashPayoutService {
         final BigDecimal amount = cashCommand.bigDecimalValueOfParameterNamed(TXN_AMOUNT);
         final LocalDate txnDate = cashCommand.localDateValueOfParameterNamed(TXN_DATE);
         final String reason = StringUtils.trimToNull(cashCommand.stringValueOfParameterNamed(TXN_NOTE));
-        final DataValidatorBuilder validator = new DataValidatorBuilder(new ArrayList<>()).resource("cash.payout");
+        final DataValidatorBuilder validator = new DataValidatorBuilder(new ArrayList<>()).resource(resource);
         validator.reset().parameter(CURRENCY_CODE).value(currencyCode).notBlank();
         validator.reset().parameter(TXN_AMOUNT).value(amount).notNull().positiveAmount();
         validator.reset().parameter(TXN_DATE).value(txnDate).notNull();
         validator.reset().parameter(GL_ACCOUNT_ID).value(glAccountId).notNull().integerGreaterThanZero();
-        validator.reset().parameter(PAYEE).value(payee).notBlank().notExceedingLengthOf(CashPayoutConstants.PAYEE_MAX_LENGTH);
+        validator.reset().parameter(party).value(payee).notBlank().notExceedingLengthOf(CashPayoutConstants.PAYEE_MAX_LENGTH);
         validator.reset().parameter(TXN_NOTE).value(reason).notBlank().notExceedingLengthOf(CashPayoutConstants.TEXT_MAX_LENGTH);
         validator.reset().parameter(REFERENCE).value(reference).ignoreIfNull()
                 .notExceedingLengthOf(CashPayoutConstants.REFERENCE_MAX_LENGTH);
@@ -216,19 +265,35 @@ public class CashPayoutService {
         final List<CashLegalTenderLine> lines = legalTenderValidator.validateAndBuildLinesRequired(cashCommand, currencyCode, amount,
                 CashLegalTenderSourceType.CASHIER_TXN, null);
 
-        final GLAccount expense = glAccounts.findOneWithNotFoundDetection(glAccountId);
-        if (!GLAccountType.EXPENSE.getValue().equals(expense.getType())) {
+        final GLAccount account = glAccounts.findOneWithNotFoundDetection(glAccountId);
+        if (in) {
+            if (!PAYIN_ACCOUNT_TYPES.contains(account.getType())) {
+                throw new GeneralPlatformDomainRuleException("error.msg.cash.payin.account.wrong.type",
+                        "Choose an income, asset or liability account for the pay-in.", glAccountId);
+            }
+            final Integer mapped = jdbcTemplate.queryForObject(
+                    "SELECT (SELECT COUNT(*) FROM acc_gl_financial_activity_account WHERE gl_account_id = ?) + CASE WHEN ? THEN 0 "
+                            + "ELSE (SELECT COUNT(*) FROM acc_product_mapping WHERE gl_account_id = ?) END",
+                    Integer.class, glAccountId, GLAccountType.INCOME.getValue().equals(account.getType()), glAccountId);
+            if (mapped != null && mapped > 0) {
+                throw new GeneralPlatformDomainRuleException("error.msg.cash.payin.account.mapped", "The account " + account.getName()
+                        + " is used by the system for its own postings, such as a vault, a till or a loan or savings product. Choose another account.",
+                        glAccountId);
+            }
+        } else if (!GLAccountType.EXPENSE.getValue().equals(account.getType())) {
             throw new GeneralPlatformDomainRuleException("error.msg.cash.payout.account.not.expense",
                     "Choose an expense account for the payout.", glAccountId);
         }
-        if (expense.isHeaderAccount() || expense.isDisabled() || !expense.isManualEntriesAllowed()) {
-            throw new GeneralPlatformDomainRuleException("error.msg.cash.payout.account.not.usable",
-                    "The account " + expense.getName() + " cannot take postings. Choose an enabled detail account.", glAccountId);
+        if (account.isHeaderAccount() || account.isDisabled() || !account.isManualEntriesAllowed()) {
+            throw new GeneralPlatformDomainRuleException("error.msg." + resource + ".account.not.usable",
+                    "The account " + account.getName() + " cannot take postings. Choose an enabled detail account.", glAccountId);
         }
-        final BigDecimal inTill = tellerReadService.retrieveCashierNetCash(cashierId, currencyCode);
-        if (amount.compareTo(inTill) > 0) {
-            throw new GeneralPlatformDomainRuleException("error.msg.cash.payout.insufficient.cash",
-                    "The till holds only " + inTill.stripTrailingZeros().toPlainString() + " " + currencyCode + ".", cashierId);
+        if (!in) {
+            final BigDecimal inTill = tellerReadService.retrieveCashierNetCash(cashierId, currencyCode);
+            if (amount.compareTo(inTill) > 0) {
+                throw new GeneralPlatformDomainRuleException("error.msg.cash.payout.insufficient.cash",
+                        "The till holds only " + inTill.stripTrailingZeros().toPlainString() + " " + currencyCode + ".", cashierId);
+            }
         }
         final GLAccount tellerCash = requireAccount(FinancialActivity.CASH_AT_TELLER);
 
@@ -237,18 +302,22 @@ public class CashPayoutService {
         final boolean checked = makerId != null && !makerId.equals(user.getId());
         final Timestamp now = now();
         jdbcTemplate.update(
-                "INSERT INTO m_cashier_cash_payout (cashier_id, teller_id, office_id, staff_id, currency_code, txn_date, amount, "
-                        + "gl_account_id, payee, reason, reference, request_json, created_by, created_on_utc, approved_by, approved_on_utc) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                cashierId, cashier.getTeller().getId(), office.getId(), cashier.getStaff().getId(), currencyCode, sqlDate(txnDate), amount,
-                expense.getId(), payee, reason, reference, cashJson, checked ? makerId : user.getId(), now, checked ? user.getId() : null,
-                checked ? now : null);
+                "INSERT INTO m_cashier_cash_payout (direction, cashier_id, teller_id, office_id, staff_id, currency_code, txn_date, "
+                        + "amount, gl_account_id, payee, reason, reference, request_json, created_by, created_on_utc, approved_by, "
+                        + "approved_on_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                in ? CashPayoutConstants.DIRECTION_IN : CashPayoutConstants.DIRECTION_OUT, cashierId, cashier.getTeller().getId(),
+                office.getId(), cashier.getStaff().getId(), currencyCode, sqlDate(txnDate), amount, account.getId(), payee, reason,
+                reference, cashJson, checked ? makerId : user.getId(), now, checked ? user.getId() : null, checked ? now : null);
         final Long payoutId = jdbcTemplate.queryForObject("SELECT MAX(id) FROM m_cashier_cash_payout WHERE cashier_id = ?", Long.class,
                 cashierId);
 
-        final String note = StringUtils.left("Pay out " + payoutId + " to " + payee + ": " + reason, CashPayoutConstants.TEXT_MAX_LENGTH);
-        final CashierTransaction txn = new CashierTransaction().setCashier(cashier).setTxnType(CashierTxnType.OUTWARD_CASH_TXN.getId())
-                .setTxnAmount(amount).setTxnDate(txnDate).setTxnNote(note).setEntityType(CashPayoutConstants.CASHIER_TXN_ENTITY_TYPE)
+        final String note = StringUtils.left(
+                in ? "Pay in " + payoutId + " from " + payee + ": " + reason : "Pay out " + payoutId + " to " + payee + ": " + reason,
+                CashPayoutConstants.TEXT_MAX_LENGTH);
+        final CashierTransaction txn = new CashierTransaction().setCashier(cashier)
+                .setTxnType(in ? CashierTxnType.INWARD_CASH_TXN.getId() : CashierTxnType.OUTWARD_CASH_TXN.getId()).setTxnAmount(amount)
+                .setTxnDate(txnDate).setTxnNote(note)
+                .setEntityType(in ? CashPayoutConstants.PAYIN_CASHIER_TXN_ENTITY_TYPE : CashPayoutConstants.CASHIER_TXN_ENTITY_TYPE)
                 .setEntityId(payoutId).setCurrencyCode(currencyCode);
         cashierTxnRepository.saveAndFlush(txn);
         for (CashLegalTenderLine line : lines) {
@@ -256,14 +325,15 @@ public class CashPayoutService {
         }
         legalTenderWriteService.saveLines(lines);
 
-        final String journalId = journal(user, office, expense, tellerCash, currencyCode, txnDate, amount, note, reference);
+        final String journalId = in ? journal(user, office, tellerCash, account, currencyCode, txnDate, amount, note, reference)
+                : journal(user, office, account, tellerCash, currencyCode, txnDate, amount, note, reference);
         jdbcTemplate.update("UPDATE m_cashier_cash_payout SET cashier_txn_id = ?, journal_transaction_id = ? WHERE id = ?", txn.getId(),
                 journalId, payoutId);
 
         final Map<String, Object> changes = new LinkedHashMap<>();
         changes.put("amount", amount);
-        changes.put("payee", payee);
-        changes.put("glAccountId", expense.getId());
+        changes.put(party, payee);
+        changes.put("glAccountId", account.getId());
         changes.put("cashierTransactionId", txn.getId());
         changes.put("journalTransactionId", journalId);
         // The entity stays the cashier: under maker-checker the approval replays the command against it
@@ -334,8 +404,10 @@ public class CashPayoutService {
         return user.getOffice() == null ? "." : user.getOffice().getHierarchy();
     }
 
-    private static boolean canReadAll(AppUser user) {
-        return !user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ", CashPayoutConstants.READ_PERMISSION);
+    private static boolean canReadAll(AppUser user, String direction) {
+        return !user.hasNotPermissionForAnyOf("ALL_FUNCTIONS", "ALL_FUNCTIONS_READ",
+                CashPayoutConstants.DIRECTION_IN.equals(direction) ? CashPayoutConstants.PAYIN_READ_PERMISSION
+                        : CashPayoutConstants.READ_PERMISSION);
     }
 
     /** Rows with camelCase keys, ISO dates and the counted denominations parsed back out of the stored request. */
@@ -388,7 +460,7 @@ public class CashPayoutService {
         return date == null ? null : java.sql.Date.valueOf(date);
     }
 
-    private static final String PAYOUT_SQL = "SELECT p.id, p.cashier_id, p.teller_id, t.name AS teller_name, p.office_id, "
+    private static final String PAYOUT_SQL = "SELECT p.id, p.direction, p.cashier_id, p.teller_id, t.name AS teller_name, p.office_id, "
             + "o.name AS office_name, p.staff_id, s.display_name AS cashier_name, p.currency_code, p.txn_date, p.amount, "
             + "p.gl_account_id, g.name AS gl_account_name, g.gl_code AS gl_account_code, p.payee, p.reason, p.reference, "
             + "p.request_json, p.created_by AS created_by_id, cu.username AS created_by, p.created_on_utc AS created_on, "
