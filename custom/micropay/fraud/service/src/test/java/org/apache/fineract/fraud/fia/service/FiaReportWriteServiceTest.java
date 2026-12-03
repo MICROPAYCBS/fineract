@@ -217,6 +217,76 @@ class FiaReportWriteServiceTest {
                 () -> underTest.create(command("{\"reportType\": \"LCTR\", \"clientId\": 3}")));
     }
 
+    @Test
+    void aLargeCashReportIsSentWithoutGroundsAndApprovedWithEachCustomer() {
+        signedIn(PREPARER);
+        when(repository.find(REPORT)).thenReturn(Optional.of(lctr(FiaReportStatus.DRAFT, 99L, 99L, null)));
+        underTest.submit(REPORT, command("{}"));
+        verify(repository).markSentForApproval(eq(REPORT), eq(PREPARER), any());
+
+        signedIn(APPROVER);
+        when(repository.find(REPORT)).thenReturn(Optional.of(lctr(FiaReportStatus.PENDING_APPROVAL, 99L, 99L, PREPARER)));
+        when(repository.transactions(REPORT)).thenReturn(List.of(
+                new FiaTransactionData("SAVINGS", 41L, CLIENT, "000000011", "2026-12-01", "DEPOSIT", "IN", new BigDecimal("25000000"),
+                        "UGX", new BigDecimal("25000000"), "Cash", null, true, false, null, "Brian Okello",
+                        FiaTransactionData.BASIS_SINGLE),
+                new FiaTransactionData("LOAN", 51L, 4L, "000000021", "2026-12-01", "DISBURSEMENT", "OUT", new BigDecimal("30000000"), "UGX",
+                        new BigDecimal("30000000"), "Cash", null, true, false, null, "Ann Akello", FiaTransactionData.BASIS_SINGLE),
+                // an excluded line needs no customer details
+                new FiaTransactionData("SAVINGS", 61L, 5L, "000000031", "2026-12-01", "DEPOSIT", "IN", new BigDecimal("40000000"), "UGX",
+                        new BigDecimal("40000000"), "Cash", null, true, true, "Branch vault top-up", "Teller",
+                        FiaTransactionData.BASIS_SINGLE)));
+        when(partyReader.read(CLIENT)).thenReturn(Optional.of(new FiaPartyData(CLIENT, "000000003", false, "Brian", null, "Okello", null,
+                null, "Male", "Uganda", null, null, "Head Office", null, null, List.of(), List.of())));
+        when(partyReader.read(4L)).thenReturn(Optional.of(new FiaPartyData(4L, "000000004", false, "Ann", null, "Akello", null, null,
+                "Female", "Uganda", null, null, "Gulu Branch", null, null, List.of(), List.of())));
+        when(repository.userNames(APPROVER)).thenReturn(Optional.empty());
+
+        underTest.approve(REPORT, command("{}"));
+
+        final ArgumentCaptor<String> xml = ArgumentCaptor.forClass(String.class);
+        verify(repository).markApproved(eq(REPORT), eq(APPROVER), any(), xml.capture(), anyString());
+        assertTrue(xml.getValue().contains("<report_code>LCTR</report_code>"));
+        assertTrue(xml.getValue().contains("<first_name>Brian</first_name>"));
+        assertTrue(xml.getValue().contains("<first_name>Ann</first_name>"));
+        assertTrue(xml.getValue().contains("<transaction_location>Gulu Branch</transaction_location>"));
+        assertTrue(!xml.getValue().contains("SAVINGS-61"));
+        verify(partyReader, never()).read(5L);
+    }
+
+    @Test
+    void aLargeCashReportChangesOnlyByExcludingLines() {
+        signedIn(PREPARER);
+        when(repository.find(REPORT)).thenReturn(Optional.of(lctr(FiaReportStatus.REJECTED, 99L, 99L, PREPARER)));
+        assertThrows(GeneralPlatformDomainRuleException.class, () -> underTest.update(REPORT, command("{\"grounds\": \"x\"}")));
+        assertThrows(GeneralPlatformDomainRuleException.class, () -> underTest.delete(REPORT, command("{}")));
+        // excluding needs a reason
+        assertThrows(PlatformApiDataValidationException.class,
+                () -> underTest.exclude(REPORT, command("{\"accountType\": \"SAVINGS\", \"transactionId\": 41, \"excluded\": true}")));
+
+        when(repository.setExclusion(REPORT, "SAVINGS", 41L, true, "Own cash")).thenReturn(true);
+        underTest.exclude(REPORT,
+                command("{\"accountType\": \"savings\", \"transactionId\": 41, \"excluded\": true, \"reason\": \"Own cash\"}"));
+        verify(repository).markChanged(eq(REPORT), eq(PREPARER), any());
+        verify(repository).insertEvent(eq(REPORT), eq(FiaConstants.EVENT_UPDATED), eq(FiaReportStatus.REJECTED), eq(FiaReportStatus.DRAFT),
+                eq("Excluded savings transaction 41: Own cash"), eq(PREPARER), any());
+
+        // a line the report does not have
+        when(repository.setExclusion(REPORT, "LOAN", 99L, false, null)).thenReturn(false);
+        assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> underTest.exclude(REPORT, command("{\"accountType\": \"LOAN\", \"transactionId\": 99, \"excluded\": false}")));
+
+        // not once it is waiting for approval
+        when(repository.find(REPORT)).thenReturn(Optional.of(lctr(FiaReportStatus.PENDING_APPROVAL, 99L, 99L, PREPARER)));
+        assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> underTest.exclude(REPORT, command("{\"accountType\": \"SAVINGS\", \"transactionId\": 41, \"excluded\": false}")));
+    }
+
+    private static StoredFiaReport lctr(FiaReportStatus status, Long createdBy, Long lastModifiedBy, Long sentBy) {
+        return new StoredFiaReport(REPORT, FiaReportType.LCTR, "LCTR-2026-0001", status, null, null, LocalDate.of(2026, 12, 8), null, null,
+                createdBy, lastModifiedBy, sentBy, null, 1, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 1));
+    }
+
     private static int anyInt() {
         return org.mockito.ArgumentMatchers.anyInt();
     }

@@ -25,7 +25,15 @@ import java.time.LocalDate;
  */
 public record StoredFiaReport(Long id, FiaReportType reportType, String reference, FiaReportStatus status, Long clientId,
         LocalDate suspicionFormedOn, LocalDate dueOn, String grounds, String actionTaken, Long createdBy, Long lastModifiedBy,
-        Long sentForApprovalBy, LocalDate approvedOn, int version) {
+        Long sentForApprovalBy, LocalDate approvedOn, int version, LocalDate periodFrom, LocalDate periodTo) {
+
+    /** A suspicious transaction report, which has no period. */
+    public StoredFiaReport(Long id, FiaReportType reportType, String reference, FiaReportStatus status, Long clientId,
+            LocalDate suspicionFormedOn, LocalDate dueOn, String grounds, String actionTaken, Long createdBy, Long lastModifiedBy,
+            Long sentForApprovalBy, LocalDate approvedOn, int version) {
+        this(id, reportType, reference, status, clientId, suspicionFormedOn, dueOn, grounds, actionTaken, createdBy, lastModifiedBy,
+                sentForApprovalBy, approvedOn, version, null, null);
+    }
 
     /** Users who prepared the report: its creator, its last editor and whoever sent it for approval. */
     public boolean preparedBy(Long userId) {

@@ -25,6 +25,9 @@ import static org.apache.fineract.fraud.fia.service.FiaConstants.ALERTS_PARAM;
 import static org.apache.fineract.fraud.fia.service.FiaConstants.ALERT_ID_PARAM;
 import static org.apache.fineract.fraud.fia.service.FiaConstants.CLIENT_ID_PARAM;
 import static org.apache.fineract.fraud.fia.service.FiaConstants.DATE_FORMAT_PARAM;
+import static org.apache.fineract.fraud.fia.service.FiaConstants.DATE_PARAM;
+import static org.apache.fineract.fraud.fia.service.FiaConstants.EXCLUDED_PARAM;
+import static org.apache.fineract.fraud.fia.service.FiaConstants.EXCLUDE_REASON_MAX_LENGTH;
 import static org.apache.fineract.fraud.fia.service.FiaConstants.FIA_REFERENCE_MAX_LENGTH;
 import static org.apache.fineract.fraud.fia.service.FiaConstants.FIA_REFERENCE_PARAM;
 import static org.apache.fineract.fraud.fia.service.FiaConstants.GROUNDS_MAX_LENGTH;
@@ -80,6 +83,8 @@ public class FiaReportDataValidator {
     private static final Set<String> CONTENT_PARAMS = Set.of(CLIENT_ID_PARAM, SUSPICION_FORMED_ON_PARAM, GROUNDS_PARAM, ACTION_TAKEN_PARAM,
             ALERTS_PARAM, TRANSACTIONS_PARAM, DATE_FORMAT_PARAM, LOCALE_PARAM);
     private static final Set<String> CREATE_PARAMS;
+    private static final Set<String> EXCLUSION_PARAMS = Set.of(ACCOUNT_TYPE_PARAM, TRANSACTION_ID_PARAM, EXCLUDED_PARAM, REASON_PARAM);
+    private static final Set<String> RUN_PARAMS = Set.of(DATE_PARAM);
     private static final Set<String> NOTE_PARAMS = Set.of(NOTE_PARAM);
     private static final Set<String> REJECT_PARAMS = Set.of(REASON_PARAM);
     private static final Set<String> SUBMITTED_PARAMS = Set.of(FIA_REFERENCE_PARAM, SUBMITTED_ON_PARAM, DATE_FORMAT_PARAM, LOCALE_PARAM,
@@ -106,6 +111,57 @@ public class FiaReportDataValidator {
     }
 
     public record SubmittedValues(String fiaReference, LocalDate submittedOn, String note) {
+    }
+
+    /** Exclude a line of a report (with a reason) or include it again. */
+    public record ExclusionValues(String accountType, Long transactionId, boolean excluded, String reason) {
+    }
+
+    public ExclusionValues validateExclusion(String json) {
+        final JsonElement element = parse(json, EXCLUSION_PARAMS);
+        final List<ApiParameterError> errors = new ArrayList<>();
+        final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(RESOURCE);
+        final String accountType = StringUtils
+                .upperCase(StringUtils.trimToNull(fromJsonHelper.extractStringNamed(ACCOUNT_TYPE_PARAM, element)), Locale.ROOT);
+        if (!FiaTransactionData.SAVINGS.equals(accountType) && !FiaTransactionData.LOAN.equals(accountType)) {
+            validator.reset().parameter(ACCOUNT_TYPE_PARAM).value(accountType).failWithCodeAndMessage("invalid",
+                    "Account type must be SAVINGS or LOAN");
+        }
+        final Long transactionId = fromJsonHelper.extractLongNamed(TRANSACTION_ID_PARAM, element);
+        validator.reset().parameter(TRANSACTION_ID_PARAM).value(transactionId).notNull().longGreaterThanZero();
+        final Boolean excluded = fromJsonHelper.extractBooleanNamed(EXCLUDED_PARAM, element);
+        validator.reset().parameter(EXCLUDED_PARAM).value(excluded).notNull();
+        final String reason = StringUtils.trimToNull(fromJsonHelper.extractStringNamed(REASON_PARAM, element));
+        if (Boolean.TRUE.equals(excluded)) {
+            validator.reset().parameter(REASON_PARAM).value(reason).notBlank().notExceedingLengthOf(EXCLUDE_REASON_MAX_LENGTH);
+        }
+        validator.throwValidationErrors();
+        return new ExclusionValues(accountType, transactionId, Boolean.TRUE.equals(excluded), reason);
+    }
+
+    /**
+     * The day a large cash run covers: date (yyyy-MM-dd) when sent, else the previous business day. Cannot be after the
+     * business date.
+     */
+    public LocalDate validateRunDate(String json, LocalDate businessDate) {
+        final JsonElement element = parseOrEmpty(json, RUN_PARAMS);
+        final String value = StringUtils.trimToNull(fromJsonHelper.extractStringNamed(DATE_PARAM, element));
+        if (value == null) {
+            return businessDate.minusDays(1);
+        }
+        final List<ApiParameterError> errors = new ArrayList<>();
+        final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(RESOURCE).parameter(DATE_PARAM).value(value);
+        LocalDate day = null;
+        try {
+            day = LocalDate.parse(value);
+        } catch (java.time.format.DateTimeParseException e) {
+            validator.failWithCodeAndMessage("invalid", "date must be yyyy-MM-dd");
+        }
+        if (day != null && day.isAfter(businessDate)) {
+            validator.failWithCodeAndMessage("in.future", "The day to report cannot be after the business date (" + businessDate + ")");
+        }
+        validator.throwValidationErrors();
+        return day;
     }
 
     public ContentValues validateCreate(String json, LocalDate today) {

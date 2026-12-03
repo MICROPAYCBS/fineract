@@ -108,6 +108,10 @@ public class FiaReportWriteService {
     public CommandProcessingResult update(Long id, JsonCommand command) {
         final Long userId = context.authenticatedUser().getId();
         final StoredFiaReport report = load(id);
+        if (report.reportType() == FiaReportType.LCTR) {
+            throw new GeneralPlatformDomainRuleException("error.msg.fia.report.lctr.not.editable", "Large cash report " + report.reference()
+                    + " changes only by excluding or including its lines, or by running the period again", id);
+        }
         if (!report.status().editable()) {
             throw notInStatus(report, "changed", "it is " + label(report.status()));
         }
@@ -145,14 +149,17 @@ public class FiaReportWriteService {
         }
         final String note = validator.validateNote(command.json());
         final List<String> missing = new ArrayList<>();
-        if (report.clientId() == null) {
+        // a large cash report is complete as built; lines without an exchange rate are checked on approval
+        if (report.reportType() == FiaReportType.STR && report.clientId() == null) {
             missing.add("the customer");
         }
-        if (report.suspicionFormedOn() == null) {
-            missing.add("the date suspicion was formed");
-        }
-        if (report.grounds() == null || report.grounds().trim().length() < FiaConstants.GROUNDS_MIN_LENGTH_TO_SUBMIT) {
-            missing.add("the grounds for suspicion (at least " + FiaConstants.GROUNDS_MIN_LENGTH_TO_SUBMIT + " characters)");
+        if (report.reportType() == FiaReportType.STR) {
+            if (report.suspicionFormedOn() == null) {
+                missing.add("the date suspicion was formed");
+            }
+            if (report.grounds() == null || report.grounds().trim().length() < FiaConstants.GROUNDS_MIN_LENGTH_TO_SUBMIT) {
+                missing.add("the grounds for suspicion (at least " + FiaConstants.GROUNDS_MIN_LENGTH_TO_SUBMIT + " characters)");
+            }
         }
         if (!missing.isEmpty()) {
             throw new GeneralPlatformDomainRuleException("error.msg.fia.report.incomplete",
@@ -171,16 +178,26 @@ public class FiaReportWriteService {
         final StoredFiaReport report = load(id);
         requirePendingAndNotPreparer(report, userId, "approved");
         final String note = validator.validateNote(command.json());
-        final FiaPartyData party = partyReader.read(report.clientId()).orElseThrow(() -> new ClientNotFoundException(report.clientId()));
+        final boolean lctr = report.reportType() == FiaReportType.LCTR;
+        final FiaPartyData party = lctr ? null
+                : partyReader.read(report.clientId()).orElseThrow(() -> new ClientNotFoundException(report.clientId()));
         final List<FiaTransactionData> transactions = withLocalAmounts(id, repository.transactions(id));
+        final Map<Long, FiaPartyData> parties = new LinkedHashMap<>();
+        if (lctr) {
+            for (FiaTransactionData t : transactions) {
+                if (!t.excluded() && !parties.containsKey(t.clientId())) {
+                    parties.put(t.clientId(), partyReader.read(t.clientId()).orElseThrow(() -> new ClientNotFoundException(t.clientId())));
+                }
+            }
+        }
         final List<FiaAlertData> alerts = repository.alerts(id);
         final String[] names = repository.userNames(userId).orElse(new String[] { null, null, null });
         final LocalDateTime now = DateUtils.getAuditLocalDateTime();
         final FiaGoAmlWriter writer = new FiaGoAmlWriter(goAmlSettings);
         final FiaGoAmlWriter.Report content = new FiaGoAmlWriter.Report(
-                report.reportType() == FiaReportType.LCTR ? goAmlSettings.lctrReportCode() : goAmlSettings.strReportCode(),
-                report.reference(), now, party.officeName(), new FiaGoAmlWriter.Person(names[0], names[1], names[2]), report.grounds(),
-                report.actionTaken(), party, transactions, reasonCodes(alerts));
+                lctr ? goAmlSettings.lctrReportCode() : goAmlSettings.strReportCode(), report.reference(), now,
+                party == null ? null : party.officeName(), new FiaGoAmlWriter.Person(names[0], names[1], names[2]), report.grounds(),
+                report.actionTaken(), party, transactions, reasonCodes(alerts), lctr ? parties : null);
         final List<String> problems = writer.problems(content);
         if (!problems.isEmpty()) {
             throw new GeneralPlatformDomainRuleException("error.msg.fia.report.not.ready",
@@ -220,9 +237,7 @@ public class FiaReportWriteService {
                 continue;
             }
             repository.updateAmountLocal(reportId, t.accountType(), t.transactionId(), local);
-            filled.add(new FiaTransactionData(t.accountType(), t.transactionId(), t.clientId(), t.accountNo(), t.transactionDate(),
-                    t.transactionType(), t.direction(), t.amount(), t.currency(), local, t.paymentType(), t.receiptNumber(), t.cash(),
-                    t.excluded(), t.excludeReason()));
+            filled.add(t.withAmountLocal(local));
         }
         return filled;
     }
@@ -264,11 +279,45 @@ public class FiaReportWriteService {
     public CommandProcessingResult delete(Long id, JsonCommand command) {
         context.authenticatedUser();
         final StoredFiaReport report = load(id);
+        if (report.reportType() == FiaReportType.LCTR) {
+            throw new GeneralPlatformDomainRuleException("error.msg.fia.report.lctr.not.deletable",
+                    "Large cash report " + report.reference() + " cannot be deleted; exclude the lines that should not be reported", id);
+        }
         if (!report.status().editable()) {
             throw notInStatus(report, "deleted", "it is " + label(report.status()) + "; only drafts and rejected reports can be deleted");
         }
         repository.delete(id);
         return result(command, id, report.clientId(), Map.of("reference", report.reference()));
+    }
+
+    /**
+     * Excludes a line of a draft or rejected report, with the reason, or includes it again. The user counts as a
+     * preparer of the report afterwards; a rejected report goes back to draft.
+     */
+    @Transactional
+    public CommandProcessingResult exclude(Long id, JsonCommand command) {
+        final Long userId = context.authenticatedUser().getId();
+        final StoredFiaReport report = load(id);
+        if (!report.status().editable()) {
+            throw notInStatus(report, "changed", "it is " + label(report.status()));
+        }
+        final FiaReportDataValidator.ExclusionValues values = validator.validateExclusion(command.json());
+        if (!repository.setExclusion(id, values.accountType(), values.transactionId(), values.excluded(), values.reason())) {
+            throw new GeneralPlatformDomainRuleException(
+                    "error.msg.fia.report.transaction.not.in.report", "Report " + report.reference() + " has no "
+                            + values.accountType().toLowerCase(java.util.Locale.ROOT) + " transaction " + values.transactionId(),
+                    values.transactionId());
+        }
+        final LocalDateTime now = DateUtils.getAuditLocalDateTime();
+        repository.markChanged(id, userId, now);
+        final String line = values.accountType().toLowerCase(java.util.Locale.ROOT) + " transaction " + values.transactionId();
+        repository.insertEvent(id, FiaConstants.EVENT_UPDATED, report.status(), FiaReportStatus.DRAFT,
+                values.excluded() ? "Excluded " + line + ": " + values.reason() : "Included " + line + " again", userId, now);
+        final Map<String, Object> changes = new LinkedHashMap<>();
+        changes.put("accountType", values.accountType());
+        changes.put("transactionId", values.transactionId());
+        changes.put("excluded", values.excluded());
+        return result(command, id, report.clientId(), changes);
     }
 
     /**

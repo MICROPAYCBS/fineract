@@ -80,6 +80,22 @@ public class FiaTransactionReader {
     }
 
     /**
+     * Every customer's cash transactions of a kind a report can carry in the period (payment type marked as cash, not
+     * reversed), for a large cash report. Accounts of groups, which have no customer, are left out.
+     */
+    public List<FiaTransactionData> cashBetween(LocalDate from, LocalDate to) {
+        final List<FiaTransactionData> rows = new ArrayList<>();
+        rows.addAll(jdbcTemplate.query(SAVINGS_SELECT + " WHERE s.client_id IS NOT NULL AND t.transaction_date BETWEEN ? AND ? "
+                + "AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ? AND pt.is_cash_payment = ? ORDER BY t.transaction_date, t.id",
+                (rs, n) -> savings(rs), Date.valueOf(from), Date.valueOf(to), SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, Boolean.FALSE,
+                Boolean.TRUE));
+        rows.addAll(jdbcTemplate.query(LOAN_SELECT + " WHERE l.client_id IS NOT NULL AND t.transaction_date BETWEEN ? AND ? "
+                + "AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ? AND pt.is_cash_payment = ? ORDER BY t.transaction_date, t.id",
+                (rs, n) -> loan(rs), Date.valueOf(from), Date.valueOf(to), LOAN_DISBURSEMENT, LOAN_REPAYMENT, Boolean.FALSE, Boolean.TRUE));
+        return rows;
+    }
+
+    /**
      * One transaction of a kind a report can carry, or empty when it does not exist, is reversed or is of another kind.
      */
     public Optional<FiaTransactionData> find(String accountType, Long transactionId) {
@@ -113,11 +129,11 @@ public class FiaTransactionReader {
         final Object cash = rs.getObject("is_cash_payment");
         return new FiaTransactionData(accountType, rs.getLong("id"), rs.getLong("client_id"), rs.getString("account_no"), date.toString(),
                 type, direction, amount, currency, toLocal(amount, currency, date), rs.getString("payment_type"),
-                rs.getString("receipt_number"), yes(cash), false, null);
+                rs.getString("receipt_number"), yes(cash), false, null, rs.getString("client_name"), null);
     }
 
     /** The amount in the local currency, or null when no MID rate is in effect for the currency on the date. */
-    BigDecimal toLocal(BigDecimal amount, String currency, LocalDate date) {
+    public BigDecimal toLocal(BigDecimal amount, String currency, LocalDate date) {
         if (amount == null || currency == null || localCurrency.equalsIgnoreCase(currency)) {
             return amount;
         }
@@ -138,12 +154,13 @@ public class FiaTransactionReader {
     }
 
     private static final String SAVINGS_SELECT = "SELECT t.id, t.transaction_type_enum, t.transaction_date, t.amount, s.account_no, "
-            + "s.client_id, s.currency_code, pt.value AS payment_type, pt.is_cash_payment, pd.receipt_number "
+            + "s.client_id, c.display_name AS client_name, s.currency_code, pt.value AS payment_type, pt.is_cash_payment, pd.receipt_number "
             + "FROM m_savings_account_transaction t JOIN m_savings_account s ON s.id = t.savings_account_id "
+            + "LEFT JOIN m_client c ON c.id = s.client_id "
             + "LEFT JOIN m_payment_detail pd ON pd.id = t.payment_detail_id LEFT JOIN m_payment_type pt ON pt.id = pd.payment_type_id";
 
     private static final String LOAN_SELECT = "SELECT t.id, t.transaction_type_enum, t.transaction_date, t.amount, l.account_no, "
-            + "l.client_id, l.currency_code, pt.value AS payment_type, pt.is_cash_payment, pd.receipt_number "
-            + "FROM m_loan_transaction t JOIN m_loan l ON l.id = t.loan_id "
+            + "l.client_id, c.display_name AS client_name, l.currency_code, pt.value AS payment_type, pt.is_cash_payment, pd.receipt_number "
+            + "FROM m_loan_transaction t JOIN m_loan l ON l.id = t.loan_id LEFT JOIN m_client c ON c.id = l.client_id "
             + "LEFT JOIN m_payment_detail pd ON pd.id = t.payment_detail_id LEFT JOIN m_payment_type pt ON pt.id = pd.payment_type_id";
 }

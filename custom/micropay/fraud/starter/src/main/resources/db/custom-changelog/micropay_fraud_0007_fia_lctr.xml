@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: large cash transaction reports (LCTR) to the FIA. The nightly "FIA Large Cash Transactions" job (or a
+  manual run) collects the previous business day's cash savings and loan transactions at or above the threshold into
+  one batch per period, in m_fia_report with report_type LCTR, period_from and period_to and no client. Each line says
+  why it is in the batch (lctr_basis): SINGLE (the transaction alone reaches the threshold), AGGREGATE (the customer's
+  cash in the same direction that day reaches it) or NO_RATE (foreign currency with no exchange rate, for review).
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0007_fia_lctr.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-fia-lctr-001" author="micropay">
+        <addColumn tableName="m_fia_report_transaction">
+            <column name="lctr_basis" type="VARCHAR(20)"/>
+        </addColumn>
+        <createIndex tableName="m_fia_report" indexName="idx_fia_report_period">
+            <column name="report_type"/>
+            <column name="period_from"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-fia-lctr-010" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'RUN_FIALCTR'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="RUN_FIALCTR"/>
+            <column name="entity_name" value="FIALCTR"/>
+            <column name="action_name" value="RUN"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-lctr-011" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'EXCLUDE_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="EXCLUDE_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="EXCLUDE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-lctr-020" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM job WHERE short_name = 'FRD_LCTR'</sqlCheck>
+        </preConditions>
+        <insert tableName="job">
+            <column name="name" value="FIA Large Cash Transactions"/>
+            <column name="display_name" value="FIA Large Cash Transactions"/>
+            <column name="cron_expression" value="0 0 2 * * ?"/>
+            <column name="create_time" valueDate="${current_datetime}"/>
+            <column name="task_priority" valueNumeric="5"/>
+            <column name="group_name"/>
+            <column name="previous_run_start_time"/>
+            <column name="job_key" value="FIA Large Cash Transactions _ DEFAULT"/>
+            <column name="initializing_errorlog"/>
+            <column name="is_active" valueBoolean="true"/>
+            <column name="currently_running" valueBoolean="false"/>
+            <column name="updates_allowed" valueBoolean="true"/>
+            <column name="scheduler_group" valueNumeric="0"/>
+            <column name="is_misfired" valueBoolean="false"/>
+            <column name="node_id" valueNumeric="1"/>
+            <column name="is_mismatched_job" valueBoolean="true"/>
+            <column name="short_name" value="FRD_LCTR"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-lctr-021" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="job" columnName="description"/>
+        </preConditions>
+        <update tableName="job">
+            <column name="description" value="Collects the previous business day's cash deposits, withdrawals, loan disbursements and repayments at or above the large cash threshold into the period's FIA large cash transaction report, for review and approval. An approved or submitted period is left as it is."/>
+            <where>short_name='FRD_LCTR' AND description IS NULL</where>
+        </update>
+    </changeSet>
+</databaseChangeLog>

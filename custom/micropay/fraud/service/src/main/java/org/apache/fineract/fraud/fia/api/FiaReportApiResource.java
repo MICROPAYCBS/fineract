@@ -180,7 +180,8 @@ public class FiaReportApiResource {
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Move a report on", operationId = "actOnFiaReport", description = "command=submit (send for approval; body: note), "
             + "approve (by a user who did not prepare it; writes and stores the goAML XML; body: note), reject (body: reason), "
-            + "markSubmitted (body: fiaReference, submittedOn with dateFormat and locale, note).")
+            + "markSubmitted (body: fiaReference, submittedOn with dateFormat and locale, note), exclude (a draft or rejected report: "
+            + "body: accountType, transactionId, excluded true with a reason, or false to include the line again).")
     public String act(@PathParam("reportId") final Long reportId, @QueryParam("command") final String commandParam,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {
         final String action = switch (commandParam == null ? "" : commandParam.toLowerCase(java.util.Locale.ROOT)) {
@@ -188,26 +189,42 @@ public class FiaReportApiResource {
             case "approve" -> FiaConstants.ACTION_APPROVE;
             case "reject" -> FiaConstants.ACTION_REJECT;
             case "marksubmitted" -> FiaConstants.ACTION_MARKSUBMITTED;
-            default -> throw new UnrecognizedQueryParamException("command", commandParam, "submit", "approve", "reject", "markSubmitted");
+            case "exclude" -> FiaConstants.ACTION_EXCLUDE;
+            default -> throw new UnrecognizedQueryParamException("command", commandParam, "submit", "approve", "reject", "markSubmitted",
+                    "exclude");
         };
         return toApiJsonSerializer.serialize(
                 commandsSourceWritePlatformService.logCommandSource(FiaReportCommands.step(action, reportId, apiRequestBodyAsJson)));
     }
 
+    @POST
+    @Path("lctr/run")
+    @Consumes({ MediaType.APPLICATION_JSON })
+    @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(summary = "Run the large cash transaction report", operationId = "runFiaLctr", description = "What the nightly FIA Large "
+            + "Cash Transactions job does, for one day. Body: date (yyyy-MM-dd; default the previous business day). Builds the period's "
+            + "report, builds it again while it is a draft or rejected (keeping excluded lines), and leaves it alone once sent for approval. "
+            + "changes.outcome: CREATED, REBUILT, UNCHANGED or NONE. Needs RUN_FIALCTR.")
+    public String runLctr(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
+        return toApiJsonSerializer
+                .serialize(commandsSourceWritePlatformService.logCommandSource(FiaReportCommands.runLctr(apiRequestBodyAsJson)));
+    }
+
     @GET
     @Path("{reportId}/export")
-    @Produces({ "application/xml", "text/csv" })
+    @Produces({ "application/xml", "text/csv", FiaReportReadService.XLSX })
     @Operation(summary = "Download a report", operationId = "exportFiaReport", description = "format=xml: the goAML XML stored at approval "
-            + "(approved and submitted reports only). format=csv (default): the report, customer, transactions and alerts. Each download is "
-            + "written to the report's history.")
+            + "(approved and submitted reports only). format=csv (default): the report, customer, transactions and alerts. format=xlsx: "
+            + "the report and its transactions as an Excel workbook. Each download is written to the report's history.")
     public Response export(@PathParam("reportId") final Long reportId, @QueryParam("format") final String format) {
         final AppUser user = context.authenticatedUser();
         user.validateHasPermissionTo(FiaConstants.ACTION_EXPORT + "_" + FiaConstants.ENTITY);
-        if (format != null && !format.isBlank() && !"xml".equalsIgnoreCase(format) && !"csv".equalsIgnoreCase(format)) {
-            throw new UnrecognizedQueryParamException("format", format, "xml", "csv");
+        if (format != null && !format.isBlank() && !"xml".equalsIgnoreCase(format) && !"csv".equalsIgnoreCase(format)
+                && !"xlsx".equalsIgnoreCase(format)) {
+            throw new UnrecognizedQueryParamException("format", format, "xml", "csv", "xlsx");
         }
         final FiaReportReadService.Export export = readService.export(reportId, format, user.getId());
-        return Response.ok(export.body(), export.contentType() + "; charset=UTF-8")
+        return Response.ok(export.body(), export.contentType())
                 .header("Content-Disposition", "attachment; filename=\"" + export.fileName() + "\"").build();
     }
 

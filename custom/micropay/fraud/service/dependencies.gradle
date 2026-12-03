@@ -31,6 +31,7 @@ dependencies {
     implementation('jakarta.ws.rs:jakarta.ws.rs-api')
     implementation('com.google.code.gson:gson')
     implementation('org.apache.commons:commons-lang3')
+    implementation('org.apache.poi:poi-ooxml')
     implementation('io.swagger.core.v3:swagger-annotations-jakarta')
     compileOnly('com.github.spotbugs:spotbugs-annotations')
     testImplementation('org.springframework.boot:spring-boot-starter-test') {

@@ -18,6 +18,7 @@
  */
 package org.apache.fineract.fraud.fia.service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +47,9 @@ public class FiaReportReadService {
     private final FiaPartyReader partyReader;
     private final FiaTransactionReader transactionReader;
 
-    public record Export(String fileName, String contentType, String body) {
+    public static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    public record Export(String fileName, String contentType, byte[] body) {
     }
 
     public FiaReportRepository.Page list(FiaReportRepository.ListFilter filter) {
@@ -102,8 +105,8 @@ public class FiaReportReadService {
     }
 
     /**
-     * The approved goAML XML (only once approved) or a CSV of the report (any time). Records the export in the report's
-     * history.
+     * The approved goAML XML (only once approved), or a CSV or Excel workbook of the report (any time). Records the
+     * export in the report's history.
      */
     @Transactional
     public Export export(Long id, String format, Long userId) {
@@ -113,9 +116,12 @@ public class FiaReportReadService {
             final String xml = repository.payload(id)
                     .orElseThrow(() -> new GeneralPlatformDomainRuleException("error.msg.fia.report.xml.not.ready",
                             "The goAML XML of report " + report.reference() + " is written when the report is approved", id));
-            export = new Export(report.reference() + ".xml", "application/xml", xml);
+            export = new Export(report.reference() + ".xml", "application/xml; charset=UTF-8", xml.getBytes(StandardCharsets.UTF_8));
+        } else if ("xlsx".equalsIgnoreCase(format)) {
+            export = new Export(report.reference() + ".xlsx", XLSX, FiaExcelWriter.write(report));
         } else {
-            export = new Export(report.reference() + ".csv", "text/csv", FiaCsvWriter.write(report));
+            export = new Export(report.reference() + ".csv", "text/csv; charset=UTF-8",
+                    FiaCsvWriter.write(report).getBytes(StandardCharsets.UTF_8));
         }
         final FiaReportStatus status = FiaReportStatus.valueOf(report.status());
         repository.insertEvent(id, FiaConstants.EVENT_EXPORTED, status, status, export.fileName(), userId,

@@ -19,11 +19,14 @@
 package org.apache.fineract.fraud.fia.service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.apache.fineract.fraud.fia.data.FiaAlertData;
 import org.apache.fineract.fraud.fia.data.FiaPartyData;
 import org.apache.fineract.fraud.fia.data.FiaReportData;
+import org.apache.fineract.fraud.fia.data.FiaReportType;
 import org.apache.fineract.fraud.fia.data.FiaTransactionData;
 
 /**
@@ -40,7 +43,13 @@ public final class FiaCsvWriter {
         row(out, "Reference", report.reference());
         row(out, "Report type", report.reportType());
         row(out, "Status", report.status());
-        row(out, "Suspicion formed on", report.suspicionFormedOn());
+        final boolean lctr = FiaReportType.LCTR.name().equals(report.reportType());
+        if (lctr) {
+            row(out, "Period from", report.periodFrom());
+            row(out, "Period to", report.periodTo());
+        } else {
+            row(out, "Suspicion formed on", report.suspicionFormedOn());
+        }
         row(out, "Due on", report.dueOn());
         row(out, "FIA reference", report.fiaReference());
         row(out, "Submitted on", report.submittedOn());
@@ -48,8 +57,10 @@ public final class FiaCsvWriter {
         row(out, "Approved by", report.approvedBy());
         row(out, "Approved on", report.approvedOn());
         row(out, "XML SHA-256", report.payloadSha256());
-        row(out, "Grounds for suspicion", report.grounds());
-        row(out, "Action taken", report.actionTaken());
+        if (!lctr) {
+            row(out, "Grounds for suspicion", report.grounds());
+            row(out, "Action taken", report.actionTaken());
+        }
         final FiaPartyData party = report.party();
         if (party != null) {
             row(out, "Customer", party.displayName());
@@ -71,12 +82,25 @@ public final class FiaCsvWriter {
             }
         }
         out.append("\r\n");
-        row(out, "Transaction", "Account type", "Account", "Date", "Type", "Direction", "Amount", "Currency", "Amount (local)",
-                "Payment type", "Cash", "Receipt", "Excluded", "Exclusion reason");
+        final List<String> header = new ArrayList<>(List.of("Transaction", "Account type", "Account", "Date", "Type", "Direction", "Amount",
+                "Currency", "Amount (local)", "Payment type", "Cash", "Receipt", "Excluded", "Exclusion reason"));
+        if (lctr) {
+            header.addAll(1, List.of("Customer number", "Customer"));
+            header.add("Included because");
+        }
+        row(out, header.toArray(String[]::new));
         for (FiaTransactionData t : report.transactions()) {
-            row(out, String.valueOf(t.transactionId()), t.accountType(), t.accountNo(), t.transactionDate(), t.transactionType(),
-                    t.direction(), plain(t.amount()), t.currency(), plain(t.amountLocal()), t.paymentType(), t.cash() ? "Yes" : "No",
-                    t.receiptNumber(), t.excluded() ? "Yes" : "No", t.excludeReason());
+            final List<String> cells = new ArrayList<>(Arrays.asList(String.valueOf(t.transactionId()), t.accountType(), t.accountNo(),
+                    t.transactionDate(), t.transactionType(), t.direction(), plain(t.amount()), t.currency(), plain(t.amountLocal()),
+                    t.paymentType(), t.cash() ? "Yes" : "No", t.receiptNumber(), t.excluded() ? "Yes" : "No", t.excludeReason()));
+            if (lctr) {
+                cells.addAll(1, Arrays.asList(String.valueOf(t.clientId()), t.clientName()));
+                cells.add(basis(t.basis()));
+            }
+            row(out, cells.toArray(String[]::new));
+        }
+        if (lctr) {
+            return out.toString();
         }
         out.append("\r\n");
         row(out, "Alert", "Raised", "Amount", "Score", "Reasons");
@@ -85,6 +109,19 @@ public final class FiaCsvWriter {
             row(out, String.valueOf(alert.alertId()), str(s.get("createdAt")), str(s.get("amount")), str(s.get("riskScore")), reasons(s));
         }
         return out.toString();
+    }
+
+    /** Why a large cash report includes a line, in words. */
+    public static String basis(String basis) {
+        if (basis == null) {
+            return null;
+        }
+        return switch (basis) {
+            case FiaTransactionData.BASIS_SINGLE -> "At or above the threshold";
+            case FiaTransactionData.BASIS_AGGREGATE -> "Same-day total at or above the threshold";
+            case FiaTransactionData.BASIS_NO_RATE -> "No exchange rate: review";
+            default -> basis;
+        };
     }
 
     private static String reasons(Map<String, Object> snapshot) {

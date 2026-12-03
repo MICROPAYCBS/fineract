@@ -95,6 +95,12 @@ public class FiaReportRepository {
                 .stream().findFirst();
     }
 
+    /** The head office (the office with no parent), whose holidays count for reports about many customers. */
+    public Optional<Long> headOffice() {
+        return jdbcTemplate.query("SELECT id FROM m_office WHERE parent_id IS NULL ORDER BY id", (rs, n) -> rs.getLong("id")).stream()
+                .findFirst();
+    }
+
     public Optional<Long> clientOffice(Long clientId) {
         return jdbcTemplate.query("SELECT office_id FROM m_client WHERE id = ?", (rs, n) -> rs.getLong("office_id"), clientId).stream()
                 .findFirst();
@@ -142,18 +148,72 @@ public class FiaReportRepository {
     }
 
     public Optional<StoredFiaReport> find(Long id) {
-        return jdbcTemplate.query(
-                "SELECT id, report_type, reference, status, client_id, suspicion_formed_on, due_on, grounds, action_taken, "
-                        + "created_by, last_modified_by, sent_for_approval_by, approved_on_utc, version FROM m_fia_report WHERE id = ?",
-                (rs, n) -> {
-                    final Timestamp approved = rs.getTimestamp("approved_on_utc");
-                    return new StoredFiaReport(rs.getLong("id"), FiaReportType.valueOf(rs.getString("report_type")),
-                            rs.getString("reference"), FiaReportStatus.valueOf(rs.getString("status")), longOrNull(rs, "client_id"),
-                            localDate(rs, "suspicion_formed_on"), localDate(rs, "due_on"), rs.getString("grounds"),
-                            rs.getString("action_taken"), longOrNull(rs, "created_by"), longOrNull(rs, "last_modified_by"),
-                            longOrNull(rs, "sent_for_approval_by"), approved == null ? null : approved.toLocalDateTime().toLocalDate(),
-                            rs.getInt("version"));
-                }, id).stream().findFirst();
+        return jdbcTemplate.query(SELECT_STORED + " WHERE id = ?", (rs, n) -> stored(rs), id).stream().findFirst();
+    }
+
+    /** The large cash report of the period that starts on the date, if one was made. */
+    public Optional<StoredFiaReport> findLctr(LocalDate periodFrom) {
+        return jdbcTemplate.query(SELECT_STORED + " WHERE report_type = ? AND period_from = ? ORDER BY id", (rs, n) -> stored(rs),
+                FiaReportType.LCTR.name(), Date.valueOf(periodFrom)).stream().findFirst();
+    }
+
+    /** Starts a large cash report for a period, as a DRAFT with no customer. */
+    public Long insertLctr(String reference, LocalDate periodFrom, LocalDate periodTo, LocalDate dueOn, Long userId, LocalDateTime now) {
+        final KeyHolder keys = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            final PreparedStatement ps = connection.prepareStatement("INSERT INTO m_fia_report (report_type, reference, status, "
+                    + "period_from, period_to, due_on, version, created_by, created_on_utc, last_modified_by, last_modified_on_utc) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)", new String[] { "id" });
+            int i = 1;
+            ps.setString(i++, FiaReportType.LCTR.name());
+            ps.setString(i++, reference);
+            ps.setString(i++, FiaReportStatus.DRAFT.name());
+            ps.setObject(i++, Date.valueOf(periodFrom));
+            ps.setObject(i++, Date.valueOf(periodTo));
+            ps.setObject(i++, date(dueOn));
+            ps.setLong(i++, userId);
+            ps.setTimestamp(i++, Timestamp.valueOf(now));
+            ps.setLong(i++, userId);
+            ps.setTimestamp(i, Timestamp.valueOf(now));
+            return ps;
+        }, keys);
+        return keys.getKey().longValue();
+    }
+
+    /** A large cash report built again: its period end and due date, and who built it. Status stays as it is. */
+    public void updateLctrPeriod(Long id, LocalDate periodTo, LocalDate dueOn, Long userId, LocalDateTime now) {
+        jdbcTemplate.update(
+                "UPDATE m_fia_report SET period_to = ?, due_on = ?, last_modified_by = ?, last_modified_on_utc = ?, version = version + 1 "
+                        + "WHERE id = ?",
+                Date.valueOf(periodTo), date(dueOn), userId, Timestamp.valueOf(now), id);
+    }
+
+    /** Records a change to an editable report by the user; a REJECTED report goes back to DRAFT. */
+    public void markChanged(Long id, Long userId, LocalDateTime now) {
+        jdbcTemplate.update(
+                "UPDATE m_fia_report SET status = ?, last_modified_by = ?, last_modified_on_utc = ?, version = version + 1 WHERE id = ?",
+                FiaReportStatus.DRAFT.name(), userId, Timestamp.valueOf(now), id);
+    }
+
+    /** Excludes a line of a report (with the reason) or includes it again; false when the report has no such line. */
+    public boolean setExclusion(Long reportId, String accountType, Long transactionId, boolean excluded, String reason) {
+        return jdbcTemplate
+                .update("UPDATE m_fia_report_transaction SET excluded = ?, exclude_reason = ? WHERE report_id = ? AND account_type = ? "
+                        + "AND transaction_id = ?", excluded, excluded ? reason : null, reportId, accountType, transactionId) > 0;
+    }
+
+    private static final String SELECT_STORED = "SELECT id, report_type, reference, status, client_id, period_from, period_to, "
+            + "suspicion_formed_on, due_on, grounds, action_taken, created_by, last_modified_by, sent_for_approval_by, approved_on_utc, "
+            + "version FROM m_fia_report";
+
+    private static StoredFiaReport stored(ResultSet rs) throws SQLException {
+        final Timestamp approved = rs.getTimestamp("approved_on_utc");
+        return new StoredFiaReport(rs.getLong("id"), FiaReportType.valueOf(rs.getString("report_type")), rs.getString("reference"),
+                FiaReportStatus.valueOf(rs.getString("status")), longOrNull(rs, "client_id"), localDate(rs, "suspicion_formed_on"),
+                localDate(rs, "due_on"), rs.getString("grounds"), rs.getString("action_taken"), longOrNull(rs, "created_by"),
+                longOrNull(rs, "last_modified_by"), longOrNull(rs, "sent_for_approval_by"),
+                approved == null ? null : approved.toLocalDateTime().toLocalDate(), rs.getInt("version"), localDate(rs, "period_from"),
+                localDate(rs, "period_to"));
     }
 
     /** Changes the content of an editable report; a REJECTED report goes back to DRAFT. */
@@ -227,10 +287,10 @@ public class FiaReportRepository {
         for (FiaTransactionData t : transactions) {
             jdbcTemplate.update("INSERT INTO m_fia_report_transaction (report_id, account_type, transaction_id, client_id, account_no, "
                     + "transaction_date, transaction_type, direction, amount, currency, amount_local, payment_type, receipt_number, is_cash, "
-                    + "excluded, exclude_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", reportId, t.accountType(),
-                    t.transactionId(), t.clientId(), t.accountNo(), Date.valueOf(LocalDate.parse(t.transactionDate())), t.transactionType(),
-                    t.direction(), t.amount(), t.currency(), t.amountLocal(), t.paymentType(), t.receiptNumber(), t.cash(), t.excluded(),
-                    t.excludeReason());
+                    + "excluded, exclude_reason, lctr_basis) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", reportId,
+                    t.accountType(), t.transactionId(), t.clientId(), t.accountNo(), Date.valueOf(LocalDate.parse(t.transactionDate())),
+                    t.transactionType(), t.direction(), t.amount(), t.currency(), t.amountLocal(), t.paymentType(), t.receiptNumber(),
+                    t.cash(), t.excluded(), t.excludeReason(), t.basis());
         }
     }
 
@@ -242,14 +302,15 @@ public class FiaReportRepository {
 
     public List<FiaTransactionData> transactions(Long reportId) {
         return jdbcTemplate.query(
-                "SELECT account_type, transaction_id, client_id, account_no, transaction_date, transaction_type, direction, "
-                        + "amount, currency, amount_local, payment_type, receipt_number, is_cash, excluded, exclude_reason "
-                        + "FROM m_fia_report_transaction WHERE report_id = ? ORDER BY transaction_date, id",
+                "SELECT t.account_type, t.transaction_id, t.client_id, t.account_no, t.transaction_date, t.transaction_type, "
+                        + "t.direction, t.amount, t.currency, t.amount_local, t.payment_type, t.receipt_number, t.is_cash, t.excluded, "
+                        + "t.exclude_reason, t.lctr_basis, c.display_name AS client_name FROM m_fia_report_transaction t "
+                        + "LEFT JOIN m_client c ON c.id = t.client_id WHERE t.report_id = ? ORDER BY t.transaction_date, c.display_name, t.id",
                 (rs, n) -> new FiaTransactionData(rs.getString("account_type"), rs.getLong("transaction_id"), rs.getLong("client_id"),
                         rs.getString("account_no"), localDate(rs, "transaction_date").toString(), rs.getString("transaction_type"),
                         rs.getString("direction"), rs.getBigDecimal("amount"), rs.getString("currency"), rs.getBigDecimal("amount_local"),
                         rs.getString("payment_type"), rs.getString("receipt_number"), rs.getBoolean("is_cash"), rs.getBoolean("excluded"),
-                        rs.getString("exclude_reason")),
+                        rs.getString("exclude_reason"), rs.getString("client_name"), rs.getString("lctr_basis")),
                 reportId);
     }
 

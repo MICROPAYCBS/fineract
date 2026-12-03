@@ -29,6 +29,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.xml.XMLConstants;
 import javax.xml.stream.XMLOutputFactory;
@@ -68,9 +69,31 @@ public final class FiaGoAmlWriter {
      *            the user who approved the report
      * @param indicatorReasons
      *            fraud engine reason codes of the attached alerts, mapped to FIA indicators through the settings
+     * @param parties
+     *            for a report about many customers (large cash), each customer by client id, and party is null; null
+     *            for a report about one customer
      */
     public record Report(String reportCode, String reference, LocalDateTime submissionDate, String branch, Person reportingPerson,
-            String reason, String action, FiaPartyData party, List<FiaTransactionData> transactions, Set<String> indicatorReasons) {
+            String reason, String action, FiaPartyData party, List<FiaTransactionData> transactions, Set<String> indicatorReasons,
+            Map<Long, FiaPartyData> parties) {
+
+        /** A report about one customer. */
+        public Report(String reportCode, String reference, LocalDateTime submissionDate, String branch, Person reportingPerson,
+                String reason, String action, FiaPartyData party, List<FiaTransactionData> transactions, Set<String> indicatorReasons) {
+            this(reportCode, reference, submissionDate, branch, reportingPerson, reason, action, party, transactions, indicatorReasons,
+                    null);
+        }
+
+        /** The customer a transaction belongs to. */
+        FiaPartyData partyOf(FiaTransactionData t) {
+            return parties == null ? party : parties.get(t.clientId());
+        }
+
+        /** The branch a transaction is reported at: the report's, else its customer's office. */
+        String branchOf(FiaTransactionData t) {
+            final FiaPartyData p = partyOf(t);
+            return branch != null || p == null ? branch : p.officeName();
+        }
     }
 
     public record Person(String firstName, String lastName, String email) {
@@ -79,10 +102,14 @@ public final class FiaGoAmlWriter {
     /** Problems that would make FIA refuse the report, found before writing (e.g. an amount with no local value). */
     public List<String> problems(Report report) {
         final List<String> problems = new ArrayList<>();
-        if (report.party() == null) {
+        if (report.parties() == null && report.party() == null) {
             problems.add("The report has no customer");
         }
         for (FiaTransactionData t : included(report)) {
+            if (report.parties() != null && report.partyOf(t) == null) {
+                problems.add("No customer details for " + t.accountType().toLowerCase(java.util.Locale.ROOT) + " transaction "
+                        + t.transactionId());
+            }
             if (t.amountLocal() == null) {
                 problems.add("No " + settings.localCurrency() + " value for " + t.currency() + " "
                         + t.amount().stripTrailingZeros().toPlainString() + " on " + t.transactionDate()
@@ -117,7 +144,10 @@ public final class FiaGoAmlWriter {
 
             final List<FiaTransactionData> transactions = included(report);
             if (transactions.isEmpty()) {
-                writeActivity(xml, report);
+                // a large cash report with every line excluded is a nil report
+                if (report.parties() == null) {
+                    writeActivity(xml, report);
+                }
             } else {
                 for (FiaTransactionData t : transactions) {
                     writeTransaction(xml, report, t);
@@ -181,11 +211,12 @@ public final class FiaGoAmlWriter {
     private void writeTransaction(XMLStreamWriter xml, Report report, FiaTransactionData t) throws XMLStreamException {
         final boolean in = FiaTransactionData.IN.equals(t.direction());
         final String funds = t.cash() ? settings.fundsCodeCash() : settings.fundsCodeOther();
-        final String country = country(report.party());
+        final FiaPartyData party = report.partyOf(t);
+        final String country = country(party);
         xml.writeStartElement("transaction");
         element(xml, "transactionnumber", t.accountType() + "-" + t.transactionId());
         element(xml, "internal_ref_number", blank(t.receiptNumber()) ? String.valueOf(t.transactionId()) : t.receiptNumber());
-        element(xml, "transaction_location", report.branch());
+        element(xml, "transaction_location", report.branchOf(t));
         element(xml, "transaction_description", description(t));
         element(xml, "date_transaction", DATE_TIME.format(LocalDate.parse(t.transactionDate()).atStartOfDay()));
         element(xml, "transmode_code", t.cash() ? settings.transmodeCash() : settings.transmodeOther());
@@ -195,7 +226,7 @@ public final class FiaGoAmlWriter {
             xml.writeStartElement("t_from");
             element(xml, "from_funds_code", funds);
             foreignCurrency(xml, "from_foreign_currency", t);
-            writeParty(xml, "from_person", "from_entity", report.party());
+            writeParty(xml, "from_person", "from_entity", party);
             element(xml, "from_country", country);
             xml.writeEndElement();
             xml.writeStartElement("t_to_my_client");
@@ -212,7 +243,7 @@ public final class FiaGoAmlWriter {
             xml.writeEndElement();
             xml.writeStartElement("t_to");
             element(xml, "to_funds_code", funds);
-            writeParty(xml, "to_person", "to_entity", report.party());
+            writeParty(xml, "to_person", "to_entity", party);
             element(xml, "to_country", country);
             xml.writeEndElement();
         }
@@ -231,11 +262,11 @@ public final class FiaGoAmlWriter {
     }
 
     private void writeAccount(XMLStreamWriter xml, String name, Report report, FiaTransactionData t) throws XMLStreamException {
-        final FiaPartyData party = report.party();
+        final FiaPartyData party = report.partyOf(t);
         xml.writeStartElement(name);
         element(xml, "institution_name", settings.institutionName());
         element(xml, "institution_code", settings.institutionCode());
-        element(xml, "branch", report.branch());
+        element(xml, "branch", report.branchOf(t));
         element(xml, "account", t.accountNo());
         element(xml, "currency_code", t.currency());
         element(xml, "account_name", party == null ? null : party.displayName());

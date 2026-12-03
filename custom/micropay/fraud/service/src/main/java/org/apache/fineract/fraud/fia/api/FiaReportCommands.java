@@ -46,8 +46,16 @@ final class FiaReportCommands {
         return wrap(action, id, "/fia/reports/" + id + "?command=" + action.toLowerCase(Locale.ROOT), json);
     }
 
+    static CommandWrapper runLctr(String json) {
+        return wrap(FiaConstants.LCTR_ENTITY, FiaConstants.ACTION_RUN, null, "/fia/reports/lctr/run", json);
+    }
+
     private static CommandWrapper wrap(String action, Long entityId, String href, String json) {
-        return new CommandWrapper(null, null, null, null, null, action, FiaConstants.ENTITY, entityId, null, href,
+        return wrap(FiaConstants.ENTITY, action, entityId, href, json);
+    }
+
+    private static CommandWrapper wrap(String entity, String action, Long entityId, String href, String json) {
+        return new CommandWrapper(null, null, null, null, null, action, entity, entityId, null, href,
                 json == null || json.isBlank() ? "{}" : json, null, null, null, null, null, null, null, null, null);
     }
 }

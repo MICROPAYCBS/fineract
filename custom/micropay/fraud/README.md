@@ -224,7 +224,7 @@ POST /api/v1/watchlist/check
 
 ## FIA reports
 
-Reports to the Financial Intelligence Authority (FIA), in `org.apache.fineract.fraud.fia`. This release covers **suspicious transaction reports (STR)**; large cash transaction reports (LCTR) will be prepared by a nightly job later. The old `m_aml_*` tables are left unused.
+Reports to the Financial Intelligence Authority (FIA), in `org.apache.fineract.fraud.fia`. It covers **suspicious transaction reports (STR)**, prepared by hand about one customer, and **large cash transaction reports (LCTR)**, prepared each night by a job (see below). The old `m_aml_*` tables are left unused.
 
 A report moves through these statuses:
 
@@ -260,10 +260,10 @@ POST /v1/fia/reports/12?command=submit         { "note": "…" }
 POST /v1/fia/reports/12?command=approve        { "note": "…" }
 POST /v1/fia/reports/12?command=reject         { "reason": "…" }
 POST /v1/fia/reports/12?command=markSubmitted  { "fiaReference": "…", "submittedOn": "2026-12-04", "dateFormat": "yyyy-MM-dd", "locale": "en" }
-GET  /v1/fia/reports/12/export?format=xml|csv  (EXPORT_FIAREPORT)
+GET  /v1/fia/reports/12/export?format=xml|csv|xlsx  (EXPORT_FIAREPORT)
 ```
 
-Permissions (grouping `compliance`): `READ_FIAREPORT`, `CREATE_FIAREPORT`, `UPDATE_FIAREPORT`, `DELETE_FIAREPORT`, `SUBMIT_FIAREPORT`, `APPROVE_FIAREPORT`, `REJECT_FIAREPORT`, `MARKSUBMITTED_FIAREPORT`, `EXPORT_FIAREPORT`.
+Permissions (grouping `compliance`): `READ_FIAREPORT`, `CREATE_FIAREPORT`, `UPDATE_FIAREPORT`, `DELETE_FIAREPORT`, `SUBMIT_FIAREPORT`, `APPROVE_FIAREPORT`, `REJECT_FIAREPORT`, `MARKSUBMITTED_FIAREPORT`, `EXPORT_FIAREPORT`, `EXCLUDE_FIAREPORT`, and `RUN_FIALCTR` for the large cash run.
 
 When a report is marked submitted, the staff app adds "Reported to FIA as STR-… on … (FIA reference …)." to the note of each fraud engine alert in it. Fineract does not call the engine.
 
@@ -273,6 +273,10 @@ Settings (`fineract.module.fraud.fia.*`):
 | --- | --- | --- |
 | `str-due-working-days` | `2` | Working days from suspicion to the due date |
 | `local-currency` | `UGX` | Currency of `amount_local` and the goAML local amounts |
+| `lctr.threshold` | `20000000` | Large cash threshold in the local currency |
+| `lctr.aggregate-daily` | `true` | Add up a customer's cash in the same direction on one day |
+| `lctr.period` | `DAILY` | Period of one LCTR: DAILY, WEEKLY or MONTHLY |
+| `lctr.due-working-days` | `5` | Working days after the period ends to the due date |
 | `goaml.rentity-id` | `TO-BE-CONFIRMED` | The institution's goAML reporting entity id |
 | `goaml.rentity-branch` | empty | Branch code, if FIA issued one |
 | `goaml.submission-code` | `E` | Electronic submission |
@@ -283,6 +287,24 @@ Settings (`fineract.module.fraud.fia.*`):
 | `goaml.genders`, `goaml.country-codes` | | Value maps; countries also match English country names |
 | `goaml.indicators`, `goaml.default-indicator` | empty | Report indicators by alert reason code |
 | `goaml.xsd-path` | empty | goAML schema file; empty skips the check |
+
+### Large cash transaction reports (LCTR)
+
+`FiaLctrService` builds the LCTR of a period; the **FIA Large Cash Transactions** job (`FIA_LARGE_CASH_TRANSACTIONS`, short name `FRD_LCTR`, nightly at 02:00) runs it as the system user for the previous business day, and `POST /v1/fia/reports/lctr/run` (command `FIALCTR`/`RUN`, permission `RUN_FIALCTR`) runs it for a chosen day.
+
+- **What is read.** Every customer's savings deposits and withdrawals and loan disbursements and repayments in the period up to the day, not reversed, whose payment type has `is_cash_payment`. Accounts of groups (no `client_id`) are left out. Foreign currency is converted with the active treasury MID rate on or before the transaction date.
+- **What is reported.** A line is `SINGLE` when its local amount is at or above `lctr.threshold`, `AGGREGATE` when (with `lctr.aggregate-daily`) the customer's cash on that day in the same direction (IN: deposits and repayments; OUT: withdrawals and disbursements) reaches it together, and `NO_RATE` when it is in a foreign currency with no rate; the reason is stored in `m_fia_report_transaction.lctr_basis`.
+- **One report per period.** `m_fia_report` with `report_type = 'LCTR'`, `period_from`/`period_to` and no client; reference `LCTR-<year>-<n>`. `lctr.period` is `DAILY` (default), `WEEKLY` (Monday to Sunday) or `MONTHLY`. The due date is `lctr.due-working-days` working days after the period ends, skipping weekends and the head office's holidays. A period with nothing at the threshold gets no report.
+- **Running again.** A `DRAFT` or `REJECTED` report is built again from the transactions as they are now; lines that were excluded stay excluded. A report that is `PENDING_APPROVAL`, `APPROVED` or `SUBMITTED` is left as it is (`changes.outcome` `UNCHANGED`). Each build is a `BUILT` event in the history.
+- **Review.** An LCTR cannot be edited (`PUT`) or deleted. A line is excluded with a reason, or included again, with `POST /v1/fia/reports/{id}?command=exclude` (`EXCLUDE_FIAREPORT`, also usable on an STR); the user then counts as a preparer and a rejected report goes back to `DRAFT`. Sending for approval needs no grounds.
+- **Approval.** The goAML XML has one transaction per included line, each with its own customer (read from the customer record at approval) and branch. A line without a local amount blocks approval unless a rate has been recorded since. With every line excluded the XML has no transactions (a nil report).
+- **Exports.** `format=xml`, `csv` (with customer and reason columns) and `xlsx` (Apache POI: a Report sheet and a Transactions sheet with numeric amounts).
+
+```http
+POST /v1/fia/reports/lctr/run                   { "date": "2026-12-02" }    (default: the previous business day)
+POST /v1/fia/reports/7?command=exclude          { "accountType": "SAVINGS", "transactionId": 41, "excluded": true, "reason": "…" }
+GET  /v1/fia/reports/7/export?format=xlsx
+```
 
 ## Assumptions to confirm
 
@@ -323,11 +345,14 @@ Settings (`fineract.module.fraud.fia.*`):
 - **goAML format, uploaded by hand.** Reports are made as goAML XML and uploaded to the FIA portal by a user; there is no direct submission. *Assumption — to be confirmed by compliance/management.*
 - **goAML codes are placeholders.** The reporting entity id (`TO-BE-CONFIRMED`), submission code, report codes, funds and transaction mode codes, identifier types and indicators must be replaced with the values FIA issues, and the goAML XSD set in `xsd-path`. *Assumption — to be confirmed by compliance/management.*
 - **STR due in 2 working days** from the date suspicion was formed; weekends and the office's holidays do not count. *Assumption — to be confirmed by compliance/management.*
-- **Large cash threshold UGX 20,000,000** (for LCTR, coming later). *Assumption — to be confirmed by compliance/management.*
+- **Large cash threshold UGX 20,000,000** per transaction (`lctr.threshold`). *Assumption — to be confirmed by compliance/management.*
 - **Cash is the payment type's cash flag.** A transaction is cash when its payment type is marked as cash. *Assumption — to be confirmed by compliance/management.*
-- **Same-day aggregation** of a customer's cash transactions for the large cash threshold (LCTR, coming later). *Assumption — to be confirmed by compliance/management.*
+- **Same-day aggregation** of a customer's cash for the large cash threshold, counting deposits and repayments apart from withdrawals and disbursements (`lctr.aggregate-daily`). *Assumption — to be confirmed by compliance/management.*
 - **Savings and loan transactions only.** Share accounts and GL journal entries are not reported. *Assumption — to be confirmed by compliance/management.*
-- **LCTR prepared daily** (coming later). *Assumption — to be confirmed by compliance/management.*
+- **LCTR prepared daily**, for the previous business day, and due 5 working days after it (head office holidays skipped). A day with nothing at the threshold needs no nil report. *Assumption — to be confirmed by compliance/management.*
+- **Closing rate is the MID rate.** Treasury has no closing rate type, so the active MID rate in effect on the transaction date is used; a line with no rate is reported for review (`NO_RATE`) and blocks approval until a rate is recorded or the line is excluded. *Assumption — to be confirmed by compliance/management.*
+- **Groups left out.** Savings and loan accounts of groups, which have no individual customer, are not in large cash reports. *Assumption — to be confirmed by compliance/management.*
+- **No rebuild while waiting for approval.** A large cash report waiting for approval is not built again by a later run; the approver rejects it to have it rebuilt. *Assumption — to be confirmed by compliance/management.*
 - **One approver who is not the preparer.** A single approval by another user is enough; the creator, last editor and sender cannot approve or reject. *Assumption — to be confirmed by compliance/management.*
 - **Confidentiality.** Only users with the FIA permissions see reports; nothing about a report shows on the customer's general pages, and the customer must not be told. Users who can start reports see the **Report to FIA** button on the customer's Risk tab. *Assumption — to be confirmed by compliance/management.*
 - **Kept 10 years, never changed.** Approved and submitted reports cannot be edited or deleted, the XML is kept with its SHA-256, and no purge job exists yet; records are meant to be kept for at least 10 years. *Assumption — to be confirmed by compliance/management.*
