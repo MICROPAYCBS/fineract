@@ -194,7 +194,7 @@ public class RiskScoreApiResource {
                 return LocalDateTime.parse(value.endsWith("Z") ? value.substring(0, value.length() - 1) : value);
             } catch (DateTimeParseException e2) {
                 throw new PlatformApiDataValidationException("validation.msg.riskscore.changedSince.invalid",
-                        "changedSince must be an ISO date-time", "changedSince", value);
+                        "changedSince must be an ISO date-time", "changedSince", e2, value);
             }
         }
     }

@@ -222,6 +222,68 @@ POST /api/v1/watchlist/check
 - Screening covers client names only, not guarantors, signatories or transfer counterparties.
 - Matching is name-based and tuned to favour recall; expect analysts to clear common-name false positives.
 
+## FIA reports
+
+Reports to the Financial Intelligence Authority (FIA), in `org.apache.fineract.fraud.fia`. This release covers **suspicious transaction reports (STR)**; large cash transaction reports (LCTR) will be prepared by a nightly job later. The old `m_aml_*` tables are left unused.
+
+A report moves through these statuses:
+
+| Status | Who | What can change |
+| --- | --- | --- |
+| `DRAFT` | Preparer (`CREATE_FIAREPORT`, `UPDATE_FIAREPORT`) | Everything; can be deleted |
+| `PENDING_APPROVAL` | Sent by `SUBMIT_FIAREPORT`; grounds need 30 characters | Nothing |
+| `REJECTED` | Approver (`REJECT_FIAREPORT`) with a reason | Everything again; can be deleted |
+| `APPROVED` | Approver (`APPROVE_FIAREPORT`) | Nothing; the goAML XML and its SHA-256 are stored |
+| `SUBMITTED` | `MARKSUBMITTED_FIAREPORT` with FIA's reference and date | Nothing |
+
+The user who created, last changed or sent a report cannot approve or reject it, whatever their permissions. This check is in the service, so it holds without Fineract's maker-checker. Every step is a command (entity `FIAREPORT`), so it is in the audit trail, and each step and every download is also recorded in `m_fia_report_event`.
+
+**Due date.** An STR is due 2 working days after the date suspicion was formed (`str-due-working-days`). Saturdays and Sundays are always skipped, as are active Fineract holidays of the customer's office. The tenant's working-days setting is not used, because it is set to all seven days locally. A report is overdue while it is not submitted and the due date has passed.
+
+**Contents.** A report is about one customer. It holds the grounds, the action taken, copies of fraud engine alerts (the staff app sends a snapshot of each alert) and transactions copied from Fineract: savings deposits and withdrawals and loan disbursements and repayments of that customer, not reversed. Foreign currency amounts are converted with the active treasury MID rate. A transaction paid with a payment type marked as cash is cash.
+
+**goAML XML.** `FiaGoAmlWriter` writes the file on approval from the report and the customer record as they are then. The codes come from `fineract.module.fraud.fia.goaml.*` in `micropay-fraud.properties`. When `xsd-path` points to the goAML schema, the XML is checked against it and approval fails if it does not validate. Approval also fails when a foreign currency transaction has no local value (no treasury rate). Missing customer details (date of birth, identity document, address) do not stop approval; the staff app shows them as "Not recorded" so the preparer can fix the customer record first, and the XSD check (when set) refuses a file the schema requires them in. The XML can only be downloaded once stored; a CSV of the report can be downloaded at any time. Formulas are neutralised in the CSV.
+
+```http
+GET  /v1/fia/reports?type=STR&status=DRAFT,REJECTED&overdue=true&search=…&orderBy=due&offset=0&limit=50
+GET  /v1/fia/reports/12
+GET  /v1/fia/reports/transactions?clientId=3&fromDate=2026-09-01&toDate=2026-12-03
+GET  /v1/fia/reports/party?clientId=3
+GET  /v1/fia/reports/alerts/5
+POST /v1/fia/reports
+{ "reportType": "STR", "clientId": 3, "suspicionFormedOn": "2026-12-03", "dateFormat": "yyyy-MM-dd", "locale": "en",
+  "grounds": "…", "actionTaken": "…", "alerts": [{ "alertId": 5, "snapshot": { … } }],
+  "transactions": [{ "accountType": "SAVINGS", "transactionId": 41 }] }
+PUT  /v1/fia/reports/12            (same body; DRAFT or REJECTED only)
+DELETE /v1/fia/reports/12          (DRAFT or REJECTED only)
+POST /v1/fia/reports/12?command=submit         { "note": "…" }
+POST /v1/fia/reports/12?command=approve        { "note": "…" }
+POST /v1/fia/reports/12?command=reject         { "reason": "…" }
+POST /v1/fia/reports/12?command=markSubmitted  { "fiaReference": "…", "submittedOn": "2026-12-04", "dateFormat": "yyyy-MM-dd", "locale": "en" }
+GET  /v1/fia/reports/12/export?format=xml|csv  (EXPORT_FIAREPORT)
+```
+
+Permissions (grouping `compliance`): `READ_FIAREPORT`, `CREATE_FIAREPORT`, `UPDATE_FIAREPORT`, `DELETE_FIAREPORT`, `SUBMIT_FIAREPORT`, `APPROVE_FIAREPORT`, `REJECT_FIAREPORT`, `MARKSUBMITTED_FIAREPORT`, `EXPORT_FIAREPORT`.
+
+When a report is marked submitted, the staff app adds "Reported to FIA as STR-… on … (FIA reference …)." to the note of each fraud engine alert in it. Fineract does not call the engine.
+
+Settings (`fineract.module.fraud.fia.*`):
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `str-due-working-days` | `2` | Working days from suspicion to the due date |
+| `local-currency` | `UGX` | Currency of `amount_local` and the goAML local amounts |
+| `goaml.rentity-id` | `TO-BE-CONFIRMED` | The institution's goAML reporting entity id |
+| `goaml.rentity-branch` | empty | Branch code, if FIA issued one |
+| `goaml.submission-code` | `E` | Electronic submission |
+| `goaml.report-code.str`, `.lctr` | `STR`, `LCTR` | goAML report codes |
+| `goaml.funds-code.cash`, `.other` | `K`, `A` | Funds type for cash and other transactions |
+| `goaml.transmode.cash`, `.other` | `CASH`, `TRANSFER` | Transaction mode codes |
+| `goaml.identifier-types` | `National ID=NID;…` | Fineract document types to goAML identifier types |
+| `goaml.genders`, `goaml.country-codes` | | Value maps; countries also match English country names |
+| `goaml.indicators`, `goaml.default-indicator` | empty | Report indicators by alert reason code |
+| `goaml.xsd-path` | empty | goAML schema file; empty skips the check |
+
 ## Assumptions to confirm
 
 > **Assumption — to be confirmed by compliance/management.** Each item below is a safe default chosen where the requirements left the choice open. All of them can be changed through settings or configuration. Confirm or replace them before go-live and record the decision here.
@@ -255,6 +317,22 @@ POST /api/v1/watchlist/check
 - **Review periods.** High and Very high customers are reviewed every 12 months, Medium every 24 and Low every 36. *Assumption — to be confirmed by compliance/management.*
 - **Tighter engine rules for high-risk customers.** For High and Very high customers the engine halves the material amount, raises alerts from a score of 30 and doubles the new-client window (`fraud.risk-tiers.*`). *Assumption — to be confirmed by compliance/management.*
 - **Scoring details.** Expected turnover is read as monthly and scaled to the look-back period. Only the highest-risk country among the nationality and active addresses counts, and a prohibited industry counts as high. Customers pending activation are scored; closed, rejected and withdrawn ones are not. *Assumption — to be confirmed by compliance/management.*
+
+### FIA reports
+
+- **goAML format, uploaded by hand.** Reports are made as goAML XML and uploaded to the FIA portal by a user; there is no direct submission. *Assumption — to be confirmed by compliance/management.*
+- **goAML codes are placeholders.** The reporting entity id (`TO-BE-CONFIRMED`), submission code, report codes, funds and transaction mode codes, identifier types and indicators must be replaced with the values FIA issues, and the goAML XSD set in `xsd-path`. *Assumption — to be confirmed by compliance/management.*
+- **STR due in 2 working days** from the date suspicion was formed; weekends and the office's holidays do not count. *Assumption — to be confirmed by compliance/management.*
+- **Large cash threshold UGX 20,000,000** (for LCTR, coming later). *Assumption — to be confirmed by compliance/management.*
+- **Cash is the payment type's cash flag.** A transaction is cash when its payment type is marked as cash. *Assumption — to be confirmed by compliance/management.*
+- **Same-day aggregation** of a customer's cash transactions for the large cash threshold (LCTR, coming later). *Assumption — to be confirmed by compliance/management.*
+- **Savings and loan transactions only.** Share accounts and GL journal entries are not reported. *Assumption — to be confirmed by compliance/management.*
+- **LCTR prepared daily** (coming later). *Assumption — to be confirmed by compliance/management.*
+- **One approver who is not the preparer.** A single approval by another user is enough; the creator, last editor and sender cannot approve or reject. *Assumption — to be confirmed by compliance/management.*
+- **Confidentiality.** Only users with the FIA permissions see reports; nothing about a report shows on the customer's general pages, and the customer must not be told. Users who can start reports see the **Report to FIA** button on the customer's Risk tab. *Assumption — to be confirmed by compliance/management.*
+- **Kept 10 years, never changed.** Approved and submitted reports cannot be edited or deleted, the XML is kept with its SHA-256, and no purge job exists yet; records are meant to be kept for at least 10 years. *Assumption — to be confirmed by compliance/management.*
+- **Other FIA reports out of scope.** Electronic funds transfer and terrorist financing reports are not built. *Assumption — to be confirmed by compliance/management.*
+- **Old AML tables unused.** The `m_aml_*` tables are left in place and not used. *Assumption — to be confirmed by compliance/management.*
 
 ## Run it locally
 

@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<!--
+  MICROPAY CBS: reports to the Financial Intelligence Authority (FIA). A suspicious transaction report (STR) is prepared
+  from fraud alerts and the customer's transactions, sent for approval, approved by a second user (the money laundering
+  reporting officer), exported as goAML XML and marked submitted with FIA's reference. Large cash transaction reports
+  (LCTR) use the same tables with a period instead of a customer. The XML is stored with its SHA-256 when the report is
+  approved; approved and submitted reports cannot change. Every status change and export is kept in m_fia_report_event.
+  The older, unused m_aml_regulatory_report and m_aml_alert_queue tables are left as they are.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0006_fia_reports.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-fia-001" author="micropay">
+        <createTable tableName="m_fia_report">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="report_type" type="VARCHAR(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reference" type="VARCHAR(30)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="uq_fia_report_reference"/>
+            </column>
+            <column name="status" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints foreignKeyName="fk_fia_report_client" referencedTableName="m_client" referencedColumnNames="id"/>
+            </column>
+            <column name="period_from" type="DATE"/>
+            <column name="period_to" type="DATE"/>
+            <column name="suspicion_formed_on" type="DATE"/>
+            <column name="due_on" type="DATE"/>
+            <column name="grounds" type="TEXT"/>
+            <column name="action_taken" type="VARCHAR(2000)"/>
+            <column name="fia_reference" type="VARCHAR(100)"/>
+            <column name="submitted_on" type="DATE"/>
+            <column name="submitted_by" type="BIGINT"/>
+            <column name="sent_for_approval_by" type="BIGINT"/>
+            <column name="sent_for_approval_on_utc" type="DATETIME"/>
+            <column name="approved_by" type="BIGINT"/>
+            <column name="approved_on_utc" type="DATETIME"/>
+            <column name="rejected_by" type="BIGINT"/>
+            <column name="rejected_reason" type="VARCHAR(1000)"/>
+            <column name="payload_xml" type="CLOB"/>
+            <column name="payload_sha256" type="VARCHAR(64)"/>
+            <column name="version" type="INT" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_modified_by" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_modified_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="m_fia_report" indexName="idx_fia_report_status">
+            <column name="report_type"/>
+            <column name="status"/>
+        </createIndex>
+        <createIndex tableName="m_fia_report" indexName="idx_fia_report_client">
+            <column name="client_id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-fia-002" author="micropay">
+        <!-- Fraud engine alerts attached to a report, with a copy of the alert as it was when attached -->
+        <createTable tableName="m_fia_report_alert">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="report_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_fia_report_alert_report" referencedTableName="m_fia_report" referencedColumnNames="id"/>
+            </column>
+            <column name="engine_alert_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="snapshot" type="TEXT"/>
+        </createTable>
+        <addUniqueConstraint tableName="m_fia_report_alert" columnNames="report_id, engine_alert_id" constraintName="uq_fia_report_alert"/>
+        <createIndex tableName="m_fia_report_alert" indexName="idx_fia_report_alert_engine">
+            <column name="engine_alert_id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-fia-003" author="micropay">
+        <!-- Savings and loan transactions in a report, copied when added -->
+        <createTable tableName="m_fia_report_transaction">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="report_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_fia_report_txn_report" referencedTableName="m_fia_report" referencedColumnNames="id"/>
+            </column>
+            <column name="account_type" type="VARCHAR(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="transaction_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="account_no" type="VARCHAR(30)"/>
+            <column name="transaction_date" type="DATE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="transaction_type" type="VARCHAR(30)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="direction" type="VARCHAR(3)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="amount" type="DECIMAL(19,6)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="currency" type="VARCHAR(3)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="amount_local" type="DECIMAL(19,6)"/>
+            <column name="payment_type" type="VARCHAR(100)"/>
+            <column name="receipt_number" type="VARCHAR(100)"/>
+            <column name="is_cash" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="excluded" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="exclude_reason" type="VARCHAR(500)"/>
+        </createTable>
+        <addUniqueConstraint tableName="m_fia_report_transaction" columnNames="report_id, account_type, transaction_id" constraintName="uq_fia_report_txn"/>
+    </changeSet>
+
+    <changeSet id="fraud-fia-004" author="micropay">
+        <!-- Append-only history: status changes, edits and exports -->
+        <createTable tableName="m_fia_report_event">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="report_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_fia_report_event_report" referencedTableName="m_fia_report" referencedColumnNames="id"/>
+            </column>
+            <column name="event" type="VARCHAR(30)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="from_status" type="VARCHAR(20)"/>
+            <column name="to_status" type="VARCHAR(20)"/>
+            <column name="comment" type="VARCHAR(1000)"/>
+            <column name="user_id" type="BIGINT"/>
+            <column name="created_on_utc" type="DATETIME">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="m_fia_report_event" indexName="idx_fia_report_event_report">
+            <column name="report_id"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="fraud-fia-010" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="READ_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-011" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'CREATE_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="CREATE_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="CREATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-012" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="UPDATE_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-013" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'DELETE_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="DELETE_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="DELETE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-014" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'SUBMIT_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="SUBMIT_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="SUBMIT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-015" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'APPROVE_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="APPROVE_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="APPROVE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-016" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REJECT_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="REJECT_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="REJECT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-017" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'MARKSUBMITTED_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="MARKSUBMITTED_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="MARKSUBMITTED"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-fia-018" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'EXPORT_FIAREPORT'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="compliance"/>
+            <column name="code" value="EXPORT_FIAREPORT"/>
+            <column name="entity_name" value="FIAREPORT"/>
+            <column name="action_name" value="EXPORT"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>

@@ -84,8 +84,7 @@ public class RiskScoreHookListener implements ApplicationListener<HookEvent> {
             }
             scoreService.recalculateSeparately(clientId, source.getEntityName() + "_" + source.getActionName());
         } catch (RuntimeException e) {
-            log.warn("Could not recalculate the risk score after {} {}: {}", source.getEntityName(), source.getActionName(), e.getMessage(),
-                    e);
+            log.warn("Could not recalculate the risk score after {} {}", source.getEntityName(), source.getActionName(), e);
         } finally {
             ThreadLocalContextUtil.reset();
         }
