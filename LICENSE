@@ -1,0 +1,60 @@
+MICROPAY PROPRIETARY LICENSE
+
+Copyright (c) 2026 Micropay. All rights reserved.
+
+This repository holds two kinds of software:
+
+  (a) software owned by Micropay ("Micropay Software"), which is
+      proprietary and confidential; and
+
+  (b) Apache Fineract, which belongs to its contributors and is
+      licensed by The Apache Software Foundation under the Apache
+      License, Version 2.0.
+
+
+1. WHAT IS MICROPAY SOFTWARE
+
+   Micropay Software is:
+
+   - every file whose header begins
+     "Copyright (c) 2026 Micropay. All rights reserved.";
+
+   - Micropay's changes to Apache Fineract files. Such files keep
+     their Apache header and carry a second header beginning
+     "Modifications Copyright (c) 2026 Micropay"; and
+
+   - every other file Micropay has added to, or changed in, this
+     repository, as recorded in its version history.
+
+
+2. TERMS FOR MICROPAY SOFTWARE
+
+   No licence to Micropay Software is granted by this file or by
+   access to this repository. Except under a written agreement with
+   Micropay, you may not copy, modify, merge, publish, distribute,
+   sublicense, sell, decompile, reverse engineer or otherwise use
+   Micropay Software, in whole or in part.
+
+   Access is limited to Micropay's employees and contractors, and to
+   others bound by a written agreement with Micropay, for the purposes
+   that agreement allows. Micropay Software is confidential
+   information of Micropay and must not be disclosed to anyone else.
+
+   MICROPAY SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED. TO THE EXTENT PERMITTED BY LAW, MICROPAY
+   IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
+   FROM OR IN CONNECTION WITH MICROPAY SOFTWARE OR ITS USE.
+
+
+3. APACHE FINERACT
+
+   Apache Fineract files, and the parts of modified files that come
+   from Apache Fineract, remain under the Apache License, Version 2.0.
+   Its text is in LICENSE_SOURCE, its notices are in NOTICE_SOURCE,
+   and the licences of third-party components in binary distributions
+   are in LICENSE_RELEASE and NOTICE_RELEASE. Nothing in this file
+   limits the rights the Apache License gives in those parts.
+
+
+Requests for permission to use Micropay Software should be made to
+Micropay in writing.

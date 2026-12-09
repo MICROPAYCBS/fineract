@@ -1,5 +1,14 @@
 # Apache Fineract
 
+> **Micropay proprietary.** This repository is Micropay's fork of Apache Fineract and is not open source. Micropay's
+> own code and its changes to Fineract are proprietary and confidential; the Apache Fineract code it builds on stays
+> under the Apache License, Version 2.0. See [LICENSE](LICENSE) for which is which.
+>
+> Start every new file with Micropay's header ([MICROPAY_LICENSETEXT.md](MICROPAY_LICENSETEXT.md)); in the
+> `custom/micropay` modules `./gradlew spotlessApply` adds it. After merging from upstream, or before a release, run
+> `node scripts/micropay-license-headers.mjs` to label new Micropay files and Fineract files Micropay has changed
+> (`--check` only reports).
+
 <!-- TODO Reactivate when there is a working CI-CD instance: [![Swagger Validation](https://validator.swagger.io/validator?url=https://sandbox.mifos.community/fineract-provider/swagger-ui/fineract.yaml)](https://validator.swagger.io/validator/debug?url=https://sandbox.mifos.community/fineract-provider/swagger-ui/fineract.yaml) -->
 [![Build](https://github.com/apache/fineract/actions/workflows/build-postgresql.yml/badge.svg?branch=develop)](https://github.com/apache/fineract/actions/workflows/build-postgresql.yml)
 [![Docker Hub](https://img.shields.io/docker/pulls/apache/fineract.svg?logo=Docker)](https://hub.docker.com/r/apache/fineract)

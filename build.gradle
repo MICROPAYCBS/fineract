@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 // TODO: this is work in progress, please follow FINERACT-1171
 buildscript {
     ext {
@@ -279,6 +286,11 @@ allprojects  {
     rat {
         verbose = false
         reportDir = project.layout.buildDirectory.dir('reports/rat')
+        // Micropay's proprietary header (MICROPAY_LICENSETEXT.md, see LICENSE) is an approved header too. Naming any
+        // approved license replaces RAT's default list, so the Apache License is named as well.
+        substringMatcher('MICROPAY', 'Micropay Proprietary', 'Copyright (c) 2026 Micropay. All rights reserved.')
+        approvedLicense('Micropay Proprietary')
+        approvedLicense('Apache License Version 2.0')
         excludes = [
             '**/src/main/templates/**/*.mustache',
             '**/.dockerignore',
@@ -299,6 +311,11 @@ allprojects  {
             '**/features/**',
             '**/templates/**',
             '**/results/**',
+            // Liquibase runs these through <sqlFile>, whose checksum covers their comments: a header can't be added or
+            // changed without failing validation on databases that already applied them (see LICENSE for their terms).
+            '**/db/custom-sql/**',
+            // Editor and AI-assistant rule files, not part of the product.
+            '**/.cursor/**',
             '**/.classpath',
             '**/.project',
             '**/.idea/**',
@@ -389,22 +406,48 @@ file("${rootDir}/custom").eachDir { companyDir ->
 // APACHE_LICENSETEXT.md, wrapped in each file type's comment style. The delimiter only matches straight after an exact
 // header at the top of a file, or at the very start of a file without one: spotlessApply adds a missing header but
 // never rewrites anything below one, and a malformed header fails spotlessCheck until it is fixed by hand.
-def licenseTextLines = file('APACHE_LICENSETEXT.md').readLines()
-def wrapLicenseText = { String open, String linePrefix, String blankLine, String close, String padding = '' ->
-    open + padding + licenseTextLines.collect { (it ? linePrefix + it : blankLine) + '\n' }.join() + padding + close
+//
+// Two headers are accepted (see LICENSE). A file that opens with Micropay's proprietary header
+// (MICROPAY_LICENSETEXT.md) is held to that header; any other file is held to the Apache one. A file with no header
+// yet gets Micropay's header in the custom/micropay modules and the Apache header everywhere else, so a new Micropay
+// file outside custom/micropay must be started with Micropay's header (scripts/micropay-license-headers.mjs adds it).
+def wrapText = { List<String> lines, String open, String linePrefix, String blankLine, String close, String padding = '' ->
+    open + padding + lines.collect { (it ? linePrefix + it : blankLine) + '\n' }.join() + padding + close
 }
+def headerStyles = [
+    java      : ['/**\n', ' * ', ' *', ' */\n'],
+    xml       : ['<!--\n', '    ', '', '-->\n', '\n'],
+    properties: ['#\n', '# ', '#', '#\n'],
+    vm        : ['#*\n', ' * ', ' *', ' *#\n'],
+    jsp       : ['<%--\n', '    ', '', '--%>\n', '\n'],
+]
+def apacheTextLines = file('APACHE_LICENSETEXT.md').readLines()
+def micropayTextLines = file('MICROPAY_LICENSETEXT.md').readLines()
 def licenseHeaderDelimiter = { String header ->
     // Spotless rejects delimiters containing a literal newline, hence the '\n' escapes.
     def escaped = header.collect { it == '\n' ? '\\n' : ('\\^$.|?*+()[]{}'.contains(it) ? '\\' + it : it) }.join()
     "(?:(?<=\\A${escaped})|\\A(?!${escaped}))".toString()
 }
-def licenseHeaders = [
-    java      : wrapLicenseText('/**\n', ' * ', ' *', ' */\n'),
-    xml       : wrapLicenseText('<!--\n', '    ', '', '-->\n', '\n'),
-    properties: wrapLicenseText('#\n', '# ', '#', '#\n'),
-    vm        : wrapLicenseText('#*\n', ' * ', ' *', ' *#\n'),
-    jsp       : wrapLicenseText('<%--\n', '    ', '', '--%>\n', '\n'),
-]
+def licenseHeaders = headerStyles.collectEntries { kind, style -> [(kind): wrapText(apacheTextLines, *style)] }
+def micropayLicenseHeaders = headerStyles.collectEntries { kind, style -> [(kind): wrapText(micropayTextLines, *style)] }
+// Which header a file already has is read from its first few lines (an XML declaration may come first).
+def headerInFirstLines = { String text -> "\\A(?:[^\\n]*\\n){0,3}[^\\n]*${java.util.regex.Pattern.quote(text)}".toString() }
+def hasApacheHeader = headerInFirstLines('Licensed to the Apache Software Foundation')
+def hasMicropayHeader = headerInFirstLines(micropayTextLines[0])
+def lacking = { String pattern -> "\\A(?!${pattern.substring(2)})".toString() }
+def addLicenseHeaderSteps = { format, Project owner, String kind, String skipLines = null ->
+    boolean micropayByDefault = owner.projectDir.toPath().startsWith(rootProject.file('custom/micropay').toPath())
+    def apache = format.licenseHeader(licenseHeaders[kind], licenseHeaderDelimiter(licenseHeaders[kind]))
+            .named('apacheLicenseHeader')
+            .onlyIfContentMatches(micropayByDefault ? hasApacheHeader : lacking(hasMicropayHeader))
+    def micropay = format.licenseHeader(micropayLicenseHeaders[kind], licenseHeaderDelimiter(micropayLicenseHeaders[kind]))
+            .named('micropayLicenseHeader')
+            .onlyIfContentMatches(micropayByDefault ? lacking(hasApacheHeader) : hasMicropayHeader)
+    if (skipLines != null) {
+        apache.skipLinesMatching(skipLines)
+        micropay.skipLinesMatching(skipLines)
+    }
+}
 def licenseHeaderExcludes = ['**/build/**', '**/bin/**', '**/out/**', '**/templates/**', '**/features/**', '**/results/**', '**/legacy-docs/**']
 
 configure(project.fineractJavaProjects) {
@@ -565,19 +608,19 @@ configure(project.fineractJavaProjects) {
                 )
             }
 
-            licenseHeader(licenseHeaders.java, licenseHeaderDelimiter(licenseHeaders.java))
+            addLicenseHeaderSteps(delegate, project, 'java')
         }
 
         format 'licenseXml', {
             target 'src/**/*.xml'
             targetExclude(*licenseHeaderExcludes)
-            licenseHeader(licenseHeaders.xml, licenseHeaderDelimiter(licenseHeaders.xml)).skipLinesMatching('^<\\?xml.*\\?>$')
+            addLicenseHeaderSteps(delegate, project, 'xml', '^<\\?xml.*\\?>$')
         }
         [properties: 'licenseProperties', vm: 'licenseVelocity', jsp: 'licenseJsp'].each { extension, formatName ->
             format formatName, {
                 target("src/**/*.${extension}".toString())
                 targetExclude(*licenseHeaderExcludes)
-                licenseHeader(licenseHeaders[extension], licenseHeaderDelimiter(licenseHeaders[extension]))
+                addLicenseHeaderSteps(delegate, project, extension)
             }
         }
 

@@ -19,6 +19,13 @@
     under the License.
 
 -->
+<!--
+    Modifications Copyright (c) 2026 Micropay. All rights reserved.
+
+    Micropay has modified this file. Micropay's modifications are
+    proprietary and confidential and are not licensed under the Apache
+    License. See the LICENSE file in the root of this repository.
+-->
 <databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.1.xsd">
