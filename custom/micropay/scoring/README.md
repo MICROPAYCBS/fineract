@@ -7,6 +7,8 @@ Application scoring for loans: knock-out rules, an expert scorecard, grades A to
 
 The design is in the "Credit Scoring Design for Micropay" doc.
 
+The setup and user guide, with a worked example and a demo seed script, is in `docs/micropay/credit-scoring/guide.md`. The screenshot walkthrough is `docs/micropay/credit-scoring/README.md`.
+
 ## When scoring runs
 
 | When | What happens |
