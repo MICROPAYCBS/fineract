@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  MICROPAY CBS: the fraud engine connection, per tenant. The engine's base URL and API key are kept as the
+  FRAUD_ENGINE external service (c_external_service / c_external_service_properties, both empty to start) and changed
+  through /fraud/engine/connection; the upstream /externalservice API does not accept this name. The value column is
+  widened from 250 to 500 characters so a key or URL of up to 500 characters fits (no other change for the upstream
+  services). READ_FRAUDENGINE and UPDATE_FRAUDENGINE guard the setting.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0009_engine_connection.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-engine-connection-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM c_external_service WHERE name = 'FRAUD_ENGINE'</sqlCheck>
+        </preConditions>
+        <insert tableName="c_external_service">
+            <column name="name" value="FRAUD_ENGINE"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-engine-connection-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM c_external_service_properties esp JOIN c_external_service es ON esp.external_service_id = es.id WHERE es.name = 'FRAUD_ENGINE' AND esp.name = 'base_url'</sqlCheck>
+        </preConditions>
+        <insert tableName="c_external_service_properties">
+            <column name="name" value="base_url"/>
+            <column name="value"/>
+            <column name="external_service_id" valueComputed="(SELECT id FROM c_external_service WHERE name = 'FRAUD_ENGINE')"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-engine-connection-003" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM c_external_service_properties esp JOIN c_external_service es ON esp.external_service_id = es.id WHERE es.name = 'FRAUD_ENGINE' AND esp.name = 'api_key'</sqlCheck>
+        </preConditions>
+        <insert tableName="c_external_service_properties">
+            <column name="name" value="api_key"/>
+            <column name="value"/>
+            <column name="external_service_id" valueComputed="(SELECT id FROM c_external_service WHERE name = 'FRAUD_ENGINE')"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-engine-connection-004" author="micropay">
+        <modifyDataType tableName="c_external_service_properties" columnName="value" newDataType="VARCHAR(500)"/>
+    </changeSet>
+
+    <changeSet id="fraud-engine-connection-010" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'READ_FRAUDENGINE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="configuration"/>
+            <column name="code" value="READ_FRAUDENGINE"/>
+            <column name="entity_name" value="FRAUDENGINE"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="fraud-engine-connection-011" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'UPDATE_FRAUDENGINE'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="configuration"/>
+            <column name="code" value="UPDATE_FRAUDENGINE"/>
+            <column name="entity_name" value="FRAUDENGINE"/>
+            <column name="action_name" value="UPDATE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>

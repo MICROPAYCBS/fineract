@@ -2,7 +2,7 @@
 
 Fineract streams every money movement out to the fraud engine, and analysts or the engine can put a fraud hold on a client, savings account or loan. Scoring, watchlist screening and the dashboard run outside Fineract and reach it only through the event stream and the hold API, so no upstream service is replaced.
 
-- `service`: fraud hold API, command handlers, validation and JDBC storage (package `org.apache.fineract.fraud`).
+- `service`: fraud hold API, command handlers, validation and JDBC storage, and the engine connection setting and the engine API through Fineract (package `org.apache.fineract.fraud`).
 - `starter`: auto-configuration, `micropay-fraud.properties` and the Liquibase changelogs.
 - `engine`: the fraud engine, a separate Spring Boot service that scores every transaction, screens clients against sanctions lists, and raises alerts (see [Fraud engine](#fraud-engine) and [Watchlist screening](#watchlist-screening)). It is not part of the Fineract jar or image.
 - `local`: a Docker Compose file with Kafka and the engine's database for a developer machine (see [Run it locally](#run-it-locally)).
@@ -154,6 +154,49 @@ Every change is kept in the alert's `history`, with the `actor` who made it (the
 - Fineract's savings and loan events do not name the client, so the engine looks the client up through the Fineract API once per account. While `FRAUD_FINERACT_ENABLED` is off, rules that need the client (new client) only work for transfers.
 - Every event is processed once per tenant; replays from Kafka are skipped.
 - Auto-hold is off until the thresholds are agreed.
+
+### Engine connection and the API through Fineract
+
+Only Fineract holds the engine's key. The staff app never calls the engine; it calls `/v1/fraud/engine/...`, where Fineract checks the user's permissions, forces the tenant to the signed-in tenant, adds `X-API-Key` and forwards the call (`org.apache.fineract.fraud.engine`).
+
+**Connection setting** (per tenant). The engine's base URL and key are stored as the `FRAUD_ENGINE` external service (`c_external_service` / `c_external_service_properties`, rows `base_url` and `api_key`, seeded empty by `micropay_fraud_0009_engine_connection.xml`, which also widens `c_external_service_properties.value` to 500 characters). The upstream `/externalservice` API does not accept this name, so the rows are only reachable here.
+
+```http
+GET /v1/fraud/engine/connection     { "baseUrl": "https://fraud.example:8090", "apiKeySet": true, "configured": true, "source": "SETTING" }
+PUT /v1/fraud/engine/connection     { "baseUrl": "https://fraud.example:8090", "apiKey": "..." }
+```
+
+- `GET` never returns the key. `configured` means a valid http(s) address and a key. `source` is `SETTING` (an address is stored), `PROPERTIES` (no address stored, so the properties below apply) or `NONE`.
+- `PUT` is the command `FRAUDENGINE` / `UPDATE`; send `baseUrl`, `apiKey` or both. `baseUrl` `""` clears it; otherwise an absolute `http://` or `https://` address without user name, query or fragment, at most 500 characters (trailing slashes are dropped). `apiKey` left out keeps the key, `""` clears it, otherwise at most 500 characters. The key is masked (`***`) in the audit trail and `changes` show `baseUrl` and `apiKeyChanged`, never the key. Error codes: `validation.msg.fraudengine.baseUrl.invalid`, `.baseUrl.too.long`, `.apiKey.too.long`, `.apiKey.invalid` (not text), `.no.parameters.for.update` (empty body).
+- **Fallback.** When no address is stored: `fineract.module.fraud.engine-url` / `fineract.module.fraud.engine-api-key` (`FINERACT_MODULE_FRAUD_ENGINE_URL` / `FINERACT_MODULE_FRAUD_ENGINE_API_KEY`), then the privacy module's legacy `fineract.module.privacy.fraud-engine-url` / `-api-key`. The stored setting always wins, the key included.
+- The resolved connection is cached per tenant for 60 seconds; a change clears that tenant's entry at once. The privacy module's erasure checks use the same connection.
+- **Permissions** (grouping `configuration`, no maker-checker): `READ_FRAUDENGINE` (or `ALL_FUNCTIONS_READ`), `UPDATE_FRAUDENGINE`.
+
+**Engine API through Fineract.** Success bodies are the engine's JSON unchanged. These calls are not commands: no audit rows and no maker-checker; the engine keeps the alert history.
+
+| Fineract | Engine | Allowed (`ALL_FUNCTIONS` always) |
+| --- | --- | --- |
+| `GET /v1/fraud/engine/alerts?type&status&severity&clientId&assignedTo&from&to&sort&offset&limit` | `GET /api/v1/alerts?tenantId=<tenant>&...`; any other parameter (`tenantId` included) is refused with 400 | `READ_FRAUD_HOLD` or `ALL_FUNCTIONS_READ` |
+| `GET /v1/fraud/engine/alerts/{id}` | `GET /api/v1/alerts/{id}`; 404 when the alert is another tenant's | `READ_FRAUD_HOLD`, `ALL_FUNCTIONS_READ`, `CREATE_FRAUD_HOLD`, `CREATE_CLIENTBLACKLIST`, `READ_FIAREPORT`, `CREATE_FIAREPORT`, `UPDATE_FIAREPORT`, `MARKSUBMITTED_FIAREPORT` |
+| `PUT /v1/fraud/engine/alerts/{id}` (status, verdict, assignedTo, note) | the tenant check above, then `PATCH /api/v1/alerts/{id}` with `actor` set to the signed-in user | `READ_FRAUD_HOLD` held by a role (`ALL_FUNCTIONS_READ` is not enough) or `MARKSUBMITTED_FIAREPORT` |
+| `GET /v1/fraud/engine/stats?from&to` | `GET /api/v1/stats?tenantId=<tenant>&...` | `READ_FRAUD_HOLD` or `ALL_FUNCTIONS_READ` |
+| `GET /v1/fraud/engine/watchlist/sources` | `GET /api/v1/watchlist/sources` | `READ_FRAUD_HOLD` or `ALL_FUNCTIONS_READ` |
+| `POST /v1/fraud/engine/watchlist/refresh` | `POST /api/v1/watchlist/refresh`; answers `{"status":"started"}`, or `{"status":"running"}` when the engine says 409 | `READ_FRAUD_HOLD` held by a role |
+| `POST /v1/fraud/engine/watchlist/check` (name, dateOfBirth, partyType) | `POST /api/v1/watchlist/check` | `READ_FRAUD_HOLD`, `ALL_FUNCTIONS_READ`, `CREATE_CLIENT`, `CREATE_CLIENTUBO`, `UPDATE_CLIENTUBO`, `CREATE_CLIENTBLACKLIST`, `UPDATE_CLIENTBLACKLIST` |
+| `GET /v1/fraud/engine/rules/status` | `GET /api/v1/rules/status?tenantId=<tenant>` | `READ_FRAUDRULESET` or `ALL_FUNCTIONS_READ` |
+| `POST /v1/fraud/engine/rules/refresh` | `POST /api/v1/rules/refresh?tenantId=<tenant>` | `READ_FRAUDRULESET`, `APPROVE_FRAUDRULESET` or `CANCEL_FRAUDRULESET` held by a role |
+
+Errors use Fineract's error JSON with the code below as `userMessageGlobalisationCode` (and in `errors[0]`). They never contain the key, the engine's address or its response body; the log has the method, the engine path and the outcome only.
+
+| Situation | HTTP | Code |
+| --- | --- | --- |
+| No valid address or no key | 503 | `error.msg.fraud.engine.unconfigured` |
+| Connect failure or timeout (10 s each); after one, calls for the same tenant and address fail at once for 30 s | 503 | `error.msg.fraud.engine.unreachable` |
+| The engine answered 401 or 403 (wrong key) | 503 | `error.msg.fraud.engine.rejected` |
+| The engine answered 404, or the alert is another tenant's | 404 | `error.msg.fraud.engine.not.found` |
+| The engine answered 400 | 400 | `error.msg.fraud.engine.bad.request` |
+| Any other answer, or a success that is not JSON | 502 | `error.msg.fraud.engine.failed` |
+| The user lacks the permission | 403 | `error.msg.not.authorized` |
 
 ## Fraud rules
 
@@ -497,14 +540,15 @@ Without the header the API answers 401. A list whose download fails shows its er
 
 ### 4. The staff app
 
-In mifos-web-next `apps/web/.env.local`:
+The staff app reaches the engine through Fineract, so Fineract needs the engine's address and key (see [Engine connection and the API through Fineract](#engine-connection-and-the-api-through-fineract)). Either set them for the tenant once Fineract is up:
 
-```properties
-FRAUD_ENGINE_URL=http://localhost:8090
-FRAUD_ENGINE_API_KEY=<the same value as FRAUD_API_KEY>
+```powershell
+curl.exe -k -u mifos:password -H "Fineract-Platform-TenantId: default" -H "Content-Type: application/json" -X PUT `
+  https://localhost:8443/fineract-provider/api/v1/fraud/engine/connection `
+  -d '{\"baseUrl\":\"http://localhost:8090\",\"apiKey\":\"<the same value as FRAUD_API_KEY>\"}'
 ```
 
-Then start the app:
+or start Fineract with `FINERACT_MODULE_FRAUD_ENGINE_URL=http://localhost:8090` and `FINERACT_MODULE_FRAUD_ENGINE_API_KEY=<the same value as FRAUD_API_KEY>`. The staff app needs no engine settings of its own. Then start the app:
 
 ```powershell
 cd <mifos-web-next>\apps\web
