@@ -52,6 +52,7 @@ import org.apache.fineract.infrastructure.security.service.PlatformSecurityConte
 import org.apache.fineract.infrastructure.security.utils.ColumnValidator;
 import org.apache.fineract.portfolio.client.data.ClientData;
 import org.apache.fineract.portfolio.client.domain.Client;
+import org.apache.fineract.portfolio.client.domain.ClientNonPersonRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.portfolio.client.mapper.ClientMapper;
@@ -95,6 +96,8 @@ class MicropayClientReadPlatformServiceImplTest {
     private CrossBranchClientAccessReadService crossBranchClientAccessReadService;
     @Mock
     private CustomerClassReadPlatformService customerClassReadPlatformService;
+    @Mock
+    private ClientNonPersonRepositoryWrapper clientNonPersonRepositoryWrapper;
 
     @InjectMocks
     private MicropayClientReadPlatformServiceImpl clientReadPlatformService;

@@ -46,5 +46,4 @@ dependencies {
     implementation('io.github.resilience4j:resilience4j-spring-boot4')
     implementation('jakarta.validation:jakarta.validation-api')
     implementation('org.springframework.boot:spring-boot-starter-validation')
-    testImplementation('org.mockito:mockito-inline')
 }

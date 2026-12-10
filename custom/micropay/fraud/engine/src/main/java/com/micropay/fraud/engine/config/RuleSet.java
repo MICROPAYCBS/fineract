@@ -152,7 +152,7 @@ public record RuleSet(Integer version, Instant effectiveFrom, Source source, Fra
     @SuppressWarnings("unchecked")
     private static Object get(Map<String, Object> settings, String path) {
         Object current = settings;
-        for (String part : path.split("\\.")) {
+        for (String part : path.split("\\.", -1)) {
             if (!(current instanceof Map<?, ?> map)) {
                 return null;
             }

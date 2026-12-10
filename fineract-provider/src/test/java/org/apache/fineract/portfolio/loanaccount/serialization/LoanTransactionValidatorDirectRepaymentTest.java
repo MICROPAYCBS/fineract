@@ -34,7 +34,7 @@ class LoanTransactionValidatorDirectRepaymentTest {
     @BeforeEach
     void setUp() {
         validator = new LoanTransactionValidatorImpl(null, null, null, null, null, null, null, null, null, null, null, null,
-                configurationReadPlatformService);
+                configurationReadPlatformService, null);
     }
 
     private void allowDirectLoanRepayments(final boolean enabled) {

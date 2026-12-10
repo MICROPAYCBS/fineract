@@ -62,7 +62,7 @@ public record BehaviourFeatures(BigDecimal amount, boolean debit, Double amountZ
     }
 
     public static double[] decode(String encoded) {
-        final String[] parts = encoded.split(",");
+        final String[] parts = encoded.split(",", -1);
         final double[] vector = new double[parts.length];
         for (int i = 0; i < parts.length; i++) {
             vector[i] = Double.parseDouble(parts[i]);

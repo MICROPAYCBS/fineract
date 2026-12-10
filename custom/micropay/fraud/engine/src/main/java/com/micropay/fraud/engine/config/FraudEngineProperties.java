@@ -171,6 +171,7 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
             @DefaultValue("default") List<String> tenants, @DefaultValue WatchlistHold autoHold,
             @DefaultValue("true") boolean loadOnStartup) {
 
+        @Override
         public Map<String, String> files() {
             return files == null ? Map.of() : files;
         }

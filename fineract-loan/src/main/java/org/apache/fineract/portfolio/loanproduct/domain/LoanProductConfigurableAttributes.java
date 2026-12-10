@@ -101,7 +101,7 @@ public class LoanProductConfigurableAttributes extends AbstractPersistableCustom
             return fallback;
         }
         final JsonElement value = overrides.get(key);
-        return value == null || value.isJsonNull() ? fallback : value.getAsBoolean();
+        return (value == null || value.isJsonNull()) ? fallback : value.getAsBoolean();
     }
 
     public static LoanProductConfigurableAttributes copyOf(final LoanProductConfigurableAttributes other) {

@@ -46,5 +46,4 @@ dependencies {
     implementation('jakarta.validation:jakarta.validation-api')
     implementation('org.springframework.boot:spring-boot-starter-validation')
     implementation('com.github.spullara.mustache.java:compiler')
-    testImplementation('org.mockito:mockito-inline')
 }

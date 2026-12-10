@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.savings.domain;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -24,6 +31,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.util.Collections;
+import org.apache.fineract.infrastructure.accountnumberformat.service.AccountNumberManualEntryValidator;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
@@ -70,6 +78,8 @@ class SavingsAccountAssemblerTest {
     @Mock
     private ExternalIdFactory externalIdFactory;
     @Mock
+    private AccountNumberManualEntryValidator accountNumberManualEntryValidator;
+    @Mock
     private SavingsAccount account;
 
     // Regression test for: SavingsAccountAssembler.loadTransactionsToSavingsAccount() called
@@ -84,7 +94,7 @@ class SavingsAccountAssemblerTest {
         SavingsAccountAssembler assembler = new SavingsAccountAssembler(savingsAccountTransactionSummaryWrapper,
                 savingsAccountTransactionDataSummaryWrapper, clientRepository, groupRepository, staffRepository, savingProductRepository,
                 savingsAccountRepository, savingsAccountChargeAssembler, fromApiJsonHelper, accountTransfersReadPlatformService,
-                jdbcTemplate, configurationDomainService, externalIdFactory);
+                jdbcTemplate, configurationDomainService, externalIdFactory, accountNumberManualEntryValidator);
 
         SavingsAccountSummary summary = new SavingsAccountSummary();
         summary.setInterestPostedTillDate(LocalDate.of(2026, 1, 1).minusDays(1));

@@ -141,7 +141,7 @@ public class TwoFactorApiResource {
         final String forwardedFor = request.getHeader("X-Forwarded-For");
         if (StringUtils.isNotBlank(forwardedFor)) {
             // First entry is the original client when behind a proxy/load balancer
-            return forwardedFor.split(",")[0].trim();
+            return StringUtils.substringBefore(forwardedFor, ",").trim();
         }
         return request.getRemoteAddr();
     }

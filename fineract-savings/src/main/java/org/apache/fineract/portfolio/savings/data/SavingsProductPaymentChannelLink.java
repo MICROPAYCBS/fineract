@@ -25,10 +25,12 @@ public record SavingsProductPaymentChannelLink(PaymentType paymentType, boolean 
     public record ChannelChargeLink(Charge charge, BigDecimal amount) {
     }
 
+    @Override
     public List<ChannelChargeLink> charges() {
         return charges == null ? Collections.emptyList() : charges;
     }
 
+    @Override
     public SavingsProductPaymentChannelLimits limits() {
         return limits == null ? SavingsProductPaymentChannelLimits.none() : limits;
     }

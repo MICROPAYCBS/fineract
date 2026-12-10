@@ -964,6 +964,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         createDebitJournalEntryForLoan(office, currencyCode, account, loanId, transactionId, transactionDate, amount);
     }
 
+    @Override
     public void createCreditJournalEntryForClientPayments(final Office office, final String currencyCode, final GLAccount account,
             final Long clientId, final Long transactionId, final LocalDate transactionDate, final BigDecimal amount) {
         final boolean manualEntry = false;
@@ -975,6 +976,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         persistJournalEntry(journalEntry);
     }
 
+    @Override
     public void createCreditJournalEntryForSavings(final Office office, final String currencyCode, final GLAccount account,
             final Long savingsId, final String transactionId, final LocalDate transactionDate, final BigDecimal amount)
             throws DataAccessException {
@@ -1089,6 +1091,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         return accountMapping.getGlAccount();
     }
 
+    @Override
     public void createDebitJournalEntryForSavings(final Office office, final String currencyCode, final GLAccount account,
             final Long savingsId, final String transactionId, final LocalDate transactionDate, final BigDecimal amount) {
         final boolean manualEntry = false;
@@ -1105,6 +1108,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         persistJournalEntry(journalEntry);
     }
 
+    @Override
     public void createDebitJournalEntryForClientPayments(final Office office, final String currencyCode, final GLAccount account,
             final Long clientId, final Long transactionId, final LocalDate transactionDate, final BigDecimal amount) {
         final boolean manualEntry = false;
@@ -1336,6 +1340,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         return accountMapping.getGlAccount();
     }
 
+    @Override
     public GLAccount getLinkedGLAccountForSavingsProduct(final Long savingsProductId, final int accountMappingTypeId,
             final Long paymentTypeId) {
         GLAccount glAccount;
@@ -1459,6 +1464,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
         }
     }
 
+    @Override
     public GLAccount getGLAccountById(final Long accountId) {
         return this.glAccountRepository.getReferenceById(accountId);
     }
@@ -1467,6 +1473,7 @@ public class AccountingProcessorHelperImpl implements AccountingProcessorHelper 
      * Posts a savings journal where one side is a concrete GL account and the other is a product mapping. When
      * {@code debitExplicitAccount} is true the explicit account is debited and the mapped account is credited.
      */
+    @Override
     public void createSavingsJournalReplacingReference(final Office office, final String currencyCode, final GLAccount explicitAccount,
             final int contraAccountType, final boolean debitExplicitAccount, final Long savingsProductId, final Long paymentTypeId,
             final Long savingsId, final String transactionId, final LocalDate transactionDate, final BigDecimal amount,

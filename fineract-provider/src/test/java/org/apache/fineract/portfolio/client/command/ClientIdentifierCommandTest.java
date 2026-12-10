@@ -21,26 +21,31 @@ class ClientIdentifierCommandTest {
     @Test
     void createRequiresActiveOrInactiveStatus() {
         final PlatformApiDataValidationException missing = assertThrows(PlatformApiDataValidationException.class,
-                () -> new ClientIdentifierCommand(1L, "CM123456", null, null).validateForCreate());
+                () -> command(1L, "CM123456", null, null).validateForCreate());
         assertEquals("validation.msg.clientIdentifier.status.cannot.be.blank",
                 missing.getErrors().get(0).getUserMessageGlobalisationCode());
 
         final PlatformApiDataValidationException empty = assertThrows(PlatformApiDataValidationException.class,
-                () -> new ClientIdentifierCommand(1L, "CM123456", "", null).validateForCreate());
+                () -> command(1L, "CM123456", "", null).validateForCreate());
         assertEquals("validation.msg.clientIdentifier.status.cannot.be.blank", empty.getErrors().get(0).getUserMessageGlobalisationCode());
 
         final PlatformApiDataValidationException unknown = assertThrows(PlatformApiDataValidationException.class,
-                () -> new ClientIdentifierCommand(1L, "CM123456", "Valid", null).validateForCreate());
+                () -> command(1L, "CM123456", "Valid", null).validateForCreate());
         assertEquals("validation.msg.clientIdentifier.status.is.not.one.of.expected.enumerations",
                 unknown.getErrors().get(0).getUserMessageGlobalisationCode());
 
-        assertDoesNotThrow(() -> new ClientIdentifierCommand(1L, "CM123456", "Active", null).validateForCreate());
-        assertDoesNotThrow(() -> new ClientIdentifierCommand(1L, "CM123456", "ACTIVE", null).validateForCreate());
-        assertDoesNotThrow(() -> new ClientIdentifierCommand(1L, "CM123456", "inactive", null).validateForCreate());
+        assertDoesNotThrow(() -> command(1L, "CM123456", "Active", null).validateForCreate());
+        assertDoesNotThrow(() -> command(1L, "CM123456", "ACTIVE", null).validateForCreate());
+        assertDoesNotThrow(() -> command(1L, "CM123456", "inactive", null).validateForCreate());
     }
 
     @Test
     void updateAllowsStatusOnly() {
-        assertDoesNotThrow(() -> new ClientIdentifierCommand(null, null, "Inactive", null).validateForUpdate());
+        assertDoesNotThrow(() -> command(null, null, "Inactive", null).validateForUpdate());
+    }
+
+    private static ClientIdentifierCommand command(final Long documentTypeId, final String documentKey, final String status,
+            final String description) {
+        return new ClientIdentifierCommand(documentTypeId, documentKey, status, description, null, null, false, false);
     }
 }

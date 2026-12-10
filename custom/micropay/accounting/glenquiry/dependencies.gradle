@@ -21,7 +21,6 @@ dependencies {
     implementation('io.swagger.core.v3:swagger-annotations-jakarta')
     implementation('org.springframework.boot:spring-boot-starter-data-jpa') { exclude group: 'org.hibernate' }
     implementation('org.eclipse.persistence:org.eclipse.persistence.jpa') { exclude group: 'org.eclipse.persistence', module: 'jakarta.persistence' }
-    testImplementation('org.mockito:mockito-inline')
     implementation(project(':fineract-accounting'))
     implementation(project(':custom:micropay:accounting:glbalance'))
 }

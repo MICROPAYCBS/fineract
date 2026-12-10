@@ -39,7 +39,7 @@ class LoanProductLiveSettingsGuardTest {
     void setUp() throws Exception {
         loanRepositoryWrapper = mock(LoanRepositoryWrapper.class);
         service = new MicropayLoanProductWritePlatformServiceJpaRepositoryImpl(null, null, null, null, null, null, null, null, null,
-                loanRepositoryWrapper, null, null, null, null, null, null, null, null, null);
+                loanRepositoryWrapper, null, null, null, null, null, null, null, null, null, null);
         rejectLiveSettingChanges = MicropayLoanProductWritePlatformServiceJpaRepositoryImpl.class
                 .getDeclaredMethod("rejectLiveSettingChangesWhenProductHasLoans", Long.class, Map.class);
         rejectLiveSettingChanges.setAccessible(true);

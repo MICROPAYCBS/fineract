@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.group.service;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,6 +34,7 @@ import java.util.Collections;
 import java.util.Optional;
 import org.apache.fineract.commands.service.CommandProcessingService;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.AccountNumberFormatRepositoryWrapper;
+import org.apache.fineract.infrastructure.accountnumberformat.service.AccountNumberManualEntryValidator;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepositoryWrapper;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -101,6 +109,8 @@ class GroupingTypesWritePlatformServiceJpaRepositoryImplTest {
     private LoanOfficerService loanOfficerService;
     @Mock
     private ExternalIdFactory externalIdFactory;
+    @Mock
+    private AccountNumberManualEntryValidator accountNumberManualEntryValidator;
 
     @Mock
     private Group group;
@@ -117,7 +127,8 @@ class GroupingTypesWritePlatformServiceJpaRepositoryImplTest {
                 groupRepository, clientRepositoryWrapper, officeRepositoryWrapper, staffRepository, noteRepository, groupLevelRepository,
                 fromApiJsonDeserializer, loanRepositoryWrapper, codeValueRepository, commandProcessingService, calendarInstanceRepository,
                 configurationDomainService, savingsAccountRepositoryWrapper, accountNumberFormatRepository, accountNumberGenerator,
-                entityDatatableChecksWritePlatformService, businessEventNotifierService, loanOfficerService, externalIdFactory);
+                entityDatatableChecksWritePlatformService, businessEventNotifierService, loanOfficerService,
+                accountNumberManualEntryValidator, externalIdFactory);
 
         Long groupId = 1L;
         Long groupLevelId = 2L;
