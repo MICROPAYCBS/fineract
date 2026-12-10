@@ -1,2 +1,13 @@
+# Text files use LF in the repository and in every checkout, whatever core.autocrlf says, so Spotless and
+# Checkstyle see the same line endings on Windows as in CI.
+* text=auto eol=lf
+
+# Windows scripts need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # Avro schema sources: keep LF to avoid spurious Windows checkout diffs
 *.avsc text eol=lf
+
+# Upstream stores this file with CRLF. Leave it as it is so merges from Apache Fineract stay clean.
+fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalNearBreachEvaluation.feature -text

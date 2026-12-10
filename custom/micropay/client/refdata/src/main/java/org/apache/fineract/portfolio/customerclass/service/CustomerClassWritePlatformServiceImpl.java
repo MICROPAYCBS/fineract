@@ -106,8 +106,6 @@ public class CustomerClassWritePlatformServiceImpl implements CustomerClassWrite
             final Integer legalFormId = this.fromApiJsonHelper
                     .extractIntegerSansLocaleNamed(CustomerClassCommandFromApiJsonDeserializer.LEGAL_FORM_ID, json);
             customerClass.setLegalFormEnum(legalFormId != null ? legalFormId : LegalForm.PERSON.getValue());
-        } else if (create) {
-            customerClass.setLegalFormEnum(LegalForm.PERSON.getValue());
         }
         patchString(json, CustomerClassCommandFromApiJsonDeserializer.CUSTOMER_TYPE, customerClass::setCustomerType);
         patchString(json, CustomerClassCommandFromApiJsonDeserializer.RISK_LEVEL, customerClass::setRiskLevel);

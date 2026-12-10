@@ -130,12 +130,8 @@ public class MicropayGenericDataServiceImpl implements GenericDataService {
     }
 
     private void logReportingError(final DataAccessException e) {
-        final Throwable cause = e.getMostSpecificCause();
-        if (cause != null && cause != e) {
-            log.error("Reporting error: {} | cause: {}", e.getMessage(), cause.getMessage());
-        } else {
-            log.error("Reporting error: {}", e.getMessage());
-        }
+        // Passing the exception logs its full chain, including the most specific cause.
+        log.error("Reporting error", e);
     }
 
     @Override

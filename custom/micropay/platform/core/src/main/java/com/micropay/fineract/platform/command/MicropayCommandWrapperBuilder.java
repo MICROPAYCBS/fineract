@@ -88,9 +88,7 @@ import static org.apache.fineract.commands.domain.CommandWrapperConstants.ENTITY
 import static org.apache.fineract.commands.domain.CommandWrapperConstants.ENTITY_SAVINGSACCOUNT;
 import static org.apache.fineract.commands.domain.CommandWrapperConstants.ENTITY_USER;
 
-import java.util.Set;
 import org.apache.fineract.commands.domain.CommandWrapper;
-import org.apache.fineract.infrastructure.core.domain.ExternalId;
 
 /**
  * Builds {@link CommandWrapper}s for the commands introduced by Micropay. This is the Micropay counterpart of
@@ -112,21 +110,17 @@ public class MicropayCommandWrapperBuilder {
     private String json = "{}";
     private String transactionId;
     private Long productId;
-    private Long organisationCreditBureauId;
-    private String jobName;
-    private ExternalId loanExternalId;
-    private Set<String> sanitizeJsonKeys;
 
     public CommandWrapper build() {
         return new CommandWrapper(null, this.groupId, this.clientId, this.loanId, this.savingsId, this.actionName, this.entityName,
-                this.entityId, this.subentityId, this.href, this.json, this.transactionId, this.productId, null, null,
-                this.organisationCreditBureauId, this.jobName, null, this.loanExternalId, this.sanitizeJsonKeys);
+                this.entityId, this.subentityId, this.href, this.json, this.transactionId, this.productId, null, null, null, null, null,
+                null, null);
     }
 
     public CommandWrapper build(final String idempotencyKey) {
         return new CommandWrapper(null, this.groupId, this.clientId, this.loanId, this.savingsId, this.actionName, this.entityName,
-                this.entityId, this.subentityId, this.href, this.json, this.transactionId, this.productId, null, null,
-                this.organisationCreditBureauId, this.jobName, idempotencyKey, this.loanExternalId, this.sanitizeJsonKeys);
+                this.entityId, this.subentityId, this.href, this.json, this.transactionId, this.productId, null, null, null, null,
+                idempotencyKey, null, null);
     }
 
     public MicropayCommandWrapperBuilder withLoanId(final Long withLoanId) {
