@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.portfolio.address.data.FieldConfigurationData;
 import org.apache.fineract.portfolio.address.service.FieldConfigurationReadPlatformService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,11 +35,17 @@ class AddressCommandFromApiJsonDeserializerTest {
     @BeforeEach
     void setUp() {
         this.deserializer = new AddressCommandFromApiJsonDeserializer(new FromJsonHelper(), this.fieldConfigurationReadPlatformService);
+        // An address only accepts the fields switched on in its field configuration.
+        when(this.fieldConfigurationReadPlatformService.retrieveFieldConfigurationList("ADDRESS"))
+                .thenReturn(List.of(enabledField(1L, "postalCode"), enabledField(2L, "addressLine1")));
+    }
+
+    private static FieldConfigurationData enabledField(final Long id, final String field) {
+        return new FieldConfigurationData(id, "ADDRESS", "CLIENT", field, true, false, "");
     }
 
     @Test
     void acceptsPostalCodeWithinMaxLength() {
-        when(this.fieldConfigurationReadPlatformService.retrieveFieldConfigurationList("ADDRESS")).thenReturn(List.of());
         final String json = """
                 {
                   "addressTypeId": 1,
@@ -51,7 +58,6 @@ class AddressCommandFromApiJsonDeserializerTest {
 
     @Test
     void rejectsPostalCodeExceedingMaxLength() {
-        when(this.fieldConfigurationReadPlatformService.retrieveFieldConfigurationList("ADDRESS")).thenReturn(List.of());
         final String json = """
                 {
                   "addressTypeId": 1,
@@ -59,13 +65,11 @@ class AddressCommandFromApiJsonDeserializerTest {
                 }
                 """.replace("VALUE", "A".repeat(21));
 
-        assertThatThrownBy(() -> this.deserializer.validateForCreate(json, true))
-                .isInstanceOf(PlatformApiDataValidationException.class);
+        assertThatThrownBy(() -> this.deserializer.validateForCreate(json, true)).isInstanceOf(PlatformApiDataValidationException.class);
     }
 
     @Test
     void rejectsAddressLineExceedingMaxLength() {
-        when(this.fieldConfigurationReadPlatformService.retrieveFieldConfigurationList("ADDRESS")).thenReturn(List.of());
         final String json = """
                 {
                   "addressTypeId": 1,
@@ -73,7 +77,6 @@ class AddressCommandFromApiJsonDeserializerTest {
                 }
                 """.replace("VALUE", "A".repeat(101));
 
-        assertThatThrownBy(() -> this.deserializer.validateForCreate(json, true))
-                .isInstanceOf(PlatformApiDataValidationException.class);
+        assertThatThrownBy(() -> this.deserializer.validateForCreate(json, true)).isInstanceOf(PlatformApiDataValidationException.class);
     }
 }
