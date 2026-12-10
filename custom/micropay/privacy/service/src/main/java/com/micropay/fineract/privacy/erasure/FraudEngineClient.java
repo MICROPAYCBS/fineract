@@ -21,12 +21,18 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import lombok.RequiredArgsConstructor;
+import org.apache.fineract.fraud.engine.data.FraudEngineConnection;
+import org.apache.fineract.fraud.engine.service.FraudEngineConnectionService;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
  * Calls the fraud engine about one customer: whether alerts are open (they block an erasure) and, once the customer is
- * erased, the scrub of the customer's name and notes there. Off when fineract.module.privacy.fraud-engine-url is empty.
+ * erased, the scrub of the customer's name and notes there. Uses the fraud module's engine connection for the tenant:
+ * the stored setting, then fineract.module.fraud.engine-url / -api-key, then this module's legacy
+ * fineract.module.privacy.fraud-engine-url / -api-key. Off when that connection has no valid address or no key. With
+ * the fraud module switched off, only the legacy properties apply.
  */
 @Component
 @RequiredArgsConstructor
@@ -47,11 +53,21 @@ public class FraudEngineClient {
     public record OpenAlerts(long openAlerts, long openWatchlistAlerts) {
     }
 
+    /** Where to call and with which key; never logged. */
+    private record Endpoint(String baseUrl, String apiKey, boolean configured) {
+
+        @Override
+        public String toString() {
+            return "Endpoint[configured=" + configured + "]";
+        }
+    }
+
     private final PrivacySettings settings;
+    private final ObjectProvider<FraudEngineConnectionService> connections;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
 
     public boolean isConfigured() {
-        return !settings.getFraudEngineUrl().isEmpty();
+        return endpoint().configured();
     }
 
     public OpenAlerts openAlerts(Long clientId) throws EngineUnavailableException {
@@ -65,12 +81,34 @@ public class FraudEngineClient {
         call("POST", clientId, "scrub");
     }
 
+    private Endpoint endpoint() {
+        final FraudEngineConnectionService shared = connections.getIfAvailable();
+        if (shared != null) {
+            final FraudEngineConnection connection = shared.current();
+            return new Endpoint(connection.baseUrl(), connection.apiKey(), connection.configured());
+        }
+        final String url = settings.getFraudEngineUrl();
+        final String key = settings.getFraudEngineApiKey();
+        return new Endpoint(url, key, !url.isEmpty() && !key.isEmpty());
+    }
+
+    // An invalid address's exception carries the address itself, so it is not kept as the cause.
+    @SuppressWarnings("checkstyle:AvoidHidingCauseException")
     private JsonObject call(String method, Long clientId, String what) throws EngineUnavailableException {
+        final Endpoint endpoint = endpoint();
+        if (!endpoint.configured()) {
+            throw new EngineUnavailableException("The fraud engine connection is not set up.", null);
+        }
         final String tenant = ThreadLocalContextUtil.getTenant() == null ? "default"
                 : ThreadLocalContextUtil.getTenant().getTenantIdentifier();
-        final URI uri = URI.create(settings.getFraudEngineUrl() + "/api/v1/privacy/clients/" + clientId + "/" + what + "?tenantId="
-                + URLEncoder.encode(tenant, StandardCharsets.UTF_8));
-        final HttpRequest request = HttpRequest.newBuilder(uri).timeout(TIMEOUT).header("X-API-Key", settings.getFraudEngineApiKey())
+        final URI uri;
+        try {
+            uri = URI.create(endpoint.baseUrl() + "/api/v1/privacy/clients/" + clientId + "/" + what + "?tenantId="
+                    + URLEncoder.encode(tenant, StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException e) {
+            throw new EngineUnavailableException("The fraud engine address is not valid.", null);
+        }
+        final HttpRequest request = HttpRequest.newBuilder(uri).timeout(TIMEOUT).header("X-API-Key", endpoint.apiKey())
                 .header("Accept", "application/json").method(method, HttpRequest.BodyPublishers.noBody()).build();
         try {
             final HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());

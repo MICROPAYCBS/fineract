@@ -163,7 +163,7 @@ A closed client's personal data is kept for `privacy-retention-years` (global co
 | `FRAUD_HOLD` | a fraud hold is active on the client or one of its accounts |
 | `BLACKLIST` | a blacklist entry is not `REMOVED` |
 | `FIA_REPORT` | an FIA report names the client (as subject or in its transactions) and is within `fia-report-retention-years` of its submission (or creation, if not submitted) |
-| `OPEN_ALERTS` | the fraud engine has open (not closed) alerts on the client; an engine that cannot be reached blocks too. Without an engine URL, the counts the engine last reported (`m_client_fraud_signal`) are used |
+| `OPEN_ALERTS` | the fraud engine has open (not closed) alerts on the client; an engine that cannot be reached blocks too. Without an engine connection, the counts the engine last reported (`m_client_fraud_signal`) are used |
 | `PENDING_APPROVALS` | a maker-checker command on the client or its accounts is waiting for approval |
 | `LEGAL_HOLD` | a legal hold is in force (`m_privacy_legal_hold`; `POST /v1/privacy/erasure/clients/{clientId}/legalhold` with `{active, reason}`, `SET_LEGALHOLD`) |
 | `ERASED` | the client is already erased |
@@ -179,7 +179,7 @@ A closed client's personal data is kept for `privacy-retention-years` (global co
 
 The evidence stays in `m_privacy_erasure`: who queued, requested and approved (or rejected) it, when, the reasons, the retention dates, and `erased_summary` with the counts of what was erased (and files that could not be deleted). `GET /v1/privacy/erasure/queue` (status, clientId, offset, limit) and `GET /v1/privacy/erasure/requests/{id}` read it; `GET /v1/privacy/erasure/clients/{clientId}` gives a client's retention, legal hold, blocks (asking the engine) and history (`READ_PRIVACYERASURE`).
 
-**Fraud engine.** After the approval is saved, Fineract calls the engine (`POST /api/v1/privacy/clients/{clientId}/scrub`, with the `X-API-Key`): the client copy's name and date of birth, the client name on watchlist matches, the analysts' notes on the client's alerts and their history, and the client's name in watchlist alert reasons are replaced or cleared. Alerts, scores, amounts and the listed entries stay. If the engine cannot be reached the scrub stays `PENDING` and the nightly job retries it. The open-alert check uses `GET /api/v1/privacy/clients/{clientId}/alerts`. *Assumption — to be confirmed by compliance/management:* the engine scrub covers what is listed here.
+**Fraud engine.** After the approval is saved, Fineract calls the engine (`POST /api/v1/privacy/clients/{clientId}/scrub`, with the `X-API-Key`): the client copy's name and date of birth, the client name on watchlist matches, the analysts' notes on the client's alerts and their history, and the client's name in watchlist alert reasons are replaced or cleared. Alerts, scores, amounts and the listed entries stay. The engine's address and key are the fraud module's engine connection for the tenant (the stored setting, then `fineract.module.fraud.engine-url` / `-api-key`, then the legacy properties below; see `custom/micropay/fraud/README.md`, Engine connection). If the engine cannot be reached the scrub stays `PENDING` and the nightly job retries it. The open-alert check uses `GET /api/v1/privacy/clients/{clientId}/alerts`. *Assumption — to be confirmed by compliance/management:* the engine scrub covers what is listed here.
 
 **Not erased.** Database backups keep the data until they age out under the backup policy; the audit trail (`m_portfolio_command_source`, which holds the JSON of past commands such as the client's creation) and server logs keep what they recorded; the credit report table (`m_creditreport`) is keyed by national ID, not by client. *Assumption — to be confirmed by compliance/management.*
 
@@ -193,8 +193,8 @@ The evidence stays in `m_privacy_erasure`: who queued, requested and approved (o
 | `fineract.module.privacy.access-log-dedup-minutes` (`FINERACT_MODULE_PRIVACY_ACCESS_LOG_DEDUP_MINUTES`) | `15` |
 | `fineract.module.privacy.datatable-pii-columns` (`FINERACT_MODULE_PRIVACY_DATATABLE_PII_COLUMNS`) | empty; `table.column,...` |
 | `fineract.module.privacy.report-pii-column-pattern` (`FINERACT_MODULE_PRIVACY_REPORT_PII_COLUMN_PATTERN`) | phone, email, birth, national ID, passport, document number, street, address line |
-| `fineract.module.privacy.fraud-engine-url` (`FINERACT_MODULE_PRIVACY_FRAUD_ENGINE_URL`) | empty: the engine is not called; the alert counts it last reported are used and nothing is scrubbed there |
-| `fineract.module.privacy.fraud-engine-api-key` (`FINERACT_MODULE_PRIVACY_FRAUD_ENGINE_API_KEY`) | empty; the engine's `fraud.api.key` |
+| `fineract.module.privacy.fraud-engine-url` (`FINERACT_MODULE_PRIVACY_FRAUD_ENGINE_URL`) | empty. Legacy: used only when the tenant has no engine address stored and `fineract.module.fraud.engine-url` is empty. With no engine connection at all the engine is not called; the alert counts it last reported are used and nothing is scrubbed there |
+| `fineract.module.privacy.fraud-engine-api-key` (`FINERACT_MODULE_PRIVACY_FRAUD_ENGINE_API_KEY`) | empty; the engine's `fraud.api.key`. Legacy, as above; the engine is only called when the connection has a key |
 | `fineract.module.privacy.fia-report-retention-years` (`FINERACT_MODULE_PRIVACY_FIA_REPORT_RETENTION_YEARS`) | `10` |
 
 The retention period itself is the global configuration `privacy-retention-years` (per tenant, default 10; a disabled or empty value means 10).
