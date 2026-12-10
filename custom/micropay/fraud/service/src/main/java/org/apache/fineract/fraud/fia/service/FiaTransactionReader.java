@@ -58,12 +58,12 @@ public class FiaTransactionReader {
         rows.addAll(jdbcTemplate.query(
                 SAVINGS_SELECT + " WHERE s.client_id = ? AND t.transaction_date BETWEEN ? AND ? "
                         + "AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ? ORDER BY t.transaction_date DESC, t.id DESC LIMIT ?",
-                (rs, n) -> savings(rs), clientId, Date.valueOf(from), Date.valueOf(to), SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, Boolean.FALSE,
+                (rs, n) -> savings(rs), clientId, Date.valueOf(from), Date.valueOf(to), SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, false,
                 MAX_CANDIDATES));
         rows.addAll(jdbcTemplate.query(
                 LOAN_SELECT + " WHERE l.client_id = ? AND t.transaction_date BETWEEN ? AND ? "
                         + "AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ? ORDER BY t.transaction_date DESC, t.id DESC LIMIT ?",
-                (rs, n) -> loan(rs), clientId, Date.valueOf(from), Date.valueOf(to), LOAN_DISBURSEMENT, LOAN_REPAYMENT, Boolean.FALSE,
+                (rs, n) -> loan(rs), clientId, Date.valueOf(from), Date.valueOf(to), LOAN_DISBURSEMENT, LOAN_REPAYMENT, false,
                 MAX_CANDIDATES));
         rows.sort(Comparator.comparing(FiaTransactionData::transactionDate).reversed().thenComparing(FiaTransactionData::transactionId,
                 Comparator.reverseOrder()));
@@ -78,11 +78,10 @@ public class FiaTransactionReader {
         final List<FiaTransactionData> rows = new ArrayList<>();
         rows.addAll(jdbcTemplate.query(SAVINGS_SELECT + " WHERE s.client_id IS NOT NULL AND t.transaction_date BETWEEN ? AND ? "
                 + "AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ? AND pt.is_cash_payment = ? ORDER BY t.transaction_date, t.id",
-                (rs, n) -> savings(rs), Date.valueOf(from), Date.valueOf(to), SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, Boolean.FALSE,
-                Boolean.TRUE));
+                (rs, n) -> savings(rs), Date.valueOf(from), Date.valueOf(to), SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, false, true));
         rows.addAll(jdbcTemplate.query(LOAN_SELECT + " WHERE l.client_id IS NOT NULL AND t.transaction_date BETWEEN ? AND ? "
                 + "AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ? AND pt.is_cash_payment = ? ORDER BY t.transaction_date, t.id",
-                (rs, n) -> loan(rs), Date.valueOf(from), Date.valueOf(to), LOAN_DISBURSEMENT, LOAN_REPAYMENT, Boolean.FALSE, Boolean.TRUE));
+                (rs, n) -> loan(rs), Date.valueOf(from), Date.valueOf(to), LOAN_DISBURSEMENT, LOAN_REPAYMENT, false, true));
         return rows;
     }
 
@@ -92,11 +91,11 @@ public class FiaTransactionReader {
     public Optional<FiaTransactionData> find(String accountType, Long transactionId) {
         if (FiaTransactionData.SAVINGS.equals(accountType)) {
             return jdbcTemplate.query(SAVINGS_SELECT + " WHERE t.id = ? AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ?",
-                    (rs, n) -> savings(rs), transactionId, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, Boolean.FALSE).stream().findFirst();
+                    (rs, n) -> savings(rs), transactionId, SAVINGS_DEPOSIT, SAVINGS_WITHDRAWAL, false).stream().findFirst();
         }
         if (FiaTransactionData.LOAN.equals(accountType)) {
             return jdbcTemplate.query(LOAN_SELECT + " WHERE t.id = ? AND t.transaction_type_enum IN (?, ?) AND t.is_reversed = ?",
-                    (rs, n) -> loan(rs), transactionId, LOAN_DISBURSEMENT, LOAN_REPAYMENT, Boolean.FALSE).stream().findFirst();
+                    (rs, n) -> loan(rs), transactionId, LOAN_DISBURSEMENT, LOAN_REPAYMENT, false).stream().findFirst();
         }
         return Optional.empty();
     }

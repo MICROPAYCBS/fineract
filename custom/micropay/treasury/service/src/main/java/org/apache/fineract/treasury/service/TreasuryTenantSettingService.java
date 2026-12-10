@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -148,7 +149,8 @@ public class TreasuryTenantSettingService {
                 case AGENT -> setting.setEmoneyAgentProducts(joined);
                 case OTHER -> setting.setEmoneyOtherProducts(joined);
             }
-            changes.put("emoney" + e.getKey().name().charAt(0) + e.getKey().name().substring(1).toLowerCase() + "ProductIds", e.getValue());
+            changes.put("emoney" + e.getKey().name().charAt(0) + e.getKey().name().substring(1).toLowerCase(Locale.ROOT) + "ProductIds",
+                    e.getValue());
         }
         if (!request.emoneyProducts().isEmpty()) {
             requireSavingsProducts(request.emoneyProducts());

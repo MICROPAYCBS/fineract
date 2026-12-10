@@ -13,6 +13,7 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.treasury.domain.TreasuryLimit;
@@ -56,8 +57,8 @@ public class BucketGapLimitEvaluator implements LimitEvaluator {
         }
         final GapType type = limit.getGapType() == null ? GapType.CUMULATIVE : limit.getGapType();
         final BigDecimal gap = type == GapType.NET ? total.get().getNet() : total.get().getCumulativeGap();
-        final String detail = "Bucket " + limit.getMetricKey() + " " + type.name().toLowerCase() + " gap " + LimitSubjects.amount(gap)
-                + " (run " + runId + ")";
+        final String detail = "Bucket " + limit.getMetricKey() + " " + type.name().toLowerCase(Locale.ROOT) + " gap "
+                + LimitSubjects.amount(gap) + " (run " + runId + ")";
         if (limit.getUnit() != LimitUnit.PERCENT) {
             return LimitSubjects.observe(limit, context, gap, "RUN", runId, detail);
         }

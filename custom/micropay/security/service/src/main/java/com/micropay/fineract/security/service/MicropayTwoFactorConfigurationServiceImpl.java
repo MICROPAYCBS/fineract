@@ -34,6 +34,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.math.NumberUtils;
@@ -84,7 +85,7 @@ public class MicropayTwoFactorConfigurationServiceImpl implements TwoFactorConfi
 
         if (command.parameterExists(TwoFactorConfigurationConstants.DELIVERY_METHOD)) {
             final String newMethod = command.stringValueOfParameterNamed(TwoFactorConfigurationConstants.DELIVERY_METHOD).trim()
-                    .toLowerCase();
+                    .toLowerCase(Locale.ROOT);
             applyDeliveryMethod(newMethod, actualChanges);
         }
 
@@ -214,7 +215,7 @@ public class MicropayTwoFactorConfigurationServiceImpl implements TwoFactorConfi
     @Cacheable(value = "tfConfig", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier()+'|deliveryMethod'")
     public String getDeliveryMethod() {
         return getStringConfig(TwoFactorConfigurationConstants.DELIVERY_METHOD, TwoFactorConstants.EMAIL_DELIVERY_METHOD_NAME).trim()
-                .toLowerCase();
+                .toLowerCase(Locale.ROOT);
     }
 
     @Override

@@ -32,7 +32,7 @@ public class SubIndustryReadPlatformServiceImpl implements SubIndustryReadPlatfo
 
     private static final class SubIndustryMapper implements RowMapper<SubIndustryData> {
 
-        public String schema() {
+        String schema() {
             return " si.id AS id, si.sub_industry_code AS subIndustryCode, si.sub_industry_name AS subIndustryName,"
                     + " si.description AS description, si.industry_id AS industryId, i.industry_name AS industryName,"
                     + " si.regulatory_code AS regulatoryCode, si.risk_level AS riskLevel, si.aml_risk_level AS amlRiskLevel,"

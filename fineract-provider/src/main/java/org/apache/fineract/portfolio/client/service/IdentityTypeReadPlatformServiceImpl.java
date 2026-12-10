@@ -32,7 +32,7 @@ public class IdentityTypeReadPlatformServiceImpl implements IdentityTypeReadPlat
 
     private static final class IdentityTypeMapper implements RowMapper<IdentityTypeData> {
 
-        public String schema() {
+        String schema() {
             return " it.id AS id, it.code_value_id AS codeValueId, cv.code_value AS codeValueName, it.example AS example,"
                     + " it.format_description AS formatDescription, it.validation_message AS validationMessage,"
                     + " it.validation_regex AS validationRegex, it.display_order AS displayOrder, it.status AS status"

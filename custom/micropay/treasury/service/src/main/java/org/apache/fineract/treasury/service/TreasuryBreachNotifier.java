@@ -13,6 +13,7 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.notification.service.NotificationWritePlatformService;
@@ -74,7 +75,7 @@ public class TreasuryBreachNotifier {
                 + limit.getCode() + " (" + limit.getName() + ") by " + breach.getScopeLabel() + " on " + breach.getLastSeenOn() + ": "
                 + (breach.getObservedValue() == null ? "no value" : breach.getObservedValue().stripTrailingZeros().toPlainString())
                 + (breach.getHardLevel() == null ? "" : " against " + breach.getHardLevel().stripTrailingZeros().toPlainString())
-                + (breach.getUnit() == null ? "" : " " + breach.getUnit().name().toLowerCase());
+                + (breach.getUnit() == null ? "" : " " + breach.getUnit().name().toLowerCase(Locale.ROOT));
         return text.length() > 500 ? text.substring(0, 500) : text;
     }
 }

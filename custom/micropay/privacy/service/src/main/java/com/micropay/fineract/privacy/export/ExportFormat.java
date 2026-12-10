@@ -52,7 +52,8 @@ public final class ExportFormat {
         final String lower = column.toLowerCase(Locale.ROOT);
         final StringBuilder out = new StringBuilder(lower.length());
         boolean upper = false;
-        for (char c : lower.toCharArray()) {
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
             if (c == '_') {
                 upper = out.length() > 0;
             } else {

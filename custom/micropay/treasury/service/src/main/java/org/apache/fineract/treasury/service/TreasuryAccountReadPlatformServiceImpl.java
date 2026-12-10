@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -64,15 +65,15 @@ public class TreasuryAccountReadPlatformServiceImpl implements TreasuryAccountRe
         }
         if (StringUtils.isNotBlank(currencyCode)) {
             conditions.add("t.currency_code = :currencyCode");
-            params.addValue("currencyCode", currencyCode.trim().toUpperCase());
+            params.addValue("currencyCode", currencyCode.trim().toUpperCase(Locale.ROOT));
         }
         if (StringUtils.isNotBlank(accountType)) {
             conditions.add("t.account_type = :accountType");
-            params.addValue("accountType", accountType.trim().toUpperCase());
+            params.addValue("accountType", accountType.trim().toUpperCase(Locale.ROOT));
         }
         if (StringUtils.isNotBlank(status)) {
             conditions.add("t.status = :status");
-            params.addValue("status", status.trim().toUpperCase());
+            params.addValue("status", status.trim().toUpperCase(Locale.ROOT));
         }
         final String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
         return this.jdbcTemplate.query(ACCOUNT_SQL + where + " ORDER BY t.office_id, t.currency_code, t.code", params,

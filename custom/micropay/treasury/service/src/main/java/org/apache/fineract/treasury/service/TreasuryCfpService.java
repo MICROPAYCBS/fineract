@@ -21,6 +21,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -335,8 +336,8 @@ public class TreasuryCfpService {
     @Transactional(readOnly = true)
     public List<TreasuryCfpActivationData> retrieveActivations(final String status) {
         return (status == null ? this.activationRepository.findAllByOrderByIdDesc()
-                : this.activationRepository.findByStatusOrderByIdDesc(ActivationStatus.valueOf(status.trim().toUpperCase()))).stream()
-                .map(this::data).toList();
+                : this.activationRepository.findByStatusOrderByIdDesc(ActivationStatus.valueOf(status.trim().toUpperCase(Locale.ROOT))))
+                .stream().map(this::data).toList();
     }
 
     @Transactional(readOnly = true)

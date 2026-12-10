@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -380,7 +381,7 @@ public class TreasuryTrustService {
             line.setRunId(run.getId());
             line.setLineType("EMONEY");
             line.setCategory(e.getKey());
-            line.setLabel("E-money of " + e.getKey().name().toLowerCase() + "s");
+            line.setLabel("E-money of " + e.getKey().name().toLowerCase(Locale.ROOT) + "s");
             line.setAmount(e.getValue());
             this.runLineRepository.save(line);
         }
@@ -552,7 +553,7 @@ public class TreasuryTrustService {
      */
     @Transactional(readOnly = true)
     public TreasuryTrustData.Interest interest(final LocalDate from, final LocalDate to, final String currencyCode) {
-        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase();
+        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase(Locale.ROOT);
         final LocalDate today = DateUtils.getBusinessLocalDate();
         final LocalDate start = from != null ? from : today.withDayOfMonth(1).withMonth((today.get(IsoFields.QUARTER_OF_YEAR) - 1) * 3 + 1);
         final LocalDate end = to != null ? to : start.plusMonths(3).minusDays(1);
@@ -615,7 +616,7 @@ public class TreasuryTrustService {
 
     @Transactional(readOnly = true)
     public List<TreasuryTrustData.EMoneyBalance> emoneyBalances(final LocalDate from, final LocalDate to, final String currencyCode) {
-        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase();
+        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase(Locale.ROOT);
         final LocalDate end = to == null ? DateUtils.getBusinessLocalDate() : to;
         final LocalDate start = from == null ? end.minusDays(30) : from;
         return this.emoneyRepository.findByCurrencyCodeAndBalanceDateBetweenOrderByBalanceDateAscCategoryAsc(currency, start, end).stream()
@@ -630,7 +631,7 @@ public class TreasuryTrustService {
     @Transactional(readOnly = true)
     public List<TreasuryTrustData.ReconciliationSummary> reconciliations(final LocalDate from, final LocalDate to,
             final String currencyCode) {
-        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase();
+        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase(Locale.ROOT);
         final LocalDate end = to == null ? DateUtils.getBusinessLocalDate() : to;
         final LocalDate start = from == null ? end.minusDays(30) : from;
         if (start.isAfter(end)) {
@@ -705,7 +706,7 @@ public class TreasuryTrustService {
     /** The trust balances by asset type and institution, from the date's reconciliation (reg 22(6)). */
     @Transactional(readOnly = true)
     public TreasuryTrustData.Breakdown breakdown(final LocalDate asOfDate, final String currencyCode) {
-        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase();
+        final String currency = currencyCode == null ? this.fxConfig.baseCurrency() : currencyCode.toUpperCase(Locale.ROOT);
         final LocalDate asOf = asOfDate == null ? DateUtils.getBusinessLocalDate().minusDays(1) : asOfDate;
         final Optional<TreasuryRun> run = this.runRepository.findByRunTypeAndAsOfDateAndCurrencyCode(RunType.TRUST_RECON, asOf, currency)
                 .stream().filter(r -> r.getOfficeId() == null).max(java.util.Comparator.comparing(TreasuryRun::getId));

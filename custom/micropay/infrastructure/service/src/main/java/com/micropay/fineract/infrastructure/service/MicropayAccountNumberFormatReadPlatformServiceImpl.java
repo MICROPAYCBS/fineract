@@ -83,7 +83,7 @@ public class MicropayAccountNumberFormatReadPlatformServiceImpl implements Accou
 
         AccountNumberFormatMapper() {}
 
-        public String schema() {
+        String schema() {
             return ACCOUNT_NUMBER_FORMAT_SCHEMA;
         }
 
@@ -135,7 +135,7 @@ public class MicropayAccountNumberFormatReadPlatformServiceImpl implements Accou
         final List<EnumOptionData> entityAccountTypeOptions = AccountNumberFormatEnumerations.entityAccountType(EntityAccountType.values());
 
         Map<String, List<EnumOptionData>> accountNumberPrefixTypeOptions = new HashMap<>();
-        /***
+        /*
          * If an Account type is passed in, return prefixes only for the passed in account type, else return all allowed
          * prefixes keyed by all possible entity type
          **/
@@ -193,27 +193,16 @@ public class MicropayAccountNumberFormatReadPlatformServiceImpl implements Accou
             EntityAccountType entityAccountType) {
         Set<AccountNumberPrefixType> accountNumberPrefixTypesSet = new HashSet<>();
         switch (entityAccountType) {
-            case CLIENT:
-                accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForClientAccounts;
-            break;
-            case LOAN:
-                accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForLoanAccounts;
-            break;
-            case SAVINGS:
-                accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForSavingsAccounts;
-            break;
-            case CENTER:
-                accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForCenters;
-            break;
-            case GROUP:
-                accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForGroups;
-            break;
-            case SHARES:
-            // SHARES has no prefix
-            break;
-            case WORKING_CAPITAL_LOAN:
+            case CLIENT -> accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForClientAccounts;
+            case LOAN -> accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForLoanAccounts;
+            case SAVINGS -> accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForSavingsAccounts;
+            case CENTER -> accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForCenters;
+            case GROUP -> accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForGroups;
+            case SHARES -> {
+                // SHARES has no prefix
+            }
+            case WORKING_CAPITAL_LOAN ->
                 accountNumberPrefixTypesSet = AccountNumberFormatEnumerations.accountNumberPrefixesForWorkingCapitalLoanAccounts;
-            break;
         }
 
         Object[] array = accountNumberPrefixTypesSet.toArray();

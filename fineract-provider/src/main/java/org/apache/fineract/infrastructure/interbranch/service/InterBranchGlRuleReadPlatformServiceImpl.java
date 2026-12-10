@@ -32,7 +32,7 @@ public class InterBranchGlRuleReadPlatformServiceImpl implements InterBranchGlRu
 
     private static final class InterBranchGlRuleMapper implements RowMapper<InterBranchGlRuleData> {
 
-        public String schema() {
+        String schema() {
             return " r.id AS id, r.left_office_id AS leftOfficeId, lo.name AS leftOfficeName,"
                     + " r.right_office_id AS rightOfficeId, ro.name AS rightOfficeName,"
                     + " r.gl_account_id AS glAccountId, gl.name AS glAccountName, gl.gl_code AS glAccountCode,"

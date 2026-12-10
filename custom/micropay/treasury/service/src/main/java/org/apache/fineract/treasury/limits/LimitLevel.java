@@ -16,6 +16,6 @@ public enum LimitLevel {
     HARD; //
 
     public boolean isAbove(final LimitLevel other) {
-        return other == null || ordinal() > other.ordinal();
+        return other == null || compareTo(other) > 0;
     }
 }

@@ -405,7 +405,7 @@ public class MicropaySavingsAccountReadPlatformServiceImpl implements SavingsAcc
             this.schemaSql = sqlBuilder.toString();
         }
 
-        public String schema() {
+        String schema() {
             return this.schemaSql;
         }
 
@@ -650,7 +650,7 @@ public class MicropaySavingsAccountReadPlatformServiceImpl implements SavingsAcc
                         final Long paymentTypeId = JdbcSupport.getLong(rs, "paymentType");
                         if (paymentTypeId != null) {
                             final String typeName = rs.getString("paymentTypeName");
-                            final Boolean paymentTypeActive = rs.getObject("paymentTypeActive") == null ? Boolean.TRUE
+                            final Boolean paymentTypeActive = rs.getObject("paymentTypeActive") == null ? true
                                     : rs.getBoolean("paymentTypeActive");
                             final PaymentTypeData paymentTypeData = new PaymentTypeData(paymentTypeId, typeName, null, false, null, null,
                                     false, paymentTypeActive);
@@ -826,7 +826,7 @@ public class MicropaySavingsAccountReadPlatformServiceImpl implements SavingsAcc
             this.schemaSql = sqlBuilder.toString();
         }
 
-        public String schema() {
+        String schema() {
             return this.schemaSql;
         }
 
@@ -1045,7 +1045,7 @@ public class MicropaySavingsAccountReadPlatformServiceImpl implements SavingsAcc
             this.schemaSql = sqlBuilder.toString();
         }
 
-        public String schema() {
+        String schema() {
             return this.schemaSql;
         }
 
@@ -1117,7 +1117,7 @@ public class MicropaySavingsAccountReadPlatformServiceImpl implements SavingsAcc
             this.schemaSql = sqlBuilder.toString();
         }
 
-        public String schema() {
+        String schema() {
             return this.schemaSql;
         }
 
@@ -1283,7 +1283,7 @@ public class MicropaySavingsAccountReadPlatformServiceImpl implements SavingsAcc
             this.schemaSql = sqlBuilder.toString();
         }
 
-        public String schema() {
+        String schema() {
             return this.schemaSql;
         }
 

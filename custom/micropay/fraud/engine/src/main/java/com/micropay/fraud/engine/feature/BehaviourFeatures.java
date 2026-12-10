@@ -46,7 +46,7 @@ public record BehaviourFeatures(BigDecimal amount, boolean debit, Double amountZ
         final double hourAngle = 2 * Math.PI * localHour / 24.0;
         return new double[] { Math.log1p(amount.doubleValue()), amountZScore == null ? 0.0 : Math.max(-5, Math.min(amountZScore, 20)),
                 Math.log1p(countLastHour), Math.log1p(countLastDay),
-                Math.log1p(daysSinceLastActivity == null ? 0 : Math.min(daysSinceLastActivity, 365)), Math.sin(hourAngle),
+                Math.log1p((double) (daysSinceLastActivity == null ? 0 : Math.min(daysSinceLastActivity, 365))), Math.sin(hourAngle),
                 Math.cos(hourAngle), debit ? 1.0 : 0.0 };
     }
 

@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.infrastructure.accountnumberformat.service;
 
+import java.util.Locale;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.CheckDigitAlgorithm;
 
@@ -20,7 +21,7 @@ public final class CheckDigitCalculator {
         if (algorithm == null || algorithm == CheckDigitAlgorithm.NONE) {
             return "0";
         }
-        final String alphanumericBody = body.replaceAll("[^0-9A-Za-z]", "").toUpperCase();
+        final String alphanumericBody = body.replaceAll("[^0-9A-Za-z]", "").toUpperCase(Locale.ROOT);
         final String numericBody = body.replaceAll("[^0-9]", "");
         return switch (algorithm) {
             case LUHN -> String.valueOf(luhnCheckDigit(numericBody));
@@ -34,7 +35,7 @@ public final class CheckDigitCalculator {
         int sum = 0;
         boolean alternate = true;
         for (int i = number.length() - 1; i >= 0; i--) {
-            int n = Character.getNumericValue(number.charAt(i));
+            int n = Character.digit(number.charAt(i), 10);
             if (alternate) {
                 n *= 2;
                 if (n > 9) {
@@ -50,7 +51,7 @@ public final class CheckDigitCalculator {
     private static int mod10CheckDigit(final String number) {
         int sum = 0;
         for (int i = 0; i < number.length(); i++) {
-            sum += Character.getNumericValue(number.charAt(i));
+            sum += Character.digit(number.charAt(i), 36);
         }
         return sum % 10;
     }
@@ -59,7 +60,7 @@ public final class CheckDigitCalculator {
         int sum = 0;
         int weight = 2;
         for (int i = number.length() - 1; i >= 0; i--) {
-            sum += Character.getNumericValue(number.charAt(i)) * weight;
+            sum += Character.digit(number.charAt(i), 10) * weight;
             weight = weight >= 7 ? 2 : weight + 1;
         }
         final int remainder = sum % 11;
@@ -71,7 +72,7 @@ public final class CheckDigitCalculator {
         if (StringUtils.isBlank(rawValue)) {
             return StringUtils.repeat("0", width);
         }
-        String value = rawValue.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+        String value = rawValue.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
         if (value.length() > width) {
             value = value.substring(0, width);
         }

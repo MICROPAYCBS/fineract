@@ -88,8 +88,7 @@ public class LoanRepricingSource implements RepricingSource {
     @Override
     public List<RepricingPosition> positions(final LadderContext context) {
         final MapSqlParameterSource params = new MapSqlParameterSource().addValue("currency", context.currencyCode())
-                .addValue("notCompleted", Boolean.FALSE).addValue("asOf", context.asOf())
-                .addValue("officeId", context.officeId(), Types.BIGINT);
+                .addValue("notCompleted", false).addValue("asOf", context.asOf()).addValue("officeId", context.officeId(), Types.BIGINT);
         // Streamed a loan at a time (the rows come ordered by loan), the positions summed as they are made
         final Map<RepricingPosition, BigDecimal> totals = new LinkedHashMap<>();
         final List<Installment> loan = new ArrayList<>();

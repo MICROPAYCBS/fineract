@@ -115,7 +115,7 @@ public class FraudEngineConnectionService {
         }
         if (update.apiKey() != null && !update.apiKey().equals(stored.getOrDefault(PROPERTY_API_KEY, ""))) {
             repository.write(PROPERTY_API_KEY, update.apiKey());
-            changes.put(API_KEY_CHANGED, Boolean.TRUE);
+            changes.put(API_KEY_CHANGED, true);
         }
         evictCurrentTenant();
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).with(changes).build();

@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
@@ -73,7 +74,7 @@ public class TreasuryAgentFloatReadPlatformService {
         }
         if (StringUtils.isNotBlank(status)) {
             conditions.add("af.status = :status");
-            params.addValue("status", status.trim().toUpperCase());
+            params.addValue("status", status.trim().toUpperCase(Locale.ROOT));
         }
         final String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
         final List<TreasuryAgentFloatData> floats = this.jdbcTemplate.query(FLOAT_SQL + where + " ORDER BY c.office_id, af.id", params,
@@ -102,7 +103,7 @@ public class TreasuryAgentFloatReadPlatformService {
         }
         if (StringUtils.isNotBlank(status)) {
             conditions.add("r.status = :status");
-            params.addValue("status", status.trim().toUpperCase());
+            params.addValue("status", status.trim().toUpperCase(Locale.ROOT));
         }
         final String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
         return this.jdbcTemplate.query(REQUEST_SQL + where + " ORDER BY r.id DESC", params, (rs, rowNum) -> mapRequest(rs));

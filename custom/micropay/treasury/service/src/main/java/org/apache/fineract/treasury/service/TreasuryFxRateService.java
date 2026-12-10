@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -159,7 +160,8 @@ public class TreasuryFxRateService {
         final String base = this.fxConfig.baseCurrency();
         final List<String> quotes = pair == null
                 ? this.referenceDataLookup.organisationCurrencies().stream().filter(c -> !c.equals(base)).toList()
-                : List.of(Arrays.stream(pair.trim().toUpperCase().split("/")).filter(c -> !c.equals(base)).findFirst().orElse(base));
+                : List.of(Arrays.stream(pair.trim().toUpperCase(Locale.ROOT).split("/")).filter(c -> !c.equals(base)).findFirst()
+                        .orElse(base));
         final List<TreasuryFxRateData> result = new ArrayList<>();
         for (final String quote : quotes) {
             final List<TreasuryFxRate> rows = this.rateRepository.findAll().stream()

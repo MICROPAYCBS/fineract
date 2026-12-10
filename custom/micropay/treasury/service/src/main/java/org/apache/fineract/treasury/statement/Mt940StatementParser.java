@@ -24,7 +24,7 @@ import org.apache.commons.lang3.StringUtils;
  * Reads a SWIFT MT940 customer statement: {@code :20:} reference, {@code :25:} account, {@code :60F:}/{@code :60M:}
  * opening balance, {@code :61:} lines with their {@code :86:} details, and {@code :62F:}/{@code :62M:} closing balance.
  * A file split over several pages (several {@code :20:} blocks) is read as one statement, from the first opening
- * balance to the last closing balance. SWIFT block wrappers ({@code {1:...}{4:} ... {@code -}}) are ignored.
+ * balance to the last closing balance. SWIFT block wrappers (<code>{1:...}{4:</code> ... <code>-}</code>) are ignored.
  */
 public final class Mt940StatementParser {
 

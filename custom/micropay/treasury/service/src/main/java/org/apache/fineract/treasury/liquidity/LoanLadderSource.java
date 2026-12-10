@@ -81,7 +81,7 @@ public class LoanLadderSource implements LadderSource {
     @Override
     public List<LadderFlow> flows(final LadderContext context) {
         final MapSqlParameterSource params = new MapSqlParameterSource().addValue("currency", context.currencyCode())
-                .addValue("notCompleted", Boolean.FALSE).addValue("officeId", context.officeId(), java.sql.Types.BIGINT);
+                .addValue("notCompleted", false).addValue("officeId", context.officeId(), java.sql.Types.BIGINT);
         // Streamed a loan at a time (the rows come ordered by loan), the flows summed as they are made
         final Map<LadderFlow, BigDecimal> totals = new LinkedHashMap<>();
         final List<Installment> loan = new ArrayList<>();

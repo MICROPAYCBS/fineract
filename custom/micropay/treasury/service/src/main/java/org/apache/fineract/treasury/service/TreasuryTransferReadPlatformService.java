@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
@@ -53,7 +54,7 @@ public class TreasuryTransferReadPlatformService {
         final MapSqlParameterSource params = new MapSqlParameterSource();
         if (StringUtils.isNotBlank(filter.status())) {
             conditions.add("tr.status = :status");
-            params.addValue("status", filter.status().trim().toUpperCase());
+            params.addValue("status", filter.status().trim().toUpperCase(Locale.ROOT));
         }
         if (filter.accountId() != null) {
             conditions.add("(tr.from_account_id = :accountId OR tr.to_account_id = :accountId)");

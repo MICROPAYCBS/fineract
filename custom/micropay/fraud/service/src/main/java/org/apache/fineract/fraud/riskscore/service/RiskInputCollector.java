@@ -50,16 +50,14 @@ public class RiskInputCollector {
         // the riskiest of nationality and active address countries
         RiskLevel countryLevel = RiskLevel.NONE;
         String countryName = null;
-        final List<Map<String, Object>> countries = jdbcTemplate.queryForList(
-                "SELECT v.code_value, r.risk_level FROM m_code_value v "
-                        + "LEFT JOIN m_country_risk r ON r.country_cv_id = v.id WHERE v.id = ? UNION ALL "
-                        + "SELECT v.code_value, r.risk_level FROM m_client_address ca JOIN m_address a ON a.id = ca.address_id "
-                        + "JOIN m_code_value v ON v.id = a.country_id LEFT JOIN m_country_risk r ON r.country_cv_id = v.id "
-                        + "WHERE ca.client_id = ? AND ca.is_active = ?",
-                number(client.get("nationality_country_id")), clientId, Boolean.TRUE);
+        final List<Map<String, Object>> countries = jdbcTemplate.queryForList("SELECT v.code_value, r.risk_level FROM m_code_value v "
+                + "LEFT JOIN m_country_risk r ON r.country_cv_id = v.id WHERE v.id = ? UNION ALL "
+                + "SELECT v.code_value, r.risk_level FROM m_client_address ca JOIN m_address a ON a.id = ca.address_id "
+                + "JOIN m_code_value v ON v.id = a.country_id LEFT JOIN m_country_risk r ON r.country_cv_id = v.id "
+                + "WHERE ca.client_id = ? AND ca.is_active = ?", number(client.get("nationality_country_id")), clientId, true);
         for (Map<String, Object> country : countries) {
             final RiskLevel level = RiskLevel.parse((String) country.get("risk_level"));
-            if (level.ordinal() > countryLevel.ordinal()) {
+            if (level.compareTo(countryLevel) > 0) {
                 countryLevel = level;
                 countryName = (String) country.get("code_value");
             }
@@ -102,7 +100,7 @@ public class RiskInputCollector {
                 + "SUM(CASE WHEN pt.is_cash_payment = ? THEN t.amount ELSE 0 END) AS cash FROM m_savings_account_transaction t "
                 + "JOIN m_savings_account s ON s.id = t.savings_account_id LEFT JOIN m_payment_detail pd ON pd.id = t.payment_detail_id "
                 + "LEFT JOIN m_payment_type pt ON pt.id = pd.payment_type_id WHERE s.client_id = ? AND t.transaction_type_enum = ? "
-                + "AND t.is_reversed = ? AND t.transaction_date > ?", Boolean.TRUE, clientId, DEPOSIT, Boolean.FALSE,
+                + "AND t.is_reversed = ? AND t.transaction_date > ?", true, clientId, DEPOSIT, false,
                 Date.valueOf(today.minusDays(settings.lookbackDays())));
 
         final Long blacklisted = jdbcTemplate.queryForObject(

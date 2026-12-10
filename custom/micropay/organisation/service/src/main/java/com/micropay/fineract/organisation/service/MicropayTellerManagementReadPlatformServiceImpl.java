@@ -85,7 +85,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
     private static final class TellerMapper implements RowMapper<TellerData> {
 
-        public String schema() {
+        String schema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -469,7 +469,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
     private static final class CashierMapper implements RowMapper<CashierData> {
 
-        public String schema() {
+        String schema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -507,7 +507,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
     private static final class CashierTransactionMapper implements RowMapper<CashierTransactionData> {
 
-        public String cashierTxnSchema() {
+        String cashierTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -527,7 +527,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             return sqlBuilder.toString();
         }
 
-        public String savingsTxnSchema() {
+        String savingsTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -566,7 +566,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             return sqlBuilder.toString();
         }
 
-        public String loansTxnSchema() {
+        String loansTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -605,7 +605,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             return sqlBuilder.toString();
         }
 
-        public String clientTxnSchema() {
+        String clientTxnSchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -676,7 +676,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
     private static final class CashierTransactionSummaryMapper implements RowMapper<CashierTransactionTypeTotalsData> {
 
-        public String cashierTxnSummarySchema(String nextDay) {
+        String cashierTxnSummarySchema(String nextDay) {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -688,7 +688,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
         }
 
         /** The cash rows of one cashier, as a derived table aliased txns. Binds cashier id and currency four times. */
-        public String cashierTxnSummarySource(String nextDay) {
+        String cashierTxnSummarySource(String nextDay) {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 

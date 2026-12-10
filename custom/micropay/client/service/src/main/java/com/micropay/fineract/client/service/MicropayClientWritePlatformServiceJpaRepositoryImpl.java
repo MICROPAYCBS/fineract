@@ -1025,7 +1025,7 @@ public class MicropayClientWritePlatformServiceJpaRepositoryImpl implements Clie
         final Long staffId = command.longValueOfParameterNamed(ClientApiConstants.staffIdParamName);
         if (staffId != null) {
             staff = this.staffRepository.findByOfficeHierarchyWithNotFoundDetection(staffId, clientForUpdate.getOffice().getHierarchy());
-            /**
+            /*
              * TODO Vishwas: We maintain history of chage of loan officer w.r.t loan in a history table, should we do
              * the same for a client? Especially useful when the change happens due to a transfer etc
              **/
@@ -1161,7 +1161,7 @@ public class MicropayClientWritePlatformServiceJpaRepositoryImpl implements Clie
         Integer maxNumberOfClients = configurationDomainService.retrieveMaxAllowedClientsInGroup();
         if (client.getGroups() != null && maxNumberOfClients != null) {
             for (Group group : client.getGroups()) {
-                /**
+                /*
                  * Since this Client has not yet been associated with the group, reduce maxNumberOfClients by 1
                  **/
                 final boolean validationsuccess = group.isGroupsClientCountWithinMaxRange(maxNumberOfClients - 1);

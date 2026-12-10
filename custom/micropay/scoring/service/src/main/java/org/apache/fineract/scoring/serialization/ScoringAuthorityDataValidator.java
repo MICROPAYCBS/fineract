@@ -31,6 +31,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
@@ -90,9 +91,9 @@ public class ScoringAuthorityDataValidator {
         if (!errors.isEmpty()) {
             throw new PlatformApiDataValidationException(errors);
         }
-        request.setTaskPermissionCode(request.getTaskPermissionCode().toUpperCase());
+        request.setTaskPermissionCode(request.getTaskPermissionCode().toUpperCase(Locale.ROOT));
         if (request.getCurrencyCode() != null) {
-            request.setCurrencyCode(request.getCurrencyCode().toUpperCase());
+            request.setCurrencyCode(request.getCurrencyCode().toUpperCase(Locale.ROOT));
         }
         return request;
     }

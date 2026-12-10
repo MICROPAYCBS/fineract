@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -161,7 +162,7 @@ public class TreasuryAccountDataValidator {
     }
 
     private static String upper(final String value) {
-        return value == null ? null : value.trim().toUpperCase();
+        return value == null ? null : value.trim().toUpperCase(Locale.ROOT);
     }
 
     private static void throwIfAny(final List<ApiParameterError> errors) {

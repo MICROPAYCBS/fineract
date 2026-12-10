@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -223,7 +224,7 @@ public class TreasuryLimitService {
         final MapSqlParameterSource params = new MapSqlParameterSource();
         if (currency != null) {
             sql.append(" AND currency_code = :currency");
-            params.addValue("currency", currency.trim().toUpperCase());
+            params.addValue("currency", currency.trim().toUpperCase(Locale.ROOT));
         }
         if (officeId != null) {
             sql.append(" AND office_id = :officeId");

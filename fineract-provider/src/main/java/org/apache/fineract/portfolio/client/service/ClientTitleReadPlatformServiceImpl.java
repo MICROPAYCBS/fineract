@@ -32,7 +32,7 @@ public class ClientTitleReadPlatformServiceImpl implements ClientTitleReadPlatfo
 
     private static final class ClientTitleMapper implements RowMapper<ClientTitleData> {
 
-        public String schema() {
+        String schema() {
             return " ct.id AS id, ct.title_code AS titleCode, ct.title_name AS titleName, ct.gender_enum AS genderId,"
                     + " ct.display_order AS displayOrder, ct.status AS status FROM m_client_title ct";
         }

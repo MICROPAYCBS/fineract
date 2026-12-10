@@ -191,7 +191,8 @@ public final class CsvStatementParser {
         final String trimmed = text.trim();
         final boolean negative = trimmed.startsWith("-") || trimmed.endsWith("-") || (trimmed.startsWith("(") && trimmed.endsWith(")"));
         final StringBuilder digits = new StringBuilder();
-        for (final char c : trimmed.toCharArray()) {
+        for (int i = 0; i < trimmed.length(); i++) {
+            final char c = trimmed.charAt(i);
             if (Character.isDigit(c)) {
                 digits.append(c);
             } else if (c == decimalSeparator) {

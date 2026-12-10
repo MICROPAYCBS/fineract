@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.service;
 
+import java.util.Locale;
 import java.util.Optional;
 import org.apache.fineract.treasury.domain.TreasuryTenantSetting;
 import org.apache.fineract.treasury.domain.TreasuryTenantSettingRepository;
@@ -37,7 +38,7 @@ public class TreasuryFxConfig {
     public TreasuryFxConfig(@Value("${fineract.module.treasury.base-currency:UGX}") final String baseCurrency,
             @Value("${fineract.module.treasury.fx.max-rate-age-days:3}") final int maxRateAgeDays,
             final TreasuryTenantSettingRepository repository) {
-        this.defaultBaseCurrency = baseCurrency.trim().toUpperCase();
+        this.defaultBaseCurrency = baseCurrency.trim().toUpperCase(Locale.ROOT);
         this.defaultMaxRateAgeDays = maxRateAgeDays;
         this.repository = repository;
     }

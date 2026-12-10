@@ -50,7 +50,7 @@ public class GlAccountStructuredCodeValidator {
             throw new GlAccountInvalidCodeFormatException(normalized, expectedLength);
         }
         final int expectedCategoryDigit = accountType.getValue();
-        if (Character.getNumericValue(normalized.charAt(0)) != expectedCategoryDigit) {
+        if (Character.digit(normalized.charAt(0), 10) != expectedCategoryDigit) {
             throw new GlAccountCodeCategoryMismatchException(normalized, expectedCategoryDigit);
         }
     }

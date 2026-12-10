@@ -230,7 +230,7 @@ public class TreasuryCounterpartyService {
         final Long count = this.jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id"
                         + " WHERE c.code_name = ? AND cv.id = ? AND cv.is_active = ?",
-                Long.class, COUNTERPARTY_RATING_CODE, codeValueId, Boolean.TRUE);
+                Long.class, COUNTERPARTY_RATING_CODE, codeValueId, true);
         return count != null && count > 0;
     }
 

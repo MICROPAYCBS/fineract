@@ -31,7 +31,7 @@ public enum RiskTier {
     }
 
     public boolean atLeast(RiskTier other) {
-        return ordinal() >= other.ordinal();
+        return compareTo(other) >= 0;
     }
 
     public static Optional<RiskTier> parse(String value) {

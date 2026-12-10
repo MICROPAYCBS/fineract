@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.workflow.domain;
 
+import java.util.Locale;
+
 public enum WorkflowDefinitionStatus {
 
     DRAFT, //
@@ -16,6 +18,6 @@ public enum WorkflowDefinitionStatus {
     INACTIVE;
 
     public static WorkflowDefinitionStatus fromString(final String value) {
-        return WorkflowDefinitionStatus.valueOf(value.trim().toUpperCase());
+        return WorkflowDefinitionStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

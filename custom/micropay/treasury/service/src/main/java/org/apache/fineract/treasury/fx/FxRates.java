@@ -30,7 +30,7 @@ public final class FxRates {
 
     public static Optional<Rate> latest(final List<Rate> rates, final FxRateType type, final LocalDate date) {
         return rates.stream().filter(r -> r.type() == type && !r.rateDate().isAfter(date))
-                .max(Comparator.comparing(Rate::rateDate).thenComparing(r -> -r.source().ordinal()).thenComparing(Rate::id));
+                .max(Comparator.comparing(Rate::rateDate).thenComparing(Rate::source, Comparator.reverseOrder()).thenComparing(Rate::id));
     }
 
     /** Older than the maximum age in days on the date: refused for revaluation. */

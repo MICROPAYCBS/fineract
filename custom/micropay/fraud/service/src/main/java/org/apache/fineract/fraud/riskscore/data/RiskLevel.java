@@ -33,6 +33,6 @@ public enum RiskLevel {
     }
 
     public static RiskLevel max(RiskLevel a, RiskLevel b) {
-        return a.ordinal() >= b.ordinal() ? a : b;
+        return a.compareTo(b) >= 0 ? a : b;
     }
 }

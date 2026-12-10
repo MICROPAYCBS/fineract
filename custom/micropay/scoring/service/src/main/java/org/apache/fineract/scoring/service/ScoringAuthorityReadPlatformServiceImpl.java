@@ -14,6 +14,7 @@ import static org.apache.fineract.scoring.api.ScoringApiConstants.MODULE_ENABLED
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -53,7 +54,7 @@ public class ScoringAuthorityReadPlatformServiceImpl implements ScoringAuthority
     public List<ScoringAuthorityRuleData> retrieveRules(final String taskPermissionCode) {
         final List<ScoringAuthorityRule> rules = StringUtils.isBlank(taskPermissionCode)
                 ? this.ruleRepository.findAllByOrderByTaskPermissionCodeAscStageCodeAscIdAsc()
-                : this.ruleRepository.findByTaskPermissionCodeOrderByStageCodeAscIdAsc(taskPermissionCode.toUpperCase());
+                : this.ruleRepository.findByTaskPermissionCodeOrderByStageCodeAscIdAsc(taskPermissionCode.toUpperCase(Locale.ROOT));
         return rules.stream().map(ScoringAuthorityRuleData::from).toList();
     }
 
@@ -65,7 +66,7 @@ public class ScoringAuthorityReadPlatformServiceImpl implements ScoringAuthority
 
     @Override
     public ApprovalRouteData retrieveApprovalRoute(final Long loanId, final String taskPermissionCode) {
-        final String task = StringUtils.isBlank(taskPermissionCode) ? DEFAULT_AUTHORITY_TASK : taskPermissionCode.toUpperCase();
+        final String task = StringUtils.isBlank(taskPermissionCode) ? DEFAULT_AUTHORITY_TASK : taskPermissionCode.toUpperCase(Locale.ROOT);
         final AuthorityContext context = this.contextBuilder.build(loanId, null)
                 .orElseThrow(() -> new ScoringConfigurationException("loan.not.found", "Loan " + loanId + " does not exist", loanId));
         final WorkflowSelectionService selection = this.workflowSelectionService.getIfAvailable();

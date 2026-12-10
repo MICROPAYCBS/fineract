@@ -18,6 +18,7 @@ import java.security.Key;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -130,7 +131,7 @@ public class TotpService {
     }
 
     private Key toKey(final String base32Secret) {
-        final byte[] decoded = BaseEncoding.base32().omitPadding().decode(base32Secret.replace(" ", "").toUpperCase());
+        final byte[] decoded = BaseEncoding.base32().omitPadding().decode(base32Secret.replace(" ", "").toUpperCase(Locale.ROOT));
         return new SecretKeySpec(decoded, totpGenerator.getAlgorithm());
     }
 
@@ -139,6 +140,6 @@ public class TotpService {
         final String label = URLEncoder.encode(issuer + ":" + username, StandardCharsets.UTF_8);
         final String issuerParam = URLEncoder.encode(issuer, StandardCharsets.UTF_8);
         return "otpauth://totp/" + label + "?secret=" + secret + "&issuer=" + issuerParam + "&digits=" + DIGITS + "&period="
-                + TIME_STEP.getSeconds();
+                + TIME_STEP.toSeconds();
     }
 }

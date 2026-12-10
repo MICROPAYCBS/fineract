@@ -24,6 +24,6 @@ public enum ScoringOutcome {
         if (second == null) {
             return first;
         }
-        return first.ordinal() >= second.ordinal() ? first : second;
+        return first.compareTo(second) >= 0 ? first : second;
     }
 }

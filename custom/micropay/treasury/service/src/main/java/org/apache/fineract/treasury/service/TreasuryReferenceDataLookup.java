@@ -87,7 +87,7 @@ public class TreasuryReferenceDataLookup {
 
     public boolean isActivePaymentType(final Long paymentTypeId) {
         final Long count = this.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM m_payment_type WHERE id = ? AND is_active = ?",
-                Long.class, paymentTypeId, Boolean.TRUE);
+                Long.class, paymentTypeId, true);
         return count != null && count > 0;
     }
 

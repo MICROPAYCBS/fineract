@@ -312,7 +312,7 @@ public class MicropayChargeReadPlatformServiceImpl implements ChargeReadPlatform
 
     private static final class ChargeMapper implements RowMapper<ChargeData> {
 
-        public String chargeSchema() {
+        String chargeSchema() {
             return "c.id as id, c.name as name, c.amount as amount, c.currency_code as currencyCode, "
                     + "c.charge_applies_to_enum as chargeAppliesTo, c.charge_time_enum as chargeTime, "
                     + "c.charge_payment_mode_enum as chargePaymentMode, "
@@ -330,17 +330,17 @@ public class MicropayChargeReadPlatformServiceImpl implements ChargeReadPlatform
                     + " LEFT JOIN m_tax_group tg on tg.id = c.tax_group_id " + " LEFT JOIN m_payment_type pt on pt.id = c.payment_type_id ";
         }
 
-        public String loanProductChargeSchema() {
+        String loanProductChargeSchema() {
             return chargeSchema().replace("c.amount as amount", "COALESCE(plc.amount, c.amount) as amount")
                     + " join m_product_loan_charge plc on plc.charge_id = c.id";
         }
 
-        public String savingsProductChargeSchema() {
+        String savingsProductChargeSchema() {
             return chargeSchema().replace("c.amount as amount", "COALESCE(spc.amount, c.amount) as amount")
                     + " join m_savings_product_charge spc on spc.charge_id = c.id";
         }
 
-        public String shareProductChargeSchema() {
+        String shareProductChargeSchema() {
             return chargeSchema() + " join m_share_product_charge mspc on mspc.charge_id = c.id";
         }
 

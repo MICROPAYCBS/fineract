@@ -186,11 +186,11 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
 
             validateBusinessRulesForJournalEntries(journalEntryCommand);
 
-            /** Capture payment details **/
+            /* Capture payment details */
             final Map<String, Object> changes = new LinkedHashMap<>();
             final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(command, changes);
 
-            /** Set a transaction Id and save these Journal entries **/
+            /* Set a transaction Id and save these Journal entries */
             final LocalDate transactionDate = command
                     .localDateValueOfParameterNamed(JournalEntryJsonInputParams.TRANSACTION_DATE.getValue());
             final String transactionId = generateTransactionId(officeId);
@@ -283,7 +283,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
 
     private void validateDebitOrCreditArrayForExistingGLAccount(final GLAccount glaccount,
             final SingleDebitOrCreditEntryCommand[] creditOrDebits) {
-        /**
+        /*
          * If a glaccount is assigned for a rule the credits or debits array should have only one entry and it must be
          * same as existing account
          */
@@ -360,7 +360,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     }
 
     private void validateGLAccountForTransaction(final GLAccount creditOrDebitAccountHead) {
-        /***
+        /*
          * validate that the account allows manual adjustments and is not disabled
          **/
         if (creditOrDebitAccountHead.isDisabled()) {
@@ -569,7 +569,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         }
         for (final JournalEntry journalEntry : journalEntries) {
             final JournalEntry reversalJournalEntry = JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(),
-                    journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), transactionId, Boolean.FALSE, transactionDate,
+                    journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), transactionId, false, transactionDate,
                     journalEntry.isDebitEntry() ? JournalEntryType.CREDIT : JournalEntryType.DEBIT, journalEntry.getAmount(),
                     journalEntry.getDescription(), journalEntry.getEntityType(), journalEntry.getEntityId(),
                     journalEntry.getReferenceNumber(), journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(),
@@ -644,14 +644,14 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
                     + journalEntry.getTransactionId();
             if (journalEntry.isDebitEntry()) {
                 reversalJournalEntry = JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(),
-                        journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), journalEntry.getTransactionId(), Boolean.FALSE,
+                        journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), journalEntry.getTransactionId(), false,
                         reversalTransactionDate, JournalEntryType.CREDIT, journalEntry.getAmount(), reversalComment,
                         journalEntry.getEntityType(), journalEntry.getEntityId(), journalEntry.getReferenceNumber(),
                         journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(), journalEntry.getClientTransactionId(),
                         journalEntry.getShareTransactionId(), journalEntry.getDepartmentId());
             } else {
                 reversalJournalEntry = JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(),
-                        journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), journalEntry.getTransactionId(), Boolean.FALSE,
+                        journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), journalEntry.getTransactionId(), false,
                         reversalTransactionDate, JournalEntryType.DEBIT, journalEntry.getAmount(), reversalComment,
                         journalEntry.getEntityType(), journalEntry.getEntityId(), journalEntry.getReferenceNumber(),
                         journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(), journalEntry.getClientTransactionId(),
@@ -805,18 +805,18 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
                         + journalEntry.getTransactionId();
                 if (journalEntry.isDebitEntry()) {
                     reversalJournalEntry = JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(),
-                            journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), reversalTransactionId, Boolean.FALSE,
-                            transactionDate, JournalEntryType.CREDIT, journalEntry.getAmount(), reversalComment,
-                            journalEntry.getEntityType(), journalEntry.getEntityId(), journalEntry.getReferenceNumber(),
-                            journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(),
-                            journalEntry.getClientTransactionId(), journalEntry.getShareTransactionId(), journalEntry.getDepartmentId());
+                            journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), reversalTransactionId, false, transactionDate,
+                            JournalEntryType.CREDIT, journalEntry.getAmount(), reversalComment, journalEntry.getEntityType(),
+                            journalEntry.getEntityId(), journalEntry.getReferenceNumber(), journalEntry.getLoanTransactionId(),
+                            journalEntry.getSavingsTransactionId(), journalEntry.getClientTransactionId(),
+                            journalEntry.getShareTransactionId(), journalEntry.getDepartmentId());
                 } else {
                     reversalJournalEntry = JournalEntry.createNew(journalEntry.getOffice(), journalEntry.getPaymentDetail(),
-                            journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), reversalTransactionId, Boolean.FALSE,
-                            transactionDate, JournalEntryType.DEBIT, journalEntry.getAmount(), reversalComment,
-                            journalEntry.getEntityType(), journalEntry.getEntityId(), journalEntry.getReferenceNumber(),
-                            journalEntry.getLoanTransactionId(), journalEntry.getSavingsTransactionId(),
-                            journalEntry.getClientTransactionId(), journalEntry.getShareTransactionId(), journalEntry.getDepartmentId());
+                            journalEntry.getGlAccount(), journalEntry.getCurrencyCode(), reversalTransactionId, false, transactionDate,
+                            JournalEntryType.DEBIT, journalEntry.getAmount(), reversalComment, journalEntry.getEntityType(),
+                            journalEntry.getEntityId(), journalEntry.getReferenceNumber(), journalEntry.getLoanTransactionId(),
+                            journalEntry.getSavingsTransactionId(), journalEntry.getClientTransactionId(),
+                            journalEntry.getShareTransactionId(), journalEntry.getDepartmentId());
                 }
                 // save the reversal entry
                 helper.persistJournalEntry(reversalJournalEntry);
@@ -989,7 +989,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             final JournalEntryType type, final String referenceNumber, final ExternalAssetOwner externalAssetOwner) {
         final boolean manualEntry = true;
 
-        /** Validate current code is appropriate **/
+        /* Validate current code is appropriate */
         this.organisationCurrencyRepository.findOneWithNotFoundDetection(currencyCode);
 
         for (final SingleDebitOrCreditEntryCommand singleDebitOrCreditEntryCommand : singleDebitOrCreditEntryCommands) {
@@ -1088,7 +1088,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
                         "Opening balance journal entries must target a single office.");
             }
 
-            /**
+            /*
              * revert old journal entries
              */
             final List<String> transactionIdsToBeReversed = this.glJournalEntryRepository.findNonReversedContraTransactionIds(contraId,
@@ -1099,7 +1099,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
                 revertJournalEntry(journalEntries, "defining opening balance");
             }
 
-            /** Set a transaction Id and save these Journal entries **/
+            /* Set a transaction Id and save these Journal entries */
             final LocalDate transactionDate = command
                     .localDateValueOfParameterNamed(JournalEntryJsonInputParams.TRANSACTION_DATE.getValue());
             final String transactionId = generateTransactionId(officeId);
@@ -1138,7 +1138,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         final JournalEntryType contraType = getContraType(type);
         final String transactionComment = command.getComments();
 
-        /** Validate current code is appropriate **/
+        /* Validate current code is appropriate */
         this.organisationCurrencyRepository.findOneWithNotFoundDetection(currencyCode);
 
         for (final SingleDebitOrCreditEntryCommand singleDebitOrCreditEntryCommand : singleDebitOrCreditEntryCommands) {

@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.organisation.monetary.domain;
 
+import java.util.Locale;
+
 public enum LegalTenderCaptureMode {
 
     OFF, OPTIONAL, REQUIRED;
@@ -17,7 +19,7 @@ public enum LegalTenderCaptureMode {
         if (value == null || value.isBlank()) {
             return OPTIONAL;
         }
-        return switch (value.trim().toUpperCase()) {
+        return switch (value.trim().toUpperCase(Locale.ROOT)) {
             case "OFF" -> OFF;
             case "REQUIRED" -> REQUIRED;
             default -> OPTIONAL;

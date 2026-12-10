@@ -32,7 +32,7 @@ public class ContactTypeReadPlatformServiceImpl implements ContactTypeReadPlatfo
 
     private static final class ContactTypeMapper implements RowMapper<ContactTypeData> {
 
-        public String schema() {
+        String schema() {
             return " ct.id AS id, ct.type_code AS typeCode, ct.type_name AS typeName, ct.example AS example,"
                     + " ct.validation_regex AS validationRegex, ct.mandatory_ind AS mandatoryInd,"
                     + " ct.display_order AS displayOrder, ct.status AS status FROM m_contact_type ct";

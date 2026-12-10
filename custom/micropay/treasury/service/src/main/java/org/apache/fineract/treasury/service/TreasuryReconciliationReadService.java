@@ -19,6 +19,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -105,7 +106,7 @@ public class TreasuryReconciliationReadService {
         }
         if (StringUtils.isNotBlank(status)) {
             conditions.add("s.status = :status");
-            params.addValue("status", status.trim().toUpperCase());
+            params.addValue("status", status.trim().toUpperCase(Locale.ROOT));
         }
         final String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
         return this.jdbcTemplate.query(STATEMENT_SQL + where + " ORDER BY s.treasury_account_id, s.period_from, s.id", params,
@@ -127,7 +128,7 @@ public class TreasuryReconciliationReadService {
         String where = " WHERE l.statement_id = :statementId";
         if (StringUtils.isNotBlank(matchStatus)) {
             where += " AND l.match_status = :matchStatus";
-            params.addValue("matchStatus", matchStatus.trim().toUpperCase());
+            params.addValue("matchStatus", matchStatus.trim().toUpperCase(Locale.ROOT));
         }
         final LocalDate businessDate = DateUtils.getBusinessLocalDate();
         return this.jdbcTemplate.query(LINE_SQL + where + " ORDER BY l.line_number", params, (rs, rowNum) -> mapLine(rs, businessDate));
@@ -171,7 +172,7 @@ public class TreasuryReconciliationReadService {
         }
         final MapSqlParameterSource params = new MapSqlParameterSource().addValue("glAccountId", account.getGlAccountId())
                 .addValue("officeId", account.getOfficeId()).addValue("currencyCode", account.getCurrencyCode())
-                .addValue("notReversed", Boolean.FALSE).addValue("fromDate", start).addValue("toDate", to);
+                .addValue("notReversed", false).addValue("fromDate", start).addValue("toDate", to);
         return this.jdbcTemplate.query(UNMATCHED_ENTRIES_SQL + " ORDER BY je.entry_date, je.id", params,
                 (rs, rowNum) -> new EntryCandidate(rs.getLong("id"), JdbcSupport.getLocalDate(rs, "entry_date"),
                         rs.getBigDecimal("signed_amount"), rs.getString("transaction_id"), rs.getString("ref_num")));
@@ -184,7 +185,7 @@ public class TreasuryReconciliationReadService {
         }
         final MapSqlParameterSource params = new MapSqlParameterSource().addValue("glAccountId", account.getGlAccountId())
                 .addValue("officeId", account.getOfficeId()).addValue("currencyCode", account.getCurrencyCode())
-                .addValue("notReversed", Boolean.FALSE).addValue("fromDate", LocalDate.of(1900, 1, 1))
+                .addValue("notReversed", false).addValue("fromDate", LocalDate.of(1900, 1, 1))
                 .addValue("toDate", LocalDate.of(9999, 12, 31)).addValue("ids", journalEntryIds);
         return this.jdbcTemplate.query(UNMATCHED_ENTRIES_SQL + " AND je.id IN (:ids)", params,
                 (rs, rowNum) -> new EntryCandidate(rs.getLong("id"), JdbcSupport.getLocalDate(rs, "entry_date"),
@@ -231,7 +232,7 @@ public class TreasuryReconciliationReadService {
         }
         if (StringUtils.isNotBlank(status)) {
             conditions.add("m.status = :status");
-            params.addValue("status", status.trim().toUpperCase());
+            params.addValue("status", status.trim().toUpperCase(Locale.ROOT));
         }
         final String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
         return this.jdbcTemplate.query(MATCH_SQL + where + " ORDER BY m.id DESC", params, (rs, rowNum) -> mapMatch(rs)).stream()

@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.workflow.service;
 
+import java.util.Locale;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.commands.domain.CommandSource;
@@ -95,7 +96,7 @@ public class WorkflowStageAuthorizationService {
     }
 
     private String checkerPermissionCode(final String taskPermissionCode) {
-        return taskPermissionCode.toUpperCase() + "_CHECKER";
+        return taskPermissionCode.toUpperCase(Locale.ROOT) + "_CHECKER";
     }
 
     private void validateOfficeAccess(final AppUser actor, final CommandSource commandSource, final WorkflowStage stage) {

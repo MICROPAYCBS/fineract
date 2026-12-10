@@ -32,7 +32,7 @@ public class SectorReadPlatformServiceImpl implements SectorReadPlatformService 
 
     private static final class SectorMapper implements RowMapper<SectorData> {
 
-        public String schema() {
+        String schema() {
             return " s.id AS id, s.sector_code AS sectorCode, s.sector_name AS sectorName, s.description AS description,"
                     + " s.parent_id AS parentId, ps.sector_name AS parentSectorName, s.risk_level AS riskLevel,"
                     + " s.regulatory_code AS regulatoryCode, s.status AS status FROM m_sector s"

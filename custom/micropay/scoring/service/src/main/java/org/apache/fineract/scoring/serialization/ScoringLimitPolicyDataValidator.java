@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -78,7 +79,7 @@ public class ScoringLimitPolicyDataValidator {
             validator.reset().parameter(prefix + "grade").value(band.getGrade()).notBlank().notExceedingLengthOf(10);
             validator.reset().parameter(prefix + "maxAmount").value(band.getMaxAmount()).notNull().zeroOrPositiveAmount();
             validator.reset().parameter(prefix + "multiplier").value(band.getMultiplier()).ignoreIfNull().zeroOrPositiveAmount();
-            if (band.getGrade() != null && !grades.add(band.getGrade().toUpperCase())) {
+            if (band.getGrade() != null && !grades.add(band.getGrade().toUpperCase(Locale.ROOT))) {
                 validator.reset().parameter(prefix + "grade").value(band.getGrade()).failWithCode("duplicate");
             }
             if (band.getMultiplier() != null && request.getBaseCharacteristic() == null) {

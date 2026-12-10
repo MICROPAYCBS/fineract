@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.workflow.domain;
 
+import java.util.Locale;
+
 public enum WorkflowApprovalAction {
 
     APPROVE, //
@@ -17,6 +19,6 @@ public enum WorkflowApprovalAction {
     ESCALATE;
 
     public static WorkflowApprovalAction fromString(final String value) {
-        return WorkflowApprovalAction.valueOf(value.trim().toUpperCase());
+        return WorkflowApprovalAction.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

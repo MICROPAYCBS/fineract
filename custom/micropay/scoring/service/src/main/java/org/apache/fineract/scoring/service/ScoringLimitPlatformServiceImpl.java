@@ -14,6 +14,7 @@ import static org.apache.fineract.scoring.api.ScoringApiConstants.MODULE_ENABLED
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -137,7 +138,7 @@ public class ScoringLimitPlatformServiceImpl implements ScoringLimitPlatformServ
         policy.setBaseCharacteristic(request.getBaseCharacteristic());
         policy.setRoundingUnit(request.getRoundingUnit());
         policy.getBands().clear();
-        request.getBands().forEach(
-                band -> policy.addBand(ScoringLimitBand.create(band.getGrade().toUpperCase(), band.getMultiplier(), band.getMaxAmount())));
+        request.getBands().forEach(band -> policy
+                .addBand(ScoringLimitBand.create(band.getGrade().toUpperCase(Locale.ROOT), band.getMultiplier(), band.getMaxAmount())));
     }
 }

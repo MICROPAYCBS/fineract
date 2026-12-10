@@ -17,6 +17,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -240,7 +241,7 @@ public class TreasuryDealLifecycleService {
         final int count = flow.getSettlementCount() + 1;
         final String transactionId = this.journalPoster.post(TreasuryEventType.DEAL_CASHFLOW, deal.getId(),
                 "TR-DC-" + flow.getId() + "-" + count, deal.getCurrencyCode(), date,
-                "Treasury deal " + deal.getId() + " " + flow.getFlowType().name().toLowerCase() + " due " + flow.getDueDate(),
+                "Treasury deal " + deal.getId() + " " + flow.getFlowType().name().toLowerCase(Locale.ROOT) + " due " + flow.getDueDate(),
                 deal.getExternalReference(),
                 DealLifecyclePlanner.cashflow(type.getInstrumentKind(), flow.getFlowType(), amount, deal.getOfficeId(), gl(deal, type)));
         flow.setSettledAmount(flow.getSettledAmount().add(amount));

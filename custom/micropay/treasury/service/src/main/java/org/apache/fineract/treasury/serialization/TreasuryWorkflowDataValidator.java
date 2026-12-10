@@ -194,8 +194,9 @@ public class TreasuryWorkflowDataValidator {
             validator.reset().parameter(CURRENCY_CODE_PARAM).failWithCode("no.settings.passed");
         }
         throwIfAny(errors);
-        return new SettingRequest(currencyCode.toUpperCase(), Set.copyOf(object.keySet()), inTransitGl, paymentTypeId, allowInsufficient,
-                referenceRule, sameDateRule, windowRule, windowDays, limitReferral, autoSettle, rolloverWindow, stalePriceDays);
+        return new SettingRequest(currencyCode.toUpperCase(Locale.ROOT), Set.copyOf(object.keySet()), inTransitGl, paymentTypeId,
+                allowInsufficient, referenceRule, sameDateRule, windowRule, windowDays, limitReferral, autoSettle, rolloverWindow,
+                stalePriceDays);
     }
 
     public AgentFloatRequest validateAgentFloatForCreate(final String json) {
@@ -241,12 +242,12 @@ public class TreasuryWorkflowDataValidator {
         final String type = trimmed(object, REQUEST_TYPE_PARAM);
         final BigDecimal amount = amount(object, AMOUNT_PARAM);
         final String note = trimmed(object, NOTE_PARAM);
-        validator.reset().parameter(REQUEST_TYPE_PARAM).value(type == null ? null : type.toUpperCase()).notBlank()
+        validator.reset().parameter(REQUEST_TYPE_PARAM).value(type == null ? null : type.toUpperCase(Locale.ROOT)).notBlank()
                 .isOneOfTheseStringValues(REQUEST_TYPES);
         validator.reset().parameter(AMOUNT_PARAM).value(amount).notNull().positiveAmount();
         validator.reset().parameter(NOTE_PARAM).value(note).ignoreIfNull().notExceedingLengthOf(500);
         throwIfAny(errors);
-        return new FloatRequestRequest(TreasuryFloatRequestType.valueOf(type.toUpperCase()), amount, note);
+        return new FloatRequestRequest(TreasuryFloatRequestType.valueOf(type.toUpperCase(Locale.ROOT)), amount, note);
     }
 
     private AgentFloatRequest agentFloat(final JsonObject object) {

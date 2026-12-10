@@ -35,7 +35,7 @@ public class ClientIncomeSourcesReadPlatformServiceImpl implements ClientIncomeS
 
     private static final class ClientIncomeSourceMapper implements RowMapper<ClientIncomeSourceData> {
 
-        public String schema() {
+        String schema() {
             return " cis.id AS id, cis.client_id AS clientId,"
                     + " cis.income_source_type_id AS incomeSourceTypeId, ist.code_value AS incomeSourceType,"
                     + " cis.source_of_funds_id AS sourceOfFundsId, sof.code_value AS sourceOfFunds,"

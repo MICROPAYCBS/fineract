@@ -149,7 +149,7 @@ public class ScoringAuthorityWritePlatformServiceImpl implements ScoringAuthorit
     private void validateReason(final Long reasonId) {
         final Long count = this.jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id WHERE cv.id = ? AND c.code_name = ? AND cv.is_active = ?",
-                Long.class, reasonId, OVERRIDE_REASON_CODE_NAME, Boolean.TRUE);
+                Long.class, reasonId, OVERRIDE_REASON_CODE_NAME, true);
         if (count == null || count == 0) {
             throw new ScoringConfigurationException("override.reason.unknown",
                     "Reason " + reasonId + " is not an active value of the " + OVERRIDE_REASON_CODE_NAME + " code", reasonId);

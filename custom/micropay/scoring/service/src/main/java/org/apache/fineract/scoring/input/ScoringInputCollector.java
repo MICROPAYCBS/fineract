@@ -185,12 +185,11 @@ public class ScoringInputCollector {
         final String recentTransactions = " FROM m_savings_account_transaction t JOIN m_savings_account s ON s.id = t.savings_account_id"
                 + " WHERE s.client_id = ? AND t.is_reversed = ? AND t.transaction_date >= ?";
         final BigDecimal deposits = jdbcTemplate.queryForObject(
-                "SELECT SUM(t.amount)" + recentTransactions + " AND t.transaction_type_enum = ?", BigDecimal.class, clientId, Boolean.FALSE,
-                since, SAVINGS_TRANSACTION_DEPOSIT);
+                "SELECT SUM(t.amount)" + recentTransactions + " AND t.transaction_type_enum = ?", BigDecimal.class, clientId, false, since,
+                SAVINGS_TRANSACTION_DEPOSIT);
         inputs.put(SAVINGS_MONTHLY_DEPOSITS_6M,
                 deposits == null ? BigDecimal.ZERO : deposits.divide(LOOKBACK_MONTHS, 2, RoundingMode.HALF_UP));
-        inputs.put(SAVINGS_TRANSACTIONS_6M,
-                BigDecimal.valueOf(count("SELECT COUNT(*)" + recentTransactions, clientId, Boolean.FALSE, since)));
+        inputs.put(SAVINGS_TRANSACTIONS_6M, BigDecimal.valueOf(count("SELECT COUNT(*)" + recentTransactions, clientId, false, since)));
     }
 
     private static void collectLoan(final LoanFacts loan, final Map<String, Object> inputs) {

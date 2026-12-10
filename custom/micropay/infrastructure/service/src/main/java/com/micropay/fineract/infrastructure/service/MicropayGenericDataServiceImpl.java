@@ -204,8 +204,7 @@ public class MicropayGenericDataServiceImpl implements GenericDataService {
                     columnValues.add(tmpDate == null ? null : tmpDate.toLocalDate());
                 } else if (colType == DATETIME || colType == TIMESTAMP) {
                     Object tmpDate = rs.getObject(columnName);
-                    columnValues.add(
-                            tmpDate == null ? null : (tmpDate instanceof Timestamp ? ((Timestamp) tmpDate).toLocalDateTime() : tmpDate));
+                    columnValues.add(tmpDate == null ? null : (tmpDate instanceof Timestamp ts ? ts.toLocalDateTime() : tmpDate));
                 } else {
                     columnValues.add(rs.getObject(columnName));
                 }

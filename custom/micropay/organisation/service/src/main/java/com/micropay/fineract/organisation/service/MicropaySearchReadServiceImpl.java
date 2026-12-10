@@ -441,7 +441,7 @@ public class MicropaySearchReadServiceImpl implements SearchReadService {
 
         // TODO- build the query dynamically based on selected entity types, for
         // now adding query for only loan entity.
-        public String schema(final AdHocQuerySearchConditions searchConditions, final MapSqlParameterSource params) {
+        String schema(final AdHocQuerySearchConditions searchConditions, final MapSqlParameterSource params) {
             final StringBuilder sql = new StringBuilder();
             sql.append(
                     "Select a.name as officeName, a.Product as productName, a.cnt as 'count', a.outstandingAmt as outstanding, a.percentOut as percentOut  ")

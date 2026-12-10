@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.ToIntFunction;
 import lombok.RequiredArgsConstructor;
@@ -87,7 +88,7 @@ public class TreasuryDealReadService {
         final MapSqlParameterSource params = new MapSqlParameterSource("asOf", DateUtils.getBusinessLocalDate());
         if (StringUtils.isNotBlank(filter.status())) {
             conditions.add("d.status = :status");
-            params.addValue("status", filter.status().trim().toUpperCase());
+            params.addValue("status", filter.status().trim().toUpperCase(Locale.ROOT));
         }
         if (filter.dealTypeId() != null) {
             conditions.add("d.deal_type_id = :dealTypeId");

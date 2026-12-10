@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -325,7 +326,7 @@ public class TreasuryAgentFloatWritePlatformServiceImpl implements TreasuryAgent
         json.addProperty("paymentTypeId", paymentTypeId);
         json.addProperty("receiptNumber", "TR-FLT-" + floatRequest.getId());
         json.addProperty("note",
-                "Treasury float " + floatRequest.getRequestType().name().toLowerCase() + " request " + floatRequest.getId());
+                "Treasury float " + floatRequest.getRequestType().name().toLowerCase(Locale.ROOT) + " request " + floatRequest.getId());
         final String text = json.toString();
         return JsonCommand.from(text, this.fromJsonHelper.parse(text), this.fromJsonHelper, "SAVINGSACCOUNT", savings.id(), null, null,
                 savings.clientId(), null, savings.id(), null, null, null, null, null, null, null);

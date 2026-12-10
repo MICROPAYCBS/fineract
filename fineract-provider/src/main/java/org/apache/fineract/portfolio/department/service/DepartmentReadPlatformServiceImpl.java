@@ -36,7 +36,7 @@ public class DepartmentReadPlatformServiceImpl implements DepartmentReadPlatform
 
     private static final class DepartmentMapper implements RowMapper<DepartmentData> {
 
-        public String schema() {
+        String schema() {
             return " d.id AS id, d.department_code AS departmentCode, d.department_name AS departmentName,"
                     + " d.office_id AS officeId, o.name AS officeName, d.active AS active FROM m_department d"
                     + " LEFT JOIN m_office o ON o.id = d.office_id";

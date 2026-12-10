@@ -9,6 +9,8 @@
  */
 package com.micropay.fraud.engine.rule;
 
+import com.google.errorprone.annotations.FormatMethod;
+import com.google.errorprone.annotations.FormatString;
 import com.micropay.fraud.engine.config.FraudEngineProperties.Rules;
 import com.micropay.fraud.engine.event.TransactionEvent;
 import com.micropay.fraud.engine.event.TransactionKind;
@@ -162,7 +164,8 @@ public class FraudRules {
         return event.amount().compareTo(config.materialAmountFor(event.currency())) >= 0;
     }
 
-    private static Optional<RuleHit> hit(String code, int score, String detail, Object... args) {
+    @FormatMethod
+    private static Optional<RuleHit> hit(String code, int score, @FormatString String detail, Object... args) {
         return Optional.of(new RuleHit(code, score, String.format(Locale.ROOT, detail, args)));
     }
 

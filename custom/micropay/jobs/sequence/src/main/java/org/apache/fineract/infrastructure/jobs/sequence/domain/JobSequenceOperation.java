@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.infrastructure.jobs.sequence.domain;
 
+import java.util.Locale;
 import java.util.Set;
 
 public enum JobSequenceOperation {
@@ -18,10 +19,10 @@ public enum JobSequenceOperation {
     private static final Set<String> ALLOWED = Set.of(ADVANCE_BUSINESS_DATE.name());
 
     public static JobSequenceOperation fromString(final String value) {
-        return JobSequenceOperation.valueOf(value.trim().toUpperCase());
+        return JobSequenceOperation.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 
     public static boolean isAllowed(final String value) {
-        return value != null && ALLOWED.contains(value.trim().toUpperCase());
+        return value != null && ALLOWED.contains(value.trim().toUpperCase(Locale.ROOT));
     }
 }

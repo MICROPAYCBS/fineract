@@ -32,7 +32,7 @@ public class IndustryReadPlatformServiceImpl implements IndustryReadPlatformServ
 
     private static final class IndustryMapper implements RowMapper<IndustryData> {
 
-        public String schema() {
+        String schema() {
             return " i.id AS id, i.industry_code AS industryCode, i.industry_name AS industryName, i.description AS description,"
                     + " i.sector_id AS sectorId, s.sector_name AS sectorName, i.regulatory_code AS regulatoryCode,"
                     + " i.risk_level AS riskLevel, i.aml_risk_level AS amlRiskLevel, i.credit_risk_level AS creditRiskLevel,"

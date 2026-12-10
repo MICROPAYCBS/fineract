@@ -381,7 +381,7 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
             if (onlyManualEntries) {
                 sqlBuilder.append(whereClose).append(" journalEntry.manual_entry = ?");
                 whereClose = " and ";
-                objectArray[arrayPos] = Boolean.TRUE;
+                objectArray[arrayPos] = true;
                 arrayPos = arrayPos + 1;
             }
         }

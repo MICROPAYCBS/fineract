@@ -34,7 +34,7 @@ public class CustomerClassReadPlatformServiceImpl implements CustomerClassReadPl
 
     private static final class CustomerClassMapper implements RowMapper<CustomerClassData> {
 
-        public String schema() {
+        String schema() {
             return " cc.id AS id, cc.class_code AS classCode, cc.class_name AS className, cc.description AS description,"
                     + " cc.legal_form_enum AS legalFormId, cc.customer_type AS customerType, cc.risk_level AS riskLevel,"
                     + " cc.kyc_level AS kycLevel, cc.loan_eligible AS loanEligibleFlag, cc.restriction_id AS restrictionId,"

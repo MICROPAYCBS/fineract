@@ -17,6 +17,7 @@ import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -303,7 +304,7 @@ public class TreasurySetupService implements TreasuryRuleSetActivationHook {
 
     private ClientType clientType(final JsonObject body) {
         final JsonElement value = body.get(CLIENT_TYPE_PARAM);
-        final String text = value == null || value.isJsonNull() ? null : value.getAsString().trim().toUpperCase();
+        final String text = value == null || value.isJsonNull() ? null : value.getAsString().trim().toUpperCase(Locale.ROOT);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource("TREASURYSETUP");
         v.reset().parameter(CLIENT_TYPE_PARAM).value(text).notBlank()

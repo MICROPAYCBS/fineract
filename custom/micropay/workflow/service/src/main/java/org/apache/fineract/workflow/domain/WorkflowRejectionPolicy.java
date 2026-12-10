@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.workflow.domain;
 
+import java.util.Locale;
+
 /**
  * Determines when a stage is considered rejected: on the first rejection (ANY), only when every eligible approver has
  * rejected (ALL), or when a configured number of rejections has accumulated (THRESHOLD).
@@ -20,6 +22,6 @@ public enum WorkflowRejectionPolicy {
     THRESHOLD;
 
     public static WorkflowRejectionPolicy fromString(final String value) {
-        return WorkflowRejectionPolicy.valueOf(value.trim().toUpperCase());
+        return WorkflowRejectionPolicy.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

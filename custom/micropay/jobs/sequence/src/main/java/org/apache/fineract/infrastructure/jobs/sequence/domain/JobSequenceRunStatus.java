@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.infrastructure.jobs.sequence.domain;
 
+import java.util.Locale;
+
 public enum JobSequenceRunStatus {
 
     RUNNING, //
@@ -19,6 +21,6 @@ public enum JobSequenceRunStatus {
     SKIPPED;
 
     public static JobSequenceRunStatus fromString(final String value) {
-        return JobSequenceRunStatus.valueOf(value.trim().toUpperCase());
+        return JobSequenceRunStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

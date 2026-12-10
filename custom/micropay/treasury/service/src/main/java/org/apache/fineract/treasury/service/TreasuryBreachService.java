@@ -14,6 +14,7 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -138,7 +139,7 @@ public class TreasuryBreachService {
     private static void filter(final StringBuilder sql, final MapSqlParameterSource params, final String column, final String value) {
         if (value != null && !value.isBlank()) {
             sql.append(" AND ").append(column).append(" = :").append(column);
-            params.addValue(column, value.trim().toUpperCase());
+            params.addValue(column, value.trim().toUpperCase(Locale.ROOT));
         }
     }
 

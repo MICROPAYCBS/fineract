@@ -586,7 +586,7 @@ public class TreasuryReconciliationWriteService {
         final List<Long> ids = this.jdbcTemplate.queryForList(
                 "SELECT cv.id FROM m_code_value cv JOIN m_code c ON c.id = cv.code_id" + " WHERE c.code_name = ? AND cv.is_active = ? AND "
                         + (byId ? "cv.id = ?" : "UPPER(cv.code_value) = UPPER(?)"),
-                Long.class, RECON_EXPLANATION_CODE, Boolean.TRUE, byId ? Long.valueOf(reasonCode) : reasonCode);
+                Long.class, RECON_EXPLANATION_CODE, true, byId ? Long.valueOf(reasonCode) : reasonCode);
         if (ids.isEmpty()) {
             throw new TreasuryWorkflowException(RECON, "reason.unknown",
                     "Explanation reason " + reasonCode + " is not an active value of code " + RECON_EXPLANATION_CODE, reasonCode);

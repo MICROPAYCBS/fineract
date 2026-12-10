@@ -109,7 +109,7 @@ public class ErasureBlockService {
         openAccounts(id).ifPresent(blocks::add);
         final List<String> guaranteed = jdbcTemplate.queryForList("SELECT DISTINCT l.account_no FROM m_guarantor g JOIN m_loan l "
                 + "ON l.id = g.loan_id WHERE g.type_enum = 1 AND g.entity_id = ? AND g.is_active = ? AND l.loan_status_id NOT IN ("
-                + LOAN_CLOSED + ") ORDER BY l.account_no", String.class, id, Boolean.TRUE);
+                + LOAN_CLOSED + ") ORDER BY l.account_no", String.class, id, true);
         if (!guaranteed.isEmpty()) {
             blocks.add(new ErasureBlock("GUARANTOR", "The customer guarantees " + plural(guaranteed.size(), "loan") + " that "
                     + (guaranteed.size() == 1 ? "is" : "are") + " not closed: " + String.join(", ", guaranteed) + "."));

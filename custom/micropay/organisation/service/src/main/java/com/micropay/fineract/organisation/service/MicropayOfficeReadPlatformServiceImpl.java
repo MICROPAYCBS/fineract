@@ -73,7 +73,7 @@ public class MicropayOfficeReadPlatformServiceImpl implements OfficeReadPlatform
 
     private static final class OfficeMapper implements RowMapper<OfficeData> {
 
-        public String officeSchema() {
+        String officeSchema() {
             return " o.id as id, o.name as name, " + nameDecoratedBaseOnHierarchy
                     + " as nameDecorated, o.external_id as externalId, o.opening_date as openingDate, o.hierarchy as hierarchy, parent.id as parentId, parent.name as parentName,"
                     + " oe.office_code as officeCode, oe.branch_type as branchType, oe.region_code as regionCode, oe.address as address,"
@@ -117,7 +117,7 @@ public class MicropayOfficeReadPlatformServiceImpl implements OfficeReadPlatform
 
     private static final class OfficeDropdownMapper implements RowMapper<OfficeData> {
 
-        public String schema() {
+        String schema() {
             return " o.id as id, " + nameDecoratedBaseOnHierarchy + " as nameDecorated, o.name as name from m_office o ";
         }
 
@@ -140,7 +140,7 @@ public class MicropayOfficeReadPlatformServiceImpl implements OfficeReadPlatform
             this.sqlGenerator = sqlGenerator;
         }
 
-        public String schema() {
+        String schema() {
             return " ot.id as id, ot.transaction_date as transactionDate, ot.from_office_id as fromOfficeId, fromoff.name as fromOfficeName, "
                     + " ot.to_office_id as toOfficeId, tooff.name as toOfficeName, ot.transaction_amount as transactionAmount, ot.description as description, "
                     + " ot.currency_code as currencyCode, rc.decimal_places as currencyDigits, rc.currency_multiplesof as inMultiplesOf, "

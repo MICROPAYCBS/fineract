@@ -180,7 +180,7 @@ public class MicropayAppUserReadPlatformServiceImpl implements AppUserReadPlatfo
             return user;
         }
 
-        public String schema() {
+        String schema() {
             return " u.id as id, u.username as username, u.firstname as firstname, u.lastname as lastname, u.email as email, u.password_never_expires as passwordNeverExpires, "
                     + " u.totp_enabled as totpEnabled, u.office_id as officeId, o.name as officeName, " + LinkedStaffMapper.SCHEMA
                     + " from m_appuser u "
@@ -223,12 +223,12 @@ public class MicropayAppUserReadPlatformServiceImpl implements AppUserReadPlatfo
             return AppUserData.dropdown(id, username);
         }
 
-        public String schema() {
+        String schema() {
             return " u.id as id, u.username as username from m_appuser u "
                     + " join m_office o on o.id = u.office_id where o.hierarchy like ? and u.is_deleted=false order by u.username";
         }
 
-        public String allUsersSchema() {
+        String allUsersSchema() {
             return " u.id as id, u.username as username from m_appuser u where u.is_deleted=false order by u.username";
         }
     }

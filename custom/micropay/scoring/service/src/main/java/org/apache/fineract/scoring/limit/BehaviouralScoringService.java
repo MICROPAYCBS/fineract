@@ -68,7 +68,7 @@ public class BehaviouralScoringService {
         final List<Object> args = new ArrayList<>(List.of(CLIENT_STATUS_ACTIVE));
         if (policy.isStaffOnly()) {
             sql.append(" AND is_staff = ?");
-            args.add(Boolean.TRUE);
+            args.add(true);
         }
         if (policy.getOfficeId() != null) {
             sql.append(" AND office_id = ?");

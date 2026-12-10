@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.apache.fineract.accounting.common.AccountingConstants.FinancialActivity;
 import org.apache.fineract.accounting.financialactivityaccount.domain.FinancialActivityAccount;
 import org.apache.fineract.accounting.financialactivityaccount.domain.FinancialActivityAccountRepository;
@@ -367,7 +368,7 @@ public class CashPayoutService {
     }
 
     private void requireInScope(AppUser user, Office office) {
-        if (office == null || !StringUtils.startsWith(office.getHierarchy(), hierarchy(user))) {
+        if (office == null || !Strings.CS.startsWith(office.getHierarchy(), hierarchy(user))) {
             throw new GeneralPlatformDomainRuleException("error.msg.cash.payout.office.out.of.scope",
                     "This cashier belongs to an office you do not have access to.");
         }

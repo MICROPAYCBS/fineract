@@ -9,12 +9,14 @@
  */
 package org.apache.fineract.workflow.domain;
 
+import java.util.Locale;
+
 public enum WorkflowExpiryPeriodUnit {
 
     HOURS, //
     DAYS;
 
     public static WorkflowExpiryPeriodUnit fromString(final String value) {
-        return WorkflowExpiryPeriodUnit.valueOf(value.trim().toUpperCase());
+        return WorkflowExpiryPeriodUnit.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

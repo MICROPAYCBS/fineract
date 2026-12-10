@@ -33,7 +33,7 @@ public class ClientComplianceProfileReadPlatformServiceImpl implements ClientCom
 
     private static final class ClientComplianceProfileMapper implements RowMapper<ClientComplianceProfileData> {
 
-        public String schema() {
+        String schema() {
             return " ccp.id AS id, ccp.client_id AS clientId," + " ccp.has_other_bank_accounts AS hasOtherBankAccountsFlag,"
                     + " ccp.is_pep AS isPepFlag, ccp.pep_position AS pepPosition," + " ccp.pep_relative_name AS pepRelativeName,"
                     + " ccp.us_citizen_or_resident AS usCitizenOrResidentFlag," + " ccp.fatca_registered AS fatcaRegisteredFlag,"
@@ -56,7 +56,7 @@ public class ClientComplianceProfileReadPlatformServiceImpl implements ClientCom
 
     private static final class ClientOtherBankAccountMapper implements RowMapper<ClientOtherBankAccountData> {
 
-        public String schema() {
+        String schema() {
             return " oba.id AS id, oba.client_id AS clientId, oba.bank_name AS bankName,"
                     + " oba.branch_name AS branchName, oba.account_number AS accountNumber, oba.display_order AS displayOrder"
                     + " FROM m_client_other_bank_account oba";

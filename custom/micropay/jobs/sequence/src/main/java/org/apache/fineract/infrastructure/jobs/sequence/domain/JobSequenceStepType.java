@@ -9,12 +9,14 @@
  */
 package org.apache.fineract.infrastructure.jobs.sequence.domain;
 
+import java.util.Locale;
+
 public enum JobSequenceStepType {
 
     SCHEDULER_JOB, //
     OPERATION;
 
     public static JobSequenceStepType fromString(final String value) {
-        return JobSequenceStepType.valueOf(value.trim().toUpperCase());
+        return JobSequenceStepType.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.workflow.domain;
 
+import java.util.Locale;
+
 public enum WorkflowInstanceStatus {
 
     IN_PROGRESS, //
@@ -17,6 +19,6 @@ public enum WorkflowInstanceStatus {
     RETURNED;
 
     public static WorkflowInstanceStatus fromString(final String value) {
-        return WorkflowInstanceStatus.valueOf(value.trim().toUpperCase());
+        return WorkflowInstanceStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

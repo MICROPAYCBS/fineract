@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.workflow.domain;
 
+import java.util.Locale;
+
 public enum WorkflowStageType {
 
     REVIEW, //
@@ -16,6 +18,6 @@ public enum WorkflowStageType {
     VERIFICATION;
 
     public static WorkflowStageType fromString(final String value) {
-        return WorkflowStageType.valueOf(value.trim().toUpperCase());
+        return WorkflowStageType.valueOf(value.trim().toUpperCase(Locale.ROOT));
     }
 }

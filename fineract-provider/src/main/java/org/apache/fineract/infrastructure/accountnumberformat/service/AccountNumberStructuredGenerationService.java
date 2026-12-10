@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.infrastructure.accountnumberformat.service;
 
+import java.util.Locale;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.accountnumberformat.data.AccountNumberGenerationContext;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.AccountNumberFormat;
@@ -161,7 +162,7 @@ public class AccountNumberStructuredGenerationService {
         if (StringUtils.isBlank(shortName)) {
             return "00";
         }
-        return shortName.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+        return shortName.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
     }
 
     private String resolveClientTypeCode(final CodeValue clientType) {
@@ -175,7 +176,7 @@ public class AccountNumberStructuredGenerationService {
         if (StringUtils.isBlank(clientTypeLabel)) {
             return "0";
         }
-        final String normalized = clientTypeLabel.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+        final String normalized = clientTypeLabel.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
         return normalized.isEmpty() ? "0" : normalized.substring(0, 1);
     }
 }

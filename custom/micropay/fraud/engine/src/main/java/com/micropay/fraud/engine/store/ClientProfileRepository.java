@@ -115,12 +115,11 @@ public class ClientProfileRepository {
      */
     public void markRiskSignalsChanged(String tenantId, Long clientId, Instant at) {
         final int updated = jdbcTemplate.update(
-                "UPDATE fe_client_profile SET risk_signals_changed = ? WHERE tenant_id = ? AND client_id = ?", Boolean.TRUE, tenantId,
-                clientId);
+                "UPDATE fe_client_profile SET risk_signals_changed = ? WHERE tenant_id = ? AND client_id = ?", true, tenantId, clientId);
         if (updated == 0) {
             jdbcTemplate.update(
                     "INSERT INTO fe_client_profile (tenant_id, client_id, updated_at, risk_signals_changed) VALUES (?, ?, ?, ?)", tenantId,
-                    clientId, Timestamp.from(at), Boolean.TRUE);
+                    clientId, Timestamp.from(at), true);
         }
     }
 
@@ -130,12 +129,12 @@ public class ClientProfileRepository {
     public List<ClientKey> findRiskSignalsChanged(int limit) {
         return jdbcTemplate.query(
                 "SELECT tenant_id, client_id FROM fe_client_profile WHERE risk_signals_changed = ? ORDER BY tenant_id, client_id LIMIT ?",
-                (rs, rowNum) -> new ClientKey(rs.getString("tenant_id"), rs.getLong("client_id")), Boolean.TRUE, limit);
+                (rs, rowNum) -> new ClientKey(rs.getString("tenant_id"), rs.getLong("client_id")), true, limit);
     }
 
     public void clearRiskSignalsChanged(String tenantId, Long clientId) {
-        jdbcTemplate.update("UPDATE fe_client_profile SET risk_signals_changed = ? WHERE tenant_id = ? AND client_id = ?", Boolean.FALSE,
-                tenantId, clientId);
+        jdbcTemplate.update("UPDATE fe_client_profile SET risk_signals_changed = ? WHERE tenant_id = ? AND client_id = ?", false, tenantId,
+                clientId);
     }
 
     private static ScreeningSubject subject(ResultSet rs) throws SQLException {

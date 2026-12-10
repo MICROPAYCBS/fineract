@@ -118,7 +118,7 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
 
     private static final class AuditMapper implements RowMapper<AuditData> {
 
-        public String schema(final boolean includeJson, final String hierarchy) {
+        String schema(final boolean includeJson, final String hierarchy) {
 
             String commandAsJsonString = "";
             if (includeJson) {
@@ -537,7 +537,7 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
             return new ProcessingResultLookup(id, status);
         }
 
-        public String schema() {
+        String schema() {
             return " select enum_id as id, enum_value as status from r_enum_value where enum_name = 'processing_result_enum' "
                     + " order by enum_id";
         }

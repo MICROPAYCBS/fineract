@@ -53,7 +53,7 @@ public class ClientContactReadPlatformServiceImpl implements ClientContactReadPl
 
     private static final class ClientContactMapper implements RowMapper<ClientContactData> {
 
-        public String schema() {
+        String schema() {
             return " cc.id AS id, cc.client_id AS clientId, cc.contact_type_id AS contactTypeId, ct.type_code AS contactTypeCode,"
                     + " ct.type_name AS contactTypeName, ct.example AS example, ct.validation_regex AS validationRegex,"
                     + " ct.mandatory_ind AS mandatoryInd, cc.contact_value AS contactValue, cc.is_primary AS isPrimary"

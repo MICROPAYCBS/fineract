@@ -155,7 +155,7 @@ public class MicropaySavingsProductReadPlatformServiceImpl implements SavingsPro
             this.schemaSql = sqlBuilder.toString();
         }
 
-        public String schema() {
+        String schema() {
             return this.schemaSql;
         }
 
@@ -256,7 +256,7 @@ public class MicropaySavingsProductReadPlatformServiceImpl implements SavingsPro
 
     private static final class SavingProductLookupMapper implements RowMapper<SavingsProductData> {
 
-        public String schema() {
+        String schema() {
             return " sp.id as id, sp.name as name from m_savings_product sp";
         }
 
