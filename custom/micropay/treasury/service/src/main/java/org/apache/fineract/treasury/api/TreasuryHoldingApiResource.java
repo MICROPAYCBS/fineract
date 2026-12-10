@@ -20,6 +20,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.Consumes;
@@ -90,6 +91,7 @@ public class TreasuryHoldingApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Enter prices", description = "One price (instrumentId, priceDate, cleanPrice and/or yield, optional source MANUAL, BOU_AUCTION, BOU_SECONDARY, OTHER) or several under prices; a price for an instrument and date already priced replaces it")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryHoldingApiResourceSwagger.PostTreasuryPricesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createPrices(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return command(TREASURY_PRICE_RESOURCE_NAME, "CREATE", "/treasury/prices", apiRequestBodyAsJson);
@@ -110,6 +112,7 @@ public class TreasuryHoldingApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Set the parameters of a rating and stage", description = "ratingCode (a counterparty rating, or DEFAULT), stage (1-3), pd12Month, pdLifetime, lgd (percent)")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryHoldingApiResourceSwagger.PutTreasuryEclParametersRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult updateEclParameter(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return command(TREASURY_ECL_PARAMETER_RESOURCE_NAME, "UPDATE", "/treasury/ecl-parameters", apiRequestBodyAsJson);

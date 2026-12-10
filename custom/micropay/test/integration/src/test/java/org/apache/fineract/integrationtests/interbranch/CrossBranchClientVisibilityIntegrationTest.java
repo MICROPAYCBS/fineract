@@ -9,11 +9,15 @@
  */
 package org.apache.fineract.integrationtests.interbranch;
 
+import static org.apache.fineract.client.feign.util.FeignCalls.fail;
+
+import com.micropay.fineract.integrationtests.MicropayFeignClientHelper;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.GetClientsClientIdResponse;
-import org.apache.fineract.client.models.GetOfficesResponse;
 import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
 import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.client.models.PostClientsResponse;
@@ -22,44 +26,45 @@ import org.apache.fineract.client.models.PostRolesRequest;
 import org.apache.fineract.client.models.PostUsersRequest;
 import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
 import org.apache.fineract.client.models.PutRolesRoleIdPermissionsRequest;
-import org.apache.fineract.client.util.Calls;
-import org.apache.fineract.client.util.FineractClient;
 import org.apache.fineract.infrastructure.interbranch.api.CrossBranchServicingConstants;
 import org.apache.fineract.integrationtests.ConfigProperties;
-import org.apache.fineract.integrationtests.client.IntegrationTest;
+import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignOfficeHelper;
 import org.apache.fineract.integrationtests.common.ClientHelper;
-import org.apache.fineract.integrationtests.common.OfficeHelper;
+import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import retrofit2.Response;
 
 /**
  * Verifies Micropay cross-branch client visibility: a cashier at branch A can view a client whose home office is branch
  * B when cross-branch servicing is enabled and the user has the view permission.
  */
-public class CrossBranchClientVisibilityIntegrationTest extends IntegrationTest {
+public class CrossBranchClientVisibilityIntegrationTest extends FeignIntegrationTest {
 
     private static final String CASHIER_PASSWORD = "A1b2c3d4e5f$";
     private static final LocalDate OFFICE_OPENING_DATE = LocalDate.of(2007, 7, 1);
 
-    private OfficeHelper officeHelper;
+    private FeignOfficeHelper officeHelper;
+    private MicropayFeignClientHelper clientHelper;
 
     @BeforeAll
     void requireFineractServerAndCrossBranchConfig() {
-        final Response<GetOfficesResponse> officeResponse = Calls.executeU(fineractClient().offices.retrieveOffice(1L));
-        if (officeResponse.code() != 200) {
-            throw new AssertionError("Fineract API is not available at " + backendApiUrl() + " (HTTP " + officeResponse.code() + "). "
+        try {
+            ok(() -> fineractClient().offices().retrieveOffice(FeignOfficeHelper.HEAD_OFFICE_ID));
+        } catch (CallFailedRuntimeException e) {
+            throw new AssertionError("Fineract API is not available at " + backendApiUrl() + " (HTTP " + e.getStatus() + "). "
                     + "Run without -PcargoDisabled so Gradle starts Tomcat, or start your own instance and set BACKEND_PROTOCOL, "
-                    + "BACKEND_HOST, BACKEND_PORT to match (default https://localhost:8443/fineract-provider/api/).");
+                    + "BACKEND_HOST, BACKEND_PORT to match (default https://localhost:8443/fineract-provider/api/).", e);
         }
         ensureCrossBranchServicingEnabled();
     }
 
     @BeforeEach
     void setup() {
-        officeHelper = new OfficeHelper();
+        officeHelper = new FeignOfficeHelper(fineractClient());
+        clientHelper = new MicropayFeignClientHelper(fineractClient());
     }
 
     @Test
@@ -67,14 +72,13 @@ public class CrossBranchClientVisibilityIntegrationTest extends IntegrationTest 
         final PostOfficesResponse branchA = officeHelper.createOffice(OFFICE_OPENING_DATE);
         final PostOfficesResponse branchB = officeHelper.createOffice(OFFICE_OPENING_DATE);
 
-        final PostClientsRequest clientRequest = ClientHelper.defaultClientCreationRequest();
-        clientRequest.setOfficeId(branchB.getOfficeId());
-        final PostClientsResponse branchBClient = ClientHelper.createClient(clientRequest);
+        final PostClientsResponse branchBClient = createClientAtOffice(branchB.getOfficeId());
 
-        final FineractClient cashierClient = createCashierClient(branchA.getOfficeId(),
+        final FineractFeignClient cashierClient = createCashierClient(branchA.getOfficeId(),
                 Map.of("READ_CLIENT", true, CrossBranchServicingConstants.VIEW_OTHER_BRANCH_CLIENT_PERMISSION, true));
 
-        final GetClientsClientIdResponse retrieved = ok(cashierClient.clients.retrieveOneClient(branchBClient.getClientId(), false));
+        final GetClientsClientIdResponse retrieved = ok(
+                () -> cashierClient.clients().retrieveOneClient(branchBClient.getClientId(), Boolean.FALSE));
 
         assertThat(retrieved.getId()).isEqualTo(branchBClient.getClientId());
         assertThat(retrieved.getOfficeId()).isEqualTo(branchB.getOfficeId());
@@ -85,49 +89,56 @@ public class CrossBranchClientVisibilityIntegrationTest extends IntegrationTest 
         final PostOfficesResponse branchA = officeHelper.createOffice(OFFICE_OPENING_DATE);
         final PostOfficesResponse branchB = officeHelper.createOffice(OFFICE_OPENING_DATE);
 
-        final PostClientsRequest clientRequest = ClientHelper.defaultClientCreationRequest();
-        clientRequest.setOfficeId(branchB.getOfficeId());
-        final PostClientsResponse branchBClient = ClientHelper.createClient(clientRequest);
+        final PostClientsResponse branchBClient = createClientAtOffice(branchB.getOfficeId());
 
-        final FineractClient cashierClient = createCashierClient(branchA.getOfficeId(), Map.of("READ_CLIENT", true));
+        final FineractFeignClient cashierClient = createCashierClient(branchA.getOfficeId(), Map.of("READ_CLIENT", true));
 
-        final Response<GetClientsClientIdResponse> response = Calls
-                .executeU(cashierClient.clients.retrieveOneClient(branchBClient.getClientId(), false));
+        final CallFailedRuntimeException failure = fail(
+                () -> cashierClient.clients().retrieveOneClient(branchBClient.getClientId(), Boolean.FALSE));
 
-        assertThat(response.code()).isEqualTo(404);
+        assertThat(failure.getStatus()).isEqualTo(404);
     }
 
-    private FineractClient createCashierClient(final Long branchOfficeId, final Map<String, Boolean> permissions) {
+    private PostClientsResponse createClientAtOffice(final Long officeId) {
+        final PostClientsRequest clientRequest = ClientHelper.defaultClientCreationRequest();
+        clientRequest.setOfficeId(officeId);
+        return clientHelper.createClient(clientRequest);
+    }
+
+    private FineractFeignClient createCashierClient(final Long branchOfficeId, final Map<String, Boolean> permissions) {
         final String roleName = Utils.uniqueRandomStringGenerator("TEST_ROLE_", 10);
         final Long roleId = ok(
-                fineractClient().roles.createRole(new PostRolesRequest().name(roleName).description("Cross-branch test role")))
+                () -> fineractClient().roles().createRole(new PostRolesRequest().name(roleName).description("Cross-branch test role")))
                 .getResourceId();
 
         final PutRolesRoleIdPermissionsRequest permissionsRequest = new PutRolesRoleIdPermissionsRequest();
         permissions.forEach(permissionsRequest::putPermissionsItem);
-        ok(fineractClient().roles.updateRolePermissions(roleId, permissionsRequest));
+        ok(() -> fineractClient().roles().updateRolePermissions(roleId, permissionsRequest));
 
         final String cashierUsername = Utils.uniqueRandomStringGenerator("cashier_", 8);
-        ok(fineractClient().users.createUser(new PostUsersRequest().username(cashierUsername).password(CASHIER_PASSWORD)
-                .repeatPassword(CASHIER_PASSWORD).firstname("Branch").lastname("Cashier").email(cashierUsername + "@test.example.org")
-                .officeId(branchOfficeId).roles(List.of(roleId)).sendPasswordToEmail(false)));
+        ok(() -> fineractClient().users()
+                .createUser(new PostUsersRequest().username(cashierUsername).password(CASHIER_PASSWORD).repeatPassword(CASHIER_PASSWORD)
+                        .firstname("Branch").lastname("Cashier").email(cashierUsername + "@test.example.org").officeId(branchOfficeId)
+                        .roles(List.of(roleId)).sendPasswordToEmail(false)));
 
-        return newFineractClient(cashierUsername, CASHIER_PASSWORD);
+        return FineractFeignClientHelper.createNewFineractFeignClient(cashierUsername, CASHIER_PASSWORD);
     }
 
     private void ensureCrossBranchServicingEnabled() {
-        final Response<GlobalConfigurationPropertyData> configResponse = Calls.executeU(
-                fineractClient().globalConfigurations.retrieveOneByName(CrossBranchServicingConstants.ENABLE_CROSS_BRANCH_SERVICING));
-        if (configResponse.code() == 404) {
-            throw new AssertionError("Micropay configuration '" + CrossBranchServicingConstants.ENABLE_CROSS_BRANCH_SERVICING
-                    + "' was not found. Ensure tenant migrations 3042 and 3055 have been applied.");
+        final String name = CrossBranchServicingConstants.ENABLE_CROSS_BRANCH_SERVICING;
+        final GlobalConfigurationPropertyData config;
+        try {
+            config = ok(() -> fineractClient().globalConfiguration().retrieveOneByName(name));
+        } catch (CallFailedRuntimeException e) {
+            if (e.getStatus() == 404) {
+                throw new AssertionError(
+                        "Micropay configuration '" + name + "' was not found. Ensure tenant migrations 3042 and 3055 have been applied.",
+                        e);
+            }
+            throw new AssertionError("Could not read '" + name + "' (HTTP " + e.getStatus() + ").", e);
         }
-        if (configResponse.code() != 200 || configResponse.body() == null) {
-            throw new AssertionError("Could not read '" + CrossBranchServicingConstants.ENABLE_CROSS_BRANCH_SERVICING + "' (HTTP "
-                    + configResponse.code() + ").");
-        }
-        if (!Boolean.TRUE.equals(configResponse.body().getEnabled())) {
-            ok(fineractClient().globalConfigurations.updateConfigurationByName(CrossBranchServicingConstants.ENABLE_CROSS_BRANCH_SERVICING,
+        if (!Boolean.TRUE.equals(config.getEnabled())) {
+            ok(() -> fineractClient().globalConfiguration().updateConfigurationByName(name,
                     new PutGlobalConfigurationsRequest().enabled(true)));
         }
     }

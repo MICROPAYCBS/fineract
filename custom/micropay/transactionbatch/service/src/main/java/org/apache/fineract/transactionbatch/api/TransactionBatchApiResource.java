@@ -19,6 +19,12 @@ import static org.apache.fineract.transactionbatch.api.TransactionBatchApiConsta
 import static org.apache.fineract.transactionbatch.api.TransactionBatchApiConstants.MODULE_ENABLED_PROPERTY;
 
 import com.micropay.fineract.platform.command.MicropayCommandWrapperBuilder;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
@@ -69,6 +75,7 @@ public class TransactionBatchApiResource {
     @GET
     @Path("template")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "retrieveTransactionBatchTemplate", summary = "Options for creating a transaction batch")
     public TransactionBatchTemplateData template() {
         return this.reads.template();
     }
@@ -76,6 +83,7 @@ public class TransactionBatchApiResource {
     @GET
     @Path("settings")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "retrieveTransactionBatchSettings", summary = "Transaction batch settings")
     public TransactionBatchSettingsData settings() {
         return this.reads.settings();
     }
@@ -84,6 +92,7 @@ public class TransactionBatchApiResource {
     @Path("settings")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "updateTransactionBatchSettings", summary = "Update the transaction batch settings")
     public CommandProcessingResult updateSettings(final String body) {
         return this.commands
                 .logCommandSource(new MicropayCommandWrapperBuilder().updateTransactionBatchSettings().withJson(json(body)).build());
@@ -92,6 +101,7 @@ public class TransactionBatchApiResource {
     @GET
     @Path("accounts")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "searchTransactionBatchAccounts", summary = "Accounts a batch line can post to")
     public List<TransactionBatchAccountData> accounts(@QueryParam("search") final String search,
             @QueryParam("currencyCode") final String currencyCode, @QueryParam("batchId") final Long batchId) {
         return this.reads.accounts(search, currencyCode, batchId);
@@ -99,6 +109,7 @@ public class TransactionBatchApiResource {
 
     @GET
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "searchTransactionBatches", summary = "Search transaction batches")
     public TransactionBatchPageData search(@QueryParam("officeId") final Long officeId, @QueryParam("createdBy") final Long createdBy,
             @QueryParam("batchNumber") final Long batchNumber, @QueryParam("code") final String code,
             @QueryParam("fromDate") final String fromDate, @QueryParam("toDate") final String toDate,
@@ -111,13 +122,17 @@ public class TransactionBatchApiResource {
     @POST
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    public CommandProcessingResult create(final String body) {
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TransactionBatchApiResourceSwagger.PostTransactionBatchesRequest.class)))
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
+    @Operation(operationId = "createTransactionBatch", summary = "Create a transaction batch")
+    public CommandProcessingResult create(@Parameter(hidden = true) final String body) {
         return this.commands.logCommandSource(new MicropayCommandWrapperBuilder().createTransactionBatch().withJson(json(body)).build());
     }
 
     @GET
     @Path("{batchId}")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "retrieveTransactionBatch", summary = "Retrieve a transaction batch")
     public TransactionBatchData retrieve(@PathParam("batchId") final Long batchId, @QueryParam("associations") final String associations) {
         return this.reads.retrieveOne(batchId, associations);
     }
@@ -126,6 +141,7 @@ public class TransactionBatchApiResource {
     @Path("{batchId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "updateTransactionBatch", summary = "Update a transaction batch")
     public CommandProcessingResult update(@PathParam("batchId") final Long batchId, final String body) {
         return this.commands
                 .logCommandSource(new MicropayCommandWrapperBuilder().updateTransactionBatch(batchId).withJson(json(body)).build());
@@ -134,6 +150,7 @@ public class TransactionBatchApiResource {
     @DELETE
     @Path("{batchId}")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "deleteTransactionBatch", summary = "Delete a transaction batch")
     public CommandProcessingResult delete(@PathParam("batchId") final Long batchId) {
         return this.commands.logCommandSource(new MicropayCommandWrapperBuilder().deleteTransactionBatch(batchId).withJson("{}").build());
     }
@@ -142,8 +159,12 @@ public class TransactionBatchApiResource {
     @Path("{batchId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    public CommandProcessingResult command(@PathParam("batchId") final Long batchId, @QueryParam("command") final String command,
-            final String body) {
+    @RequestBody(required = false, content = @Content(schema = @Schema(implementation = TransactionBatchApiResourceSwagger.PostTransactionBatchesBatchIdRequest.class)))
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
+    @Operation(operationId = "actOnTransactionBatch", summary = "Copy or submit a transaction batch")
+    public CommandProcessingResult command(@PathParam("batchId") final Long batchId,
+            @QueryParam("command") @Parameter(description = "copy or submit", required = true) final String command,
+            @Parameter(hidden = true) final String body) {
         final MicropayCommandWrapperBuilder builder = new MicropayCommandWrapperBuilder();
         if (COMMAND_COPY.equalsIgnoreCase(command)) {
             return this.commands.logCommandSource(builder.copyTransactionBatch(batchId).withJson(json(body)).build());
@@ -157,6 +178,7 @@ public class TransactionBatchApiResource {
     @GET
     @Path("{batchId}/summary")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "retrieveTransactionBatchSummary", summary = "Totals of a transaction batch")
     public List<TransactionBatchSummaryData> summary(@PathParam("batchId") final Long batchId) {
         return this.reads.summary(batchId);
     }
@@ -164,6 +186,7 @@ public class TransactionBatchApiResource {
     @GET
     @Path("{batchId}/items")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "retrieveTransactionBatchItems", summary = "Lines of a transaction batch")
     public List<TransactionBatchItemData> items(@PathParam("batchId") final Long batchId) {
         return this.reads.items(batchId);
     }
@@ -172,6 +195,7 @@ public class TransactionBatchApiResource {
     @Path("{batchId}/items/import")
     @Consumes({ MediaType.MULTIPART_FORM_DATA })
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "importTransactionBatchItems", summary = "Import lines into a transaction batch from a file")
     public TransactionBatchImportResult importItems(@PathParam("batchId") final Long batchId,
             @FormDataParam("file") final InputStream stream, @FormDataParam("file") final FormDataContentDisposition file) {
         final String name = file == null ? null : file.getFileName();
@@ -182,6 +206,7 @@ public class TransactionBatchApiResource {
     @Path("{batchId}/items/{itemId}/postings/{postingId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "repairTransactionBatchItemPosting", summary = "Repair a failed posting of a batch line")
     public CommandProcessingResult repair(@PathParam("batchId") final Long batchId, @PathParam("itemId") final Long itemId,
             @PathParam("postingId") final Long postingId, @QueryParam("command") final String command, final String body) {
         if (!COMMAND_REPAIR.equalsIgnoreCase(command)) {
@@ -195,6 +220,7 @@ public class TransactionBatchApiResource {
     @Path("{batchId}/items")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "addTransactionBatchItem", summary = "Add a line to a transaction batch")
     public CommandProcessingResult addItem(@PathParam("batchId") final Long batchId, final String body) {
         return this.commands
                 .logCommandSource(new MicropayCommandWrapperBuilder().createTransactionBatchItem(batchId).withJson(json(body)).build());
@@ -204,6 +230,7 @@ public class TransactionBatchApiResource {
     @Path("{batchId}/items/{itemId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "updateTransactionBatchItem", summary = "Update a line of a transaction batch")
     public CommandProcessingResult updateItem(@PathParam("batchId") final Long batchId, @PathParam("itemId") final Long itemId,
             final String body) {
         return this.commands.logCommandSource(
@@ -213,6 +240,7 @@ public class TransactionBatchApiResource {
     @DELETE
     @Path("{batchId}/items/{itemId}")
     @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(operationId = "deleteTransactionBatchItem", summary = "Delete a line of a transaction batch")
     public CommandProcessingResult deleteItem(@PathParam("batchId") final Long batchId, @PathParam("itemId") final Long itemId) {
         return this.commands
                 .logCommandSource(new MicropayCommandWrapperBuilder().deleteTransactionBatchItem(batchId, itemId).withJson("{}").build());

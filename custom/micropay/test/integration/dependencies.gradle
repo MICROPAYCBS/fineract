@@ -16,7 +16,33 @@ dependencies {
         exclude group: 'org.apache.fineract', module: 'fineract-client'
     }
     testImplementation files(integrationTestsProject.sourceSets.test.output)
-    testImplementation integrationTestsProject.sourceSets.test.runtimeClasspath
+    // The upstream test helpers need what :integration-tests compiles against. Gradle 9 forbids
+    // resolving that project's testRuntimeClasspath from here, so the same dependencies are declared.
+    testImplementation(rootProject.project(':fineract-provider').extensions.getByType(SourceSetContainer).named('main').get().output,
+            project(path: ':fineract-core', configuration: 'runtimeElements'),
+            project(path: ':fineract-accounting', configuration: 'runtimeElements'),
+            project(path: ':fineract-investor', configuration: 'runtimeElements'),
+            project(path: ':fineract-charge', configuration: 'runtimeElements'),
+            project(path: ':fineract-rates', configuration: 'runtimeElements'),
+            project(path: ':fineract-tax', configuration: 'runtimeElements'),
+            project(path: ':fineract-loan', configuration: 'runtimeElements'),
+            project(path: ':fineract-savings', configuration: 'runtimeElements'),
+            project(path: ':fineract-provider', configuration: 'runtimeElements'),
+            project(path: ':fineract-avro-schemas', configuration: 'runtimeElements'),
+            project(path: ':fineract-progressive-loan', configuration: 'runtimeElements'))
+    testImplementation('org.mock-server:mockserver-junit-jupiter') {
+        exclude group: 'com.sun.mail', module: 'mailapi'
+        exclude group: 'javax.servlet', module: 'javax.servlet-api'
+        exclude group: 'javax.validation'
+    }
+    testImplementation 'org.apache.groovy:groovy-xml'
+    testImplementation 'org.apache.groovy:groovy-json'
+    testImplementation 'org.awaitility:awaitility'
+    testImplementation 'org.mapstruct:mapstruct'
+    testImplementation 'org.wiremock:wiremock-standalone'
+    testImplementation 'com.github.romankh3:image-comparison'
+    testCompileOnly 'com.github.spotbugs:spotbugs-annotations'
+    testRuntimeOnly 'org.junit.platform:junit-platform-suite'
     testImplementation ('io.rest-assured:rest-assured') {
         exclude group: 'commons-logging'
         exclude group: 'org.apache.sling'

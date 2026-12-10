@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -18,6 +19,8 @@ import java.util.List;
 public record TreasuryLimitEvaluationData(Long id, LocalDate asOfDate, String currencyCode, Long officeId, String triggerType,
         Long sourceRunId, Long sourceDealId, int limitsEvaluated, int breachesCreated, int breachesEscalated, int breachesRepeated,
         int breachesCleared, Long createdBy, OffsetDateTime createdOnUtc, List<Line> lines) {
+
+    @Schema(name = "TreasuryLimitEvaluationLine")
 
     public record Line(int seq, Long limitId, String limitCode, int limitVersion, String metric, String scopeType, Long scopeId,
             String scopeLabel, BigDecimal observedValue, String comparison, BigDecimal warningLevel, BigDecimal hardLevel, String unit,

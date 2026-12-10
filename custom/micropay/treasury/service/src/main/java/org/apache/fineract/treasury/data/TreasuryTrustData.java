@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -27,12 +28,16 @@ public final class TreasuryTrustData {
             Long bankCounterpartyId, String bankName, String trusteeName, String trustDeedReference, BigDecimal glBalance) {
     }
 
+    @Schema(name = "TreasuryTrustHolding")
+
     public record Holding(Long dealId, Long trustAccountId, String instrumentKind, String assetType, Long counterpartyId,
             String counterpartyName, String currencyCode, BigDecimal amount, String status) {
     }
 
     public record EMoneyBalance(Long id, LocalDate balanceDate, String currencyCode, String category, BigDecimal amount, String note) {
     }
+
+    @Schema(name = "TreasuryTrustAsset")
 
     public record Asset(String assetType, Long institutionId, String institutionName, Long trustAccountId, Long dealId, String label,
             BigDecimal amount, BigDecimal eligible, BigDecimal encumbered) {
@@ -60,6 +65,7 @@ public final class TreasuryTrustData {
     }
 
     /** The trust balances in liquid assets by asset type and institution (reg 22(6)). */
+    @Schema(name = "TreasuryTrustBreakdown")
     public record Breakdown(LocalDate asOfDate, String currencyCode, Long runId, Map<String, BigDecimal> byAssetType,
             List<BreakdownRow> rows) {
     }

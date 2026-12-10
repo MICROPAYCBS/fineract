@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,9 +25,12 @@ public record TreasuryCfpSummaryData(LocalDate asOfDate, List<Currency> currenci
      * @param coverageRatio
      *            the funding available over the worst stressed gap of every scenario; null without a gap
      */
+    @Schema(name = "TreasuryCfpSummaryCurrency")
     public record Currency(String currencyCode, BigDecimal totalAvailable, BigDecimal capacityAvailable, List<Source> bySource,
             List<Scenario> scenarios, BigDecimal worstGap, BigDecimal coverageRatio) {
     }
+
+    @Schema(name = "TreasuryCfpSummarySource")
 
     public record Source(String sourceType, int daysToAccess, BigDecimal amount, int lines) {
     }

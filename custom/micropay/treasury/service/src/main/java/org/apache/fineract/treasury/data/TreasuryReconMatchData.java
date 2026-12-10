@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -16,6 +17,8 @@ import java.util.List;
 public record TreasuryReconMatchData(Long id, Long treasuryAccountId, String rule, String status, Long matchedBy, LocalDate matchedOnDate,
         Long reasonCodeValueId, String reason, String note, String adjustmentTransactionId, Long unmatchedBy, LocalDate unmatchedOnDate,
         String unmatchReason, List<Item> items) {
+
+    @Schema(name = "TreasuryReconMatchItem")
 
     public record Item(Long statementLineId, Long journalEntryId, BigDecimal amount) {
     }

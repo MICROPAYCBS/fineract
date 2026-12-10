@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
@@ -21,6 +22,7 @@ public final class TreasuryContextData {
      * Defaults for treasury forms: the business date (for users who may not read it from the platform) and the base
      * currency.
      */
+    @Schema(name = "TreasuryContextTemplate")
     public record Template(LocalDate businessDate, String baseCurrencyCode) {
     }
 

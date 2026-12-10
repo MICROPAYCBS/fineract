@@ -169,7 +169,10 @@ if (gitVersion != null) {
 }
 logger.lifecycle("project version: ${version}")
 
-ext['swaggerFile'] = "$rootDir/fineract-provider/build/resources/main/static/fineract.json".toString()
+// Micropay: the clients are generated from the boot application's spec, which also covers the custom/micropay
+// modules (see custom/micropay/app/boot/openapi.gradle). fineract-provider's own spec stays upstream-only.
+ext['swaggerFile'] = "$rootDir/custom/micropay/app/boot/build/generated/openapi/static/fineract.json".toString()
+ext['swaggerResolveTask'] = ':custom:micropay:app:boot:resolve'
 
 // Apply static weaving configuration to all subprojects
 subprojects { subproject ->

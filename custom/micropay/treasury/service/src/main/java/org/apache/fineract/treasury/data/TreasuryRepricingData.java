@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -22,6 +23,8 @@ public record TreasuryRepricingData(Long runId, LocalDate asOfDate, String curre
         BigDecimal nonSensitiveAssets, BigDecimal nonSensitiveLiabilities, BigDecimal cumulativeGapYear,
         BigDecimal cumulativeGapYearPercent, BigDecimal coreCapital, List<Bucket> buckets, List<Shock> shocks, List<Breakdown> breakdown) {
 
+    @Schema(name = "TreasuryRepricingBucket")
+
     public record Bucket(int seq, String code, int fromDay, Integer toDay, BigDecimal rsaFixed, BigDecimal rsaFloating,
             BigDecimal rsaAdministered, BigDecimal rslFixed, BigDecimal rslFloating, BigDecimal rslAdministered, BigDecimal rsa,
             BigDecimal rsl, BigDecimal gap, BigDecimal cumulativeGap, BigDecimal gapPercent, BigDecimal cumulativePercent,
@@ -32,6 +35,7 @@ public record TreasuryRepricingData(Long runId, LocalDate asOfDate, String curre
      * @param earPercent
      *            the loss as a percentage of core capital; null for a gain or without core capital
      */
+    @Schema(name = "TreasuryRepricingShock")
     public record Shock(int shockBp, BigDecimal deltaNii, BigDecimal earPercent) {
     }
 
@@ -39,6 +43,7 @@ public record TreasuryRepricingData(Long runId, LocalDate asOfDate, String curre
      * @param bucketCode
      *            null for non-sensitive positions
      */
+    @Schema(name = "TreasuryRepricingBreakdown")
     public record Breakdown(String bucketCode, String source, String side, String rateType, BigDecimal amount) {
     }
 }

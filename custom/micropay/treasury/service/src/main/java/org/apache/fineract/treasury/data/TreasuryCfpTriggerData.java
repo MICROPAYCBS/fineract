@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -16,6 +17,8 @@ import java.util.List;
 public record TreasuryCfpTriggerData(Long id, String code, String name, String conditionType, Long limitId, String metric, String level,
         BigDecimal survivalDays, String scenarioCode, String stage, String status, Long notifyRoleId, String description,
         List<Action> actions) {
+
+    @Schema(name = "TreasuryCfpTriggerAction")
 
     public record Action(Long id, int seq, String description, Long ownerRoleId, Long ownerUserId, Long fundingLineId) {
     }

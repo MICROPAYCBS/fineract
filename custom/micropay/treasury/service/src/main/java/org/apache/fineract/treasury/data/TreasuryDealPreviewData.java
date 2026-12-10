@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,6 +22,8 @@ import java.util.List;
 public record TreasuryDealPreviewData(String currencyCode, Long officeId, String dayCount, int frequency, BigDecimal consideration,
         BigDecimal accruedInterestPurchased, BigDecimal premium, BigDecimal discount, BigDecimal exposureAmount, List<Cashflow> cashflows,
         Limit limit) {
+
+    @Schema(name = "TreasuryDealPreviewCashflow")
 
     public record Cashflow(int sequence, String flowType, LocalDate periodStart, LocalDate periodEnd, LocalDate dueDate, BigDecimal amount,
             BigDecimal principalOutstanding) {

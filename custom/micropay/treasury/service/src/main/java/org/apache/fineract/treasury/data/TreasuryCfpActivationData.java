@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -17,6 +18,8 @@ import java.util.List;
 public record TreasuryCfpActivationData(Long id, Long triggerId, String triggerCode, String stage, String sourceType, Long sourceId,
         LocalDate asOfDate, String currencyCode, Long officeId, String scenarioCode, String detail, int occurrences, String status,
         Long openedBy, OffsetDateTime openedOnUtc, Long closedBy, OffsetDateTime closedOnUtc, String closeComment, List<Action> actions) {
+
+    @Schema(name = "TreasuryCfpActivationAction")
 
     public record Action(Long id, int seq, String description, Long ownerRoleId, Long ownerUserId, Long fundingLineId, String status,
             Long completedBy, OffsetDateTime completedOnUtc, String comment) {

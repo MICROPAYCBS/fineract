@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 import org.gradle.api.file.FileSystemOperations
 
 import javax.inject.Inject
@@ -71,7 +78,7 @@ tasks.register('buildJavaSdk', org.openapitools.generator.gradle.plugin.tasks.Ge
             useJakartaEe               : 'true'
 
     ]
-    dependsOn(':fineract-provider:resolve')
+    dependsOn(rootProject.ext.swaggerResolveTask)
 }
 
 sourceSets {

@@ -30,6 +30,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
+import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.portfolio.client.data.ClientAddressRequest;
 
 /**
@@ -130,6 +131,9 @@ final class ClientsApiResourceSwagger {
         public Set<GetClientsOfficeOptions> officeOptions;
         public Set<GetClientsStaffOptions> staffOptions;
         public Set<GetClientsSavingProductOptions> savingProductOptions;
+        public List<CodeValueData> genderOptions;
+        public List<CodeValueData> clientTypeOptions;
+        public List<CodeValueData> clientClassificationOptions;
         public Set<GetClientsDataTables> datatables;
         @Schema(description = "Titles from m_client_title")
         public Set<GetClientsClientIdResponse.GetClientsCodeValue> titleOptions;
@@ -292,9 +296,9 @@ final class ClientsApiResourceSwagger {
             public String value;
         }
 
-        static final class GetClientsNonPerson {
+        static final class GetClientsClientIdNonPersonDetails {
 
-            private GetClientsNonPerson() {}
+            private GetClientsClientIdNonPersonDetails() {}
 
             public GetClientsCodeValue constitution;
             @Schema(example = "INC-100")
@@ -399,7 +403,7 @@ final class ClientsApiResourceSwagger {
         @Schema(example = "8")
         public Long savingsAccountId;
         public GetClientsLegalForm legalForm;
-        public GetClientsNonPerson clientNonPersonDetails;
+        public GetClientsClientIdNonPersonDetails clientNonPersonDetails;
     }
 
     @Schema(description = "PostClientsRequest")
@@ -513,7 +517,7 @@ final class ClientsApiResourceSwagger {
         @Schema(description = "True when this client is also a staff member", example = "false")
         public Boolean isStaff;
         @Schema(description = "Entity details. Required when legalFormId is an entity. Date incorpValidityTillDate is a string interpreted with dateFormat and locale.")
-        public PostClientsNonPerson clientNonPersonDetails;
+        public PostClientsNonPersonDetails clientNonPersonDetails;
         @Schema(description = "Family members created with the client. dateOfBirth is a string interpreted with dateFormat and locale.")
         public List<PostClientsFamilyMember> familyMembers;
         @Schema(description = "Contacts created with the client")
@@ -525,9 +529,9 @@ final class ClientsApiResourceSwagger {
         @Schema(description = "Identifiers created with the client")
         public List<PostClientsIdentifier> clientIdentifiers;
 
-        static final class PostClientsNonPerson {
+        static final class PostClientsNonPersonDetails {
 
-            private PostClientsNonPerson() {}
+            private PostClientsNonPersonDetails() {}
 
             @Schema(example = "REG-100")
             public String incorpNumber;
@@ -774,7 +778,7 @@ final class ClientsApiResourceSwagger {
         public String displayname;
         @Schema(example = "false")
         public Boolean isStaff;
-        public PostClientsRequest.PostClientsNonPerson clientNonPersonDetails;
+        public PostClientsRequest.PostClientsNonPersonDetails clientNonPersonDetails;
     }
 
     @Schema(description = "PutClientsClientIdResponse")

@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,6 +22,8 @@ public record TreasuryConsolidatedLadderData(LocalDate asOfDate, String baseCurr
 
     public record CurrencyRun(String currencyCode, Long runId, BigDecimal midRate, LocalDate rateDate, String note) {
     }
+
+    @Schema(name = "TreasuryConsolidatedLadderBucket")
 
     public record Bucket(int seq, String code, BigDecimal inflowBase, BigDecimal outflowBase, BigDecimal netBase,
             BigDecimal cumulativeBase) {

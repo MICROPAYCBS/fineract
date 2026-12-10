@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -21,6 +22,8 @@ import java.util.List;
 public record TreasuryFxPositionData(LocalDate asOfDate, String baseCurrency, Long officeId, BigDecimal coreCapital,
         LocalDate coreCapitalEffectiveDate, List<Currency> currencies, BigDecimal sumOfLongs, BigDecimal sumOfShorts,
         BigDecimal aggregateNop, BigDecimal aggregateNopPercent, String coreCapitalBasis, LocalDate coreCapitalAsOf) {
+
+    @Schema(name = "TreasuryFxPositionCurrency")
 
     public record Currency(String currencyCode, boolean base, BigDecimal assets, BigDecimal liabilities, BigDecimal netPosition,
             BigDecimal pendingIn, BigDecimal pendingOut, BigDecimal unsettledDeals, BigDecimal midRate, LocalDate rateDate,

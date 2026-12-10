@@ -13,58 +13,54 @@
  */
 package org.apache.fineract.integrationtests.transactionbatch;
 
-import static io.restassured.RestAssured.given;
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 
-import io.restassured.builder.RequestSpecBuilder;
-import io.restassured.http.ContentType;
-import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
-import org.apache.fineract.integrationtests.common.Utils;
-import org.junit.jupiter.api.BeforeEach;
+import java.util.Map;
+import org.apache.fineract.client.feign.services.TransactionBatchesApi;
+import org.apache.fineract.client.feign.services.TransactionBatchesApi.ActOnTransactionBatchQueryParams;
+import org.apache.fineract.client.feign.services.TransactionBatchesApi.RetrieveTransactionBatchQueryParams;
+import org.apache.fineract.client.feign.services.TransactionBatchesApi.SearchTransactionBatchAccountsQueryParams;
+import org.apache.fineract.client.feign.services.TransactionBatchesApi.SearchTransactionBatchesQueryParams;
+import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.models.PostTransactionBatchesRequest;
+import org.apache.fineract.client.models.TransactionBatchData;
+import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.junit.jupiter.api.Test;
 
 /**
  * Header, search and an empty submit. An empty batch is refused before any maker-checker decision.
  */
-public class TransactionBatchIntegrationTest {
+public class TransactionBatchIntegrationTest extends FeignIntegrationTest {
 
-    private static final String API = "/fineract-provider/api/v1/transactionbatches";
-
-    private RequestSpecification requestSpec;
-
-    @BeforeEach
-    void setup() {
-        Utils.initializeRESTAssured();
-        this.requestSpec = new RequestSpecBuilder().setContentType(ContentType.JSON).build();
-        this.requestSpec.header("Authorization", "Basic " + Utils.loginIntoServerAndGetBase64EncodedAuthenticationKey());
+    private TransactionBatchesApi batches() {
+        return fineractClient().create(TransactionBatchesApi.class);
     }
 
     @Test
     void createSearchAndRejectAnEmptySubmit() {
-        final Response created = given().spec(this.requestSpec)
-                .body("{\"description\":\"Petty cash\",\"recurring\":false,\"locale\":\"en\",\"dateFormat\":\"yyyy-MM-dd\"}").post(API);
-        assertThat(created.statusCode()).isEqualTo(200);
-        final long batchId = created.jsonPath().getLong("resourceId");
+        final Long batchId = ok(() -> batches().createTransactionBatch(
+                new PostTransactionBatchesRequest().description("Petty cash").recurring(false).locale("en").dateFormat("yyyy-MM-dd")))
+                .getResourceId();
 
-        final Response one = given().spec(this.requestSpec).get(API + "/" + batchId);
-        assertThat(one.statusCode()).isEqualTo(200);
-        assertThat(one.jsonPath().getString("status")).isEqualTo("INACTIVE");
-        assertThat(one.jsonPath().getString("code")).startsWith("100");
+        final TransactionBatchData one = ok(() -> batches().retrieveTransactionBatch(batchId, new RetrieveTransactionBatchQueryParams()));
+        assertThat(one.getStatus()).isEqualTo("INACTIVE");
+        assertThat(one.getCode()).startsWith("100");
 
-        final Response search = given().spec(this.requestSpec).queryParam("fromDate", "2026-12-31").queryParam("toDate", "2026-01-01")
-                .get(API);
-        assertThat(search.statusCode()).isEqualTo(400);
+        final CallFailedRuntimeException search = fail(() -> batches()
+                .searchTransactionBatches(new SearchTransactionBatchesQueryParams().fromDate("2026-12-31").toDate("2026-01-01")));
+        assertThat(search.getStatus()).isEqualTo(400);
 
-        final Response submit = given().spec(this.requestSpec).queryParam("command", "submit").body("{}").post(API + "/" + batchId);
-        assertThat(submit.statusCode()).isEqualTo(403);
-        assertThat(submit.asString()).contains("at least one line");
+        final CallFailedRuntimeException submit = fail(
+                () -> batches().actOnTransactionBatch(batchId, Map.of(), new ActOnTransactionBatchQueryParams().command("submit")));
+        assertThat(submit.getStatus()).isEqualTo(403);
+        assertThat(submit.getResponseBody()).contains("at least one line");
     }
 
     @Test
     void templateAndSettingsAreReadable() {
-        assertThat(given().spec(this.requestSpec).get(API + "/template").statusCode()).isEqualTo(200);
-        assertThat(given().spec(this.requestSpec).get(API + "/settings").statusCode()).isEqualTo(200);
-        assertThat(given().spec(this.requestSpec).queryParam("search", "0").get(API + "/accounts").statusCode()).isEqualTo(200);
+        assertThat(ok(() -> batches().retrieveTransactionBatchTemplate())).isNotNull();
+        assertThat(ok(() -> batches().retrieveTransactionBatchSettings())).isNotNull();
+        assertThat(ok(() -> batches().searchTransactionBatchAccounts(new SearchTransactionBatchAccountsQueryParams().search("0"))))
+                .isNotNull();
     }
 }

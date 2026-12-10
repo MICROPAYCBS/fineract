@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.integrationtests.client.feign.helpers;
 
 import static org.apache.fineract.client.feign.util.FeignCalls.fail;
@@ -115,6 +122,6 @@ public class FeignTellerHelper {
     public GetTellersTellerIdCashiersCashiersIdTransactionsResponse retrieveCashierTransactions(Long tellerId, Long cashierId,
             String currencyCode, int offset, int limit) {
         return ok(() -> fineractClient.tellerCashManagement().retrieveCashierTransactions(tellerId, cashierId, currencyCode, offset, limit,
-                null, null));
+                null, null, null, null));
     }
 }

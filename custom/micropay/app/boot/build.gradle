@@ -41,6 +41,7 @@ apply from: 'dependencies.gradle'
 apply from: 'tenant-tasks.gradle'
 apply from: 'quick-build.gradle'
 apply from: 'dev-run.gradle'
+apply from: 'openapi.gradle'
 
 springBoot {
     mainClass = 'org.apache.fineract.ServerApplication'

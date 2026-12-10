@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 import org.gradle.api.file.FileSystemOperations
 
 import javax.inject.Inject
@@ -89,7 +96,7 @@ task buildJavaSdk(type: org.openapitools.generator.gradle.plugin.tasks.GenerateT
     // Response examples built from the cyclic ClientData schemas make the bundled api/openapi.yaml exceed 1 GB.
     skipOperationExample = true
     ignoreFileOverride = file("$projectDir/.openapi-generator-ignore")
-    dependsOn(':fineract-provider:resolve')
+    dependsOn(rootProject.ext.swaggerResolveTask)
 }
 
 task buildTypescriptAngularSdk(type: org.openapitools.generator.gradle.plugin.tasks.GenerateTask){
@@ -110,7 +117,7 @@ task buildTypescriptAngularSdk(type: org.openapitools.generator.gradle.plugin.ta
         npmName: '@apache/fineract-client',
         npmRepository: "${rootProject.ext.npmRepository}"
     ]
-    dependsOn(':fineract-provider:resolve')
+    dependsOn(rootProject.ext.swaggerResolveTask)
     mustRunAfter(buildJavaSdk)
 }
 
@@ -129,7 +136,7 @@ task buildTypescriptFetchSdk(type: org.openapitools.generator.gradle.plugin.task
         supportsES6: 'true',
         withInterfaces: 'true'
     ]
-    dependsOn(':fineract-provider:resolve')
+    dependsOn(rootProject.ext.swaggerResolveTask)
     mustRunAfter(buildTypescriptAngularSdk)
 }
 
@@ -158,7 +165,7 @@ task buildAsciidoc(type: org.openapitools.generator.gradle.plugin.tasks.Generate
         licenseUrl: 'http://www.apache.org/licenses/LICENSE-2.0.html',
         useMethodAndPath: 'true'
     ]
-    dependsOn(':fineract-provider:resolve')
+    dependsOn(rootProject.ext.swaggerResolveTask)
     mustRunAfter(buildTypescriptAngularSdk)
     // ':fineract-doc' used to force a regeneration by depending on ':fineract-client:clean', which
     // put an unordered clean into any graph that also built this project. Regenerate here instead.

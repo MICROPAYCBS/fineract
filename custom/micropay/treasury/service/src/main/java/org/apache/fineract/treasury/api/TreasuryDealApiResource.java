@@ -33,6 +33,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.Consumes;
@@ -121,6 +122,7 @@ public class TreasuryDealApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Create a counterparty", description = "name, shortCode, counterpartyType; optional rating, ratingCodeValueId, exposureLimit with limitCurrencyCode, warningPercent (default 80)")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryDealApiResourceSwagger.PostTreasuryCounterpartiesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createCounterparty(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return command(TREASURY_COUNTERPARTY_RESOURCE_NAME, "CREATE", null, "/treasury/counterparties", apiRequestBodyAsJson);
@@ -180,6 +182,7 @@ public class TreasuryDealApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Create a deal type", description = "code, name, instrumentKind; optional defaultDayCount (ACT_365), defaultFrequency, and the GL accounts the kind needs")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryDealApiResourceSwagger.PostTreasuryDealTypesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createDealType(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return command(TREASURY_DEAL_TYPE_RESOURCE_NAME, "CREATE", null, "/treasury/deal-types", apiRequestBodyAsJson);
@@ -255,6 +258,7 @@ public class TreasuryDealApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Capture a deal", description = "dealTypeId, counterpartyId, settlementAccountId, tradeDate, valueDate, maturityDate, amount (principal or face), rate (rate, yield or coupon, %); bonds also cleanPrice and optionally issueDate; optional dayCount, frequency, amortising, fees, classification, externalReference, isin, notes")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryDealApiResourceSwagger.PostTreasuryDealsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult captureDeal(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return command(TREASURY_DEAL_RESOURCE_NAME, "CREATE", null, "/treasury/deals", apiRequestBodyAsJson);
@@ -276,6 +280,7 @@ public class TreasuryDealApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Act on a deal", description = "command=approve|reject|confirm|cancel|settle before settlement; settleCashflow (cashflowId, optional amount and transactionDate), terminate (proceeds, optional breakCost and transactionDate, reason) or rollover (rate, maturityDate, optional capitaliseInterest, rolloverPreApproved) after it. Holdings: pledge (pledgeeCounterpartyId, purpose, amount, optional linkedDealId, startDate, expectedEndDate, reason), releasePledge (pledgeId, reason, optional releaseDate), setEclStage (stage, reason, optional manualPd, manualLgd, manualEcl with manualEclReason, clearOverrides), recalculateEcl. Other bodies: reason (reject, cancel), confirmationReference (confirm), note.")
+    @RequestBody(required = false, content = @Content(schema = @Schema(implementation = TreasuryDealApiResourceSwagger.PostTreasuryDealsDealIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult actOnDeal(@PathParam("dealId") final Long dealId,
             @QueryParam("command") @Parameter(description = "approve, reject, confirm, cancel, settle, settleCashflow, terminate, rollover, pledge, releasePledge, setEclStage or recalculateEcl", required = true) final String commandParam,

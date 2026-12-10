@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -45,6 +46,7 @@ public record TreasuryDealData(Long id, Long dealTypeId, String dealTypeCode, St
      * pledged and unencumbered. Interest on a stage 3 deal still accrues on its gross carrying amount
      * ({@code stage3InterestOnGross}).
      */
+    @Schema(name = "TreasuryDealHolding")
     public record Holding(boolean revalued, BigDecimal fairValueAdjustment, BigDecimal lastFairValue, LocalDate lastValuationDate,
             LocalDate lastPriceDate, BigDecimal ociReserve, int eclStage, String eclStageReason, LocalDate eclStageDate,
             BigDecimal eclManualPd, BigDecimal eclManualLgd, BigDecimal eclManualAmount, String eclManualReason, BigDecimal eclAllowance,
@@ -67,6 +69,8 @@ public record TreasuryDealData(Long id, Long dealTypeId, String dealTypeCode, St
     public record Accrual(int sequence, LocalDate fromDate, LocalDate toDate, BigDecimal interest, BigDecimal amortisation,
             BigDecimal feeAmortisation, String transactionId) {
     }
+
+    @Schema(name = "TreasuryDealCashflow")
 
     public record Cashflow(Long id, int sequence, String flowType, LocalDate periodStart, LocalDate periodEnd, LocalDate dueDate,
             BigDecimal amount, BigDecimal principalOutstanding, String status, BigDecimal settledAmount, LocalDate settledOnDate,

@@ -10,26 +10,41 @@
 package org.apache.fineract.integrationtests;
 
 import com.micropay.fineract.integrationtests.MicropayCurrencyHelper;
+import com.micropay.fineract.integrationtests.MicropayFeignClientHelper;
 import java.math.BigDecimal;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import lombok.extern.slf4j.Slf4j;
+import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.client.models.ChargeRequest;
+import org.apache.fineract.client.models.ChargeTierRequest;
+import org.apache.fineract.client.models.GetChargeTier;
+import org.apache.fineract.client.models.GetChargesResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
-import org.apache.fineract.client.models.PostLoanProductsResponse;
-import org.apache.fineract.client.models.PostLoansResponse;
-import org.apache.fineract.integrationtests.common.ClientHelper;
-import org.apache.fineract.integrationtests.common.CommonConstants;
+import org.apache.fineract.client.models.PostLoansLoanIdChargesRequest;
+import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsChargeHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsProductHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsTransactionHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.SavingsRequestBuilders;
+import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.charges.ChargesHelper;
-import org.apache.fineract.integrationtests.common.loans.LoanTransactionHelper;
-import org.apache.fineract.integrationtests.common.savings.SavingsAccountHelper;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-@Slf4j
-public class TieredChargesTest extends BaseLoanIntegrationTest {
+public class TieredChargesTest extends FeignLoanTestBase {
+
+    private static final int CHARGE_APPLIES_TO_LOAN = 1;
+    private static final int CHARGE_APPLIES_TO_SAVINGS = 2;
+    private static final int CHARGE_TIME_DISBURSEMENT = 1;
+    private static final int CHARGE_TIME_WITHDRAWAL_FEE = 5;
+    private static final int CHARGE_CALCULATION_FLAT = 1;
+    private static final int CHARGE_PAYMENT_MODE_REGULAR = 0;
+    private static final String SAVINGS_OPENED_ON = "08 January 2013";
+    private static final String SAVINGS_WITHDRAWN_ON = "01 March 2013";
+
+    private final FineractFeignClient client = FineractFeignClientHelper.getFineractFeignClient();
+    private final MicropayFeignClientHelper micropayClientHelper = new MicropayFeignClientHelper(client);
 
     @BeforeAll
     static void ensureChargeCurrenciesSelected() {
@@ -39,58 +54,51 @@ public class TieredChargesTest extends BaseLoanIntegrationTest {
 
     @Test
     public void createAndReadLoanTieredCharge() {
-        final Integer chargeId = ChargesHelper.createCharges(requestSpec, responseSpec, ChargesHelper.getLoanDisbursementTieredFlatJSON());
+        final Long chargeId = chargesHelper.createCharge(loanDisbursementTieredCharge("USD")).getResourceId();
         Assertions.assertNotNull(chargeId);
 
-        final HashMap charge = ChargesHelper.getChargeById(requestSpec, responseSpec, chargeId);
-        Assertions.assertEquals(Boolean.TRUE, charge.get("useChargeTiers"));
-        Assertions.assertNotNull(charge.get("chargeTiers"));
-        @SuppressWarnings("unchecked")
-        final List<Map<String, Object>> tiers = (List<Map<String, Object>>) charge.get("chargeTiers");
+        final GetChargesResponse charge = chargesHelper.getCharge(chargeId);
+        Assertions.assertEquals(Boolean.TRUE, charge.getUseChargeTiers());
+        final List<GetChargeTier> tiers = charge.getChargeTiers();
+        Assertions.assertNotNull(tiers);
         Assertions.assertEquals(2, tiers.size());
-        Assertions.assertEquals(0, new BigDecimal(tiers.get(0).get("amountRangeFrom").toString()).compareTo(BigDecimal.ZERO));
-        Assertions.assertEquals(0, new BigDecimal(tiers.get(0).get("amount").toString()).compareTo(new BigDecimal("50")));
-        Assertions.assertEquals(0, new BigDecimal(tiers.get(1).get("amount").toString()).compareTo(new BigDecimal("100")));
+        Assertions.assertEquals(0, tiers.get(0).getAmountRangeFrom().compareTo(BigDecimal.ZERO));
+        Assertions.assertEquals(0, tiers.get(0).getAmount().compareTo(new BigDecimal("50")));
+        Assertions.assertEquals(0, tiers.get(1).getAmount().compareTo(new BigDecimal("100")));
     }
 
     @Test
     public void createAndReadSavingsTieredCharge() {
-        final Integer chargeId = ChargesHelper.createCharges(requestSpec, responseSpec, ChargesHelper.getSavingsWithdrawalTieredFlatJSON());
+        final Long chargeId = chargesHelper.createCharge(savingsWithdrawalTieredCharge()).getResourceId();
         Assertions.assertNotNull(chargeId);
 
-        final HashMap charge = ChargesHelper.getChargeById(requestSpec, responseSpec, chargeId);
-        Assertions.assertNotNull(charge.get("chargeTiers"));
-        @SuppressWarnings("unchecked")
-        final List<Map<String, Object>> tiers = (List<Map<String, Object>>) charge.get("chargeTiers");
-        Assertions.assertEquals(2, tiers.size());
+        final GetChargesResponse charge = chargesHelper.getCharge(chargeId);
+        Assertions.assertNotNull(charge.getChargeTiers());
+        Assertions.assertEquals(2, charge.getChargeTiers().size());
     }
 
     @Test
     public void loanDisbursementAppliesMatchingFlatTier() {
         runAt("01 June 2024", () -> {
-            Long clientId = clientHelper.createClient(ClientHelper.defaultClientCreationRequest()).getClientId();
+            final Long clientId = micropayClientHelper.createClient("01 June 2024");
 
-            String chargePayload = ChargesHelper.getLoanDisbursementTieredFlatJSON().replace("\"currencyCode\":\"USD\"",
-                    "\"currencyCode\":\"EUR\"");
-            Integer chargeId = ChargesHelper.createCharges(requestSpec, responseSpec, chargePayload);
+            final Long chargeId = chargesHelper.createCharge(loanDisbursementTieredCharge("EUR")).getResourceId();
 
             // create4IProgressive() caps principal at 10000; the open-ended tier starts at 100000
-            final PostLoanProductsResponse loanProductsResponse = loanProductHelper
-                    .createLoanProduct(create4IProgressive().principal(150000.0).maxPrincipal(200000.0));
-            PostLoansResponse postLoansResponse = loanTransactionHelper.applyLoan(applyLP2ProgressiveLoanRequest(clientId,
-                    loanProductsResponse.getResourceId(), "01 June 2024", 150000.0, 10.0, 4, null));
-            Long loanId = postLoansResponse.getLoanId();
+            final Long loanProductId = createLoanProduct(create4IProgressive().principal(150000.0).maxPrincipal(200000.0));
+            final Long loanId = applyForLoan(
+                    applyLP2ProgressiveLoanRequest(clientId, loanProductId, "01 June 2024", 150000.0, 10.0, 4, null));
 
             // amount must be > 0 to pass validation; for tiered charges LoanChargeService resolves the real amount from
             // the tiers
-            String addChargePayload = LoanTransactionHelper.getDisbursementChargesForLoanAsJSON(chargeId.toString(), "1");
-            loanTransactionHelper.addChargeForLoan(loanId.intValue(), addChargePayload, responseSpec);
+            addLoanCharge(loanId,
+                    new PostLoansLoanIdChargesRequest().chargeId(chargeId).amount(1.0).locale("en_GB").dateFormat("dd MMMM yyyy"));
 
-            loanTransactionHelper.approveLoan(loanId, approveLoanRequest(150000.0, "01 June 2024"));
+            approveLoan(loanId, approveLoanRequest(150000.0, "01 June 2024"));
             disburseLoan(loanId, BigDecimal.valueOf(150000.0), "01 June 2024");
 
-            final GetLoansLoanIdResponse loanDetails = loanTransactionHelper.getLoanDetails(loanId);
-            Double totalFeeChargesCharged = Utils.getDoubleValue(loanDetails.getRepaymentSchedule().getTotalFeeChargesCharged());
+            final GetLoansLoanIdResponse loanDetails = getLoanDetails(loanId);
+            final Double totalFeeChargesCharged = Utils.getDoubleValue(loanDetails.getRepaymentSchedule().getTotalFeeChargesCharged());
             // base 150000 → open tier flat 100 (lookup, not progressive)
             Assertions.assertEquals(100.0, totalFeeChargesCharged, "Tiered disbursement fee should use open-ended band amount.");
         });
@@ -98,25 +106,46 @@ public class TieredChargesTest extends BaseLoanIntegrationTest {
 
     @Test
     public void savingsWithdrawalAppliesMatchingFlatTier() {
-        final SavingsAccountHelper savingsHelper = new SavingsAccountHelper(requestSpec, responseSpec);
-        final Integer clientId = ClientHelper.createClient(requestSpec, responseSpec);
-        Assertions.assertNotNull(clientId);
+        final FeignSavingsHelper savingsHelper = new FeignSavingsHelper(client);
+        final Long clientId = micropayClientHelper.createClient("01 January 2012");
 
-        final Integer savingsId = SavingsAccountHelper.openSavingsAccount(requestSpec, responseSpec, clientId, "200000");
+        final Long productId = new FeignSavingsProductHelper(client)
+                .createSavingsProduct(SavingsRequestBuilders.defaultSavingsProduct().minRequiredOpeningBalance(new BigDecimal("200000")))
+                .getResourceId();
+        final Long savingsId = savingsHelper.createApproveActivateSavings(clientId, productId, SAVINGS_OPENED_ON);
         Assertions.assertNotNull(savingsId);
 
-        final Integer chargeId = ChargesHelper.createCharges(requestSpec, responseSpec, ChargesHelper.getSavingsWithdrawalTieredFlatJSON());
+        final Long chargeId = chargesHelper.createCharge(savingsWithdrawalTieredCharge()).getResourceId();
         Assertions.assertNotNull(chargeId);
 
         // The savings charge validator requires amount > 0 even for tiered charges; the value is a placeholder because
         // SavingsAccountCharge resolves the effective fee from the tiers at withdrawal time.
-        savingsHelper.addChargesForSavings(savingsId, chargeId, false, BigDecimal.ONE);
+        new FeignSavingsChargeHelper(client).addChargeToSavings(savingsId, chargeId, 1.0f);
 
-        savingsHelper.withdrawalFromSavingsAccount(savingsId, "150000", SavingsAccountHelper.TRANSACTION_DATE,
-                CommonConstants.RESPONSE_RESOURCE_ID);
+        new FeignSavingsTransactionHelper(client).withdraw(savingsId, "150000", SAVINGS_WITHDRAWN_ON);
 
         // Opening 200000 − withdraw 150000 − open-ended tier fee 100 = 49900
-        final HashMap summary = savingsHelper.getSavingsSummary(savingsId);
-        Assertions.assertEquals(Float.parseFloat("49900"), summary.get("accountBalance"), "Verifying balance after tiered withdrawal fee");
+        final BigDecimal balance = savingsHelper.getSavingsSummary(savingsId).getAccountBalance();
+        Assertions.assertEquals(0, new BigDecimal("49900").compareTo(balance), "Verifying balance after tiered withdrawal fee");
+    }
+
+    private static ChargeRequest loanDisbursementTieredCharge(final String currencyCode) {
+        return tieredCharge(CHARGE_APPLIES_TO_LOAN, CHARGE_TIME_DISBURSEMENT, currencyCode, "Charge_Loans_")
+                .chargePaymentMode(CHARGE_PAYMENT_MODE_REGULAR);
+    }
+
+    private static ChargeRequest savingsWithdrawalTieredCharge() {
+        return tieredCharge(CHARGE_APPLIES_TO_SAVINGS, CHARGE_TIME_WITHDRAWAL_FEE, "USD", "Charge_Savings_");
+    }
+
+    /** Flat charge with lookup tiers: [0–100000 → 50], [100000–∞ → 100]. */
+    private static ChargeRequest tieredCharge(final int appliesTo, final int timeType, final String currencyCode, final String namePrefix) {
+        return new ChargeRequest().name(Utils.uniqueRandomStringGenerator(namePrefix, 6)).active(true).amount(0.0)
+                .chargeAppliesTo(appliesTo).chargeTimeType(timeType).chargeCalculationType(CHARGE_CALCULATION_FLAT)
+                .currencyCode(currencyCode).locale("en").monthDayFormat("dd MMM").useChargeTiers(true)
+                .chargeTiers(List.of(
+                        new ChargeTierRequest().amountRangeFrom(BigDecimal.ZERO).amountRangeTo(new BigDecimal("100000"))
+                                .amount(new BigDecimal("50")),
+                        new ChargeTierRequest().amountRangeFrom(new BigDecimal("100000")).amount(new BigDecimal("100"))));
     }
 }

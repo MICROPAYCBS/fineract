@@ -1,0 +1,37 @@
+/**
+ * Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+ * proprietary software and is not licensed under the Apache License.
+ * No part of it may be copied, modified, distributed, sublicensed or
+ * used without the prior written permission of Micropay. See the
+ * LICENSE file in the root of this repository.
+ */
+// The Micropay API spec. :fineract-provider:resolve scans only fineract-provider's classpath, so it misses every
+// custom/micropay module. This scans the boot application's whole runtime classpath with the same input document,
+// reader and filter. The result is served as /fineract.json (the boot jar's own resources come before
+// fineract-provider's) and is the spec the generated clients are built from (rootProject.ext.swaggerFile).
+// :fineract-provider:resolve still produces the upstream-only spec that the API compatibility check compares.
+apply plugin: 'io.swagger.core.v3.swagger-gradle-plugin'
+
+def generatedOpenApiDir = layout.buildDirectory.dir('generated/openapi')
+
+resolve {
+    logging.captureStandardOutput LogLevel.INFO
+    outputFileName = 'fineract'
+    outputFormat = 'JSONANDYAML'
+    prettyPrint = false
+    classpath = configurations.runtimeClasspath
+    buildClasspath = classpath
+    outputDir = generatedOpenApiDir.get().dir('static').asFile
+    openApiFile = rootProject.project(':fineract-provider').layout.buildDirectory.file('tmp/swagger/fineract-input.yaml').get().asFile
+    readerClass = 'org.apache.fineract.infrastructure.openapi.FineractOperationIdReader'
+    filterClass = 'org.apache.fineract.infrastructure.openapi.FineractOpenApiSpecFilter'
+    sortOutput = true
+    dependsOn(':fineract-provider:prepareInputYaml', configurations.runtimeClasspath)
+}
+
+sourceSets.main.resources.srcDir(generatedOpenApiDir)
+tasks.named('processResources') {
+    dependsOn(resolve)
+}

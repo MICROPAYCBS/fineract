@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -29,14 +30,19 @@ public record TreasuryRunData(Long id, String runType, LocalDate asOfDate, Strin
         OffsetDateTime createdOnUtc, List<Line> buckets, List<Ratio> ratios) {
 
     /** A line: a source line in a bucket, or (source TOTAL) the bucket's totals with its net and cumulative gap. */
+    @Schema(name = "TreasuryRunLine")
     public record Line(int bucketSeq, String bucketCode, String source, String lineCode, Long productId, String productName,
             BigDecimal inflow, BigDecimal outflow, BigDecimal contractual, BigDecimal behavioural, BigDecimal net, BigDecimal cumulativeGap,
             String rateType) {
     }
 
+    @Schema(name = "TreasuryRunRatio")
+
     public record Ratio(int seq, String code, String name, String direction, BigDecimal numerator, BigDecimal denominator,
             BigDecimal result, BigDecimal limit, BigDecimal warning, String status, boolean inReturn, List<Component> components) {
     }
+
+    @Schema(name = "TreasuryRunComponent")
 
     public record Component(String part, int seq, String type, String label, String reference, BigDecimal sourceAmount,
             BigDecimal excludedPledged, BigDecimal excludedMaturity, BigDecimal haircut, BigDecimal weight, int sign,

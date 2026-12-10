@@ -18,7 +18,7 @@ import org.apache.fineract.accounting.glaccount.domain.GLAccountUsage;
 import org.apache.fineract.client.models.PostGLAccountsRequest;
 import org.apache.fineract.client.models.PostGLAccountsResponse;
 import org.apache.fineract.client.util.CallFailedRuntimeException;
-import org.apache.fineract.integrationtests.BaseLoanIntegrationTest;
+import org.apache.fineract.integrationtests.common.GlobalConfigurationHelper;
 import org.apache.fineract.integrationtests.common.MicropayConfigurationNames;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.apache.fineract.integrationtests.common.accounting.AccountHelper;
@@ -27,7 +27,9 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-public class StructuredGlAccountCodeIntegrationTest extends BaseLoanIntegrationTest {
+public class StructuredGlAccountCodeIntegrationTest {
+
+    private final GlobalConfigurationHelper globalConfigurationHelper = new GlobalConfigurationHelper();
 
     @BeforeEach
     void enableStructuredGlCodes() {

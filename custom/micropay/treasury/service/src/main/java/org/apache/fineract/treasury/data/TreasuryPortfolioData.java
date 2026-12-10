@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -34,6 +35,7 @@ public record TreasuryPortfolioData(LocalDate date, String currencyCode, List<Ho
      * @param fairValue
      *            clean fair value of the last valuation; null for holdings not at fair value
      */
+    @Schema(name = "TreasuryPortfolioHolding")
     public record Holding(Long dealId, String dealTypeCode, String instrumentKind, String counterpartyShortCode, String currencyCode,
             String instrumentId, String classification, LocalDate maturityDate, BigDecimal nominal, BigDecimal amortisedCost,
             BigDecimal accruedInterest, BigDecimal grossCarryingAmount, BigDecimal fairValue, LocalDate lastValuationDate,

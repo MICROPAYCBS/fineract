@@ -24,6 +24,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.Consumes;
@@ -103,6 +104,7 @@ public class TreasuryTransferApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Request a transfer", description = "fromAccountId, toAccountId, amount; optional transferDate, reference, description. Both accounts must be active and in the same currency.")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryTransferApiResourceSwagger.PostTreasuryTransfersRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createTransfer(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return this.commandsSourceWritePlatformService
@@ -114,6 +116,7 @@ public class TreasuryTransferApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Approve, send, receive or cancel a transfer", description = "command=approve|send|receive|cancel|reverse; optional body {\"transactionDate\": \"2026-10-16\", \"note\": \"...\"}. Send posts the source to cash in transit and receive posts cash in transit to the destination. Reverse (a sent or received transfer, with a reason) reverses those postings.")
+    @RequestBody(required = false, content = @Content(schema = @Schema(implementation = TreasuryTransferApiResourceSwagger.PostTreasuryTransfersTransferIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult actOnTransfer(@PathParam("transferId") final Long transferId,
             @QueryParam("command") @Parameter(description = "approve, send, receive, cancel or reverse", required = true) final String commandParam,
@@ -140,7 +143,7 @@ public class TreasuryTransferApiResource {
     @GET
     @Path("settings")
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Treasury settings per currency")
+    @Operation(operationId = "retrieveTreasurySettings", summary = "Treasury settings per currency")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = TreasurySettingData.class))))
     public List<TreasurySettingData> retrieveSettings() {
         this.context.authenticatedUser().validateHasReadPermission(TREASURY_SETTING_RESOURCE_NAME);
@@ -151,7 +154,8 @@ public class TreasuryTransferApiResource {
     @Path("settings")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Update the settings of a currency", description = "currencyCode plus any of cashInTransitGlAccountId, floatPaymentTypeId, allowInsufficientBalance; only the fields sent change")
+    @Operation(operationId = "updateTreasurySettings", summary = "Update the settings of a currency", description = "currencyCode plus any of cashInTransitGlAccountId, floatPaymentTypeId, allowInsufficientBalance; only the fields sent change")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryTransferApiResourceSwagger.PutTreasurySettingsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult updateSettings(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return this.commandsSourceWritePlatformService

@@ -26,6 +26,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.Consumes;
@@ -168,6 +169,7 @@ public class TreasuryLiquidityApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Create an assumption set version (DRAFT)", description = "code, name, effectiveDate, assumptions [{type, source, productId, bucketCode, minDays, maxDays, rate}], optional description")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryLiquidityApiResourceSwagger.PostTreasuryAssumptionsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createAssumptionSet(@Parameter(hidden = true) final String body) {
         return command(TREASURY_ASSUMPTION_SET_RESOURCE_NAME, "CREATE", null, "/treasury/assumptions", body);
@@ -178,6 +180,7 @@ public class TreasuryLiquidityApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Edit a draft assumption set", description = "name, effectiveDate, description, assumptions (replaced)")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryLiquidityApiResourceSwagger.PutTreasuryAssumptionsIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult updateAssumptionSet(@PathParam("id") final Long id, @Parameter(hidden = true) final String body) {
         return command(TREASURY_ASSUMPTION_SET_RESOURCE_NAME, "UPDATE", id, "/treasury/assumptions/" + id, body);
@@ -197,6 +200,7 @@ public class TreasuryLiquidityApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Activate a draft assumption set", description = "command=activate; supersedes the code's active version")
+    @RequestBody(required = false, content = @Content(schema = @Schema(implementation = TreasuryLiquidityApiResourceSwagger.PostTreasuryAssumptionsIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult actOnAssumptionSet(@PathParam("id") final Long id, @QueryParam("command") final String commandParam,
             @Parameter(hidden = true) final String body) {
@@ -231,6 +235,7 @@ public class TreasuryLiquidityApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Create a ladder item", description = "name, direction (INFLOW, OUTFLOW), amount, currencyCode, oneOffDate or dayOfMonth, activeFrom, optional activeTo and officeId")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryLiquidityApiResourceSwagger.PostTreasuryLadderItemsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createLadderItem(@Parameter(hidden = true) final String body) {
         return command(TREASURY_LADDER_ITEM_RESOURCE_NAME, "CREATE", null, "/treasury/ladder-items", body);
@@ -302,12 +307,19 @@ public class TreasuryLiquidityApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Run the ladder, the ratios, the return or a stress test", description = "type=ladder|ratios|return|stress|repricing, shocks (repricing: basis points, comma-separated, default 200,-200), scenarioId (stress, an active scenario), ladderRunId (stress; as sourceRunId), asOfDate (default the business date), currency, optional officeId, ruleSetId (default rule set), assumptionSetId (active set), sourceRunId (ratios: the ladder run; return: the ratios run; by default the scope's, built when missing); as query parameters or in the body. A rerun for the same type, date, currency and office replaces the earlier run and what was computed from it, unless a return of the scope has been submitted")
+    @RequestBody(required = false, content = @Content(schema = @Schema(implementation = TreasuryLiquidityApiResourceSwagger.PostTreasuryRunsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
-    public CommandProcessingResult createRun(@QueryParam("type") final String type, @QueryParam("asOfDate") final String asOfDate,
-            @QueryParam("currency") final String currency, @QueryParam("officeId") final Long officeId,
-            @QueryParam("ruleSetId") final Long ruleSetId, @QueryParam("assumptionSetId") final Long assumptionSetId,
-            @QueryParam("sourceRunId") final Long sourceRunId, @QueryParam("scenarioId") final Long scenarioId,
-            @QueryParam("ladderRunId") final Long ladderRunId, @QueryParam("shocks") final String shocks,
+    public CommandProcessingResult createRun(
+            @QueryParam("type") @Parameter(description = "ladder (default), ratios, return, stress or repricing; overrides the body's type") final String type,
+            @QueryParam("asOfDate") @Parameter(description = "yyyy-MM-dd, default the business date; overrides the body's asOfDate") final String asOfDate,
+            @QueryParam("currency") @Parameter(description = "Three-letter currency code; overrides the body's currencyCode") final String currency,
+            @QueryParam("officeId") @Parameter(description = "Optional office; overrides the body's officeId") final Long officeId,
+            @QueryParam("ruleSetId") @Parameter(description = "Default the default rule set; overrides the body's ruleSetId") final Long ruleSetId,
+            @QueryParam("assumptionSetId") @Parameter(description = "Default the active assumption set; overrides the body's assumptionSetId") final Long assumptionSetId,
+            @QueryParam("sourceRunId") @Parameter(description = "ratios: the ladder run; return: the ratios run; stress: the ladder run. By default the scope's") final Long sourceRunId,
+            @QueryParam("scenarioId") @Parameter(description = "stress only, and required for it: an active scenario") final Long scenarioId,
+            @QueryParam("ladderRunId") @Parameter(description = "stress: the ladder run, sent as sourceRunId when sourceRunId is not given") final Long ladderRunId,
+            @QueryParam("shocks") @Parameter(description = "repricing only: rate shocks in basis points, comma-separated (default 200,-200)") final String shocks,
             @Parameter(hidden = true) final String body) {
         final JsonObject json = StringUtils.isBlank(body) ? new JsonObject() : object(body);
         put(json, "type", type);
@@ -369,6 +381,7 @@ public class TreasuryLiquidityApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Submit a return", description = "command=submit; the return and the runs of its scope are then locked")
+    @RequestBody(required = false, content = @Content(schema = @Schema(implementation = TreasuryLiquidityApiResourceSwagger.PostTreasuryRunsIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult actOnRun(@PathParam("id") final Long id, @QueryParam("command") final String commandParam,
             @Parameter(hidden = true) final String body) {

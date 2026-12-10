@@ -30,6 +30,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.ws.rs.Consumes;
@@ -93,6 +94,7 @@ public class TreasuryReconciliationApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Create a statement import format", description = "code, name, formatType CSV or MT940. CSV: delimiter, headerRows, dateFormat, decimalSeparator, dateColumn, and amountColumn or debitColumn and creditColumn; optional valueDateColumn, descriptionColumn, referenceColumn, balanceColumn, invertAmount. Columns are 1-based numbers or header names.")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryReconciliationApiResourceSwagger.PostTreasuryStatementFormatsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createFormat(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return this.commandsSourceWritePlatformService.logCommandSource(
@@ -118,6 +120,7 @@ public class TreasuryReconciliationApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Import a statement (JSON)", description = "treasuryAccountId, formatCode, content (the file, base64), optional fileName; openingBalance and closingBalance when the file has none")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryReconciliationApiResourceSwagger.PostTreasuryStatementsRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult importStatement(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return this.commandsSourceWritePlatformService
@@ -205,6 +208,7 @@ public class TreasuryReconciliationApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Explain a statement line", description = "command=explain with reasonCode (BANK_CHARGE, INTEREST, TIMING, BANK_ERROR, OTHER or a code value id), optional note; with glAccountId an adjusting entry is posted against the treasury account's GL account, dated the line's date unless transactionDate is given")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryReconciliationApiResourceSwagger.PostTreasuryStatementsLinesLineIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult actOnLine(@PathParam("lineId") final Long lineId,
             @QueryParam("command") @Parameter(description = "explain", required = true) final String commandParam,
@@ -244,6 +248,7 @@ public class TreasuryReconciliationApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Match statement lines and journal entries by hand", description = "lineIds and journalEntryIds (any number of each, one treasury account) whose totals are equal; optional note")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryReconciliationApiResourceSwagger.PostTreasuryReconciliationMatchesRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult createMatch(@Parameter(hidden = true) final String apiRequestBodyAsJson) {
         return this.commandsSourceWritePlatformService
@@ -255,6 +260,7 @@ public class TreasuryReconciliationApiResource {
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
     @Operation(summary = "Unmatch", description = "Body {\"reason\": \"...\"}. Lines go back to unmatched; an explanation's adjusting entry is reversed.")
+    @RequestBody(required = true, content = @Content(schema = @Schema(implementation = TreasuryReconciliationApiResourceSwagger.DeleteTreasuryReconciliationMatchesMatchIdRequest.class)))
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     public CommandProcessingResult unmatch(@PathParam("matchId") final Long matchId,
             @Parameter(hidden = true) final String apiRequestBodyAsJson) {

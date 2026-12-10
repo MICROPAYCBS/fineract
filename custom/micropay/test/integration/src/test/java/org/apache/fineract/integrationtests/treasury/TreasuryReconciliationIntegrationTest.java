@@ -9,62 +9,75 @@
  */
 package org.apache.fineract.integrationtests.treasury;
 
-import static io.restassured.RestAssured.given;
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.apache.fineract.client.feign.util.FeignCalls.fail;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.gson.JsonParser;
 import com.micropay.fineract.integrationtests.MicropayCurrencyHelper;
-import io.restassured.builder.RequestSpecBuilder;
-import io.restassured.http.ContentType;
-import io.restassured.path.json.JsonPath;
-import io.restassured.response.Response;
-import io.restassured.specification.RequestSpecification;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
+import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.client.feign.services.TreasuryAccountsApi;
+import org.apache.fineract.client.feign.services.TreasuryReconciliationApi;
+import org.apache.fineract.client.feign.services.TreasuryReconciliationApi.RetrieveLinesQueryParams;
+import org.apache.fineract.client.feign.services.TreasuryReconciliationApi.RetrieveUnmatchedQueryParams;
+import org.apache.fineract.client.models.CommandProcessingResult;
+import org.apache.fineract.client.models.DeleteTreasuryReconciliationMatchesMatchIdRequest;
 import org.apache.fineract.client.models.JournalEntryCommand;
 import org.apache.fineract.client.models.PostRolesRequest;
+import org.apache.fineract.client.models.PostTreasuryStatementFormatsRequest;
+import org.apache.fineract.client.models.PostTreasuryStatementsLinesLineIdRequest;
 import org.apache.fineract.client.models.PostUsersRequest;
 import org.apache.fineract.client.models.PutRolesRoleIdPermissionsRequest;
 import org.apache.fineract.client.models.SingleDebitOrCreditEntryCommand;
-import org.apache.fineract.client.util.Calls;
-import org.apache.fineract.integrationtests.common.FineractClientHelper;
+import org.apache.fineract.client.models.TreasuryAccountRequest;
+import org.apache.fineract.client.models.TreasuryReconciliationData;
+import org.apache.fineract.client.models.TreasuryStatementLineData;
+import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignRawHttpHelper;
+import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
-import org.apache.fineract.integrationtests.common.accounting.AccountHelper;
-import org.apache.fineract.integrationtests.common.accounting.JournalEntryHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
  * Treasury statement reconciliation (P1.3): a CSV statement is imported, matched against the GL automatically, a bank
  * charge is explained with an adjusting entry, and the account ends up reconciled.
+ *
+ * <p>
+ * The JSON statement import ({@code POST /treasury/statements} with a base64 {@code content}) shares its path and verb
+ * with the multipart upload, so it is absent from the API spec and the generated client. It is sent through
+ * {@link FeignRawHttpHelper}, which authenticates as the default admin (as the old REST calls did) and throws a
+ * RuntimeException carrying the status and response body when the server refuses the import.
  */
-public class TreasuryReconciliationIntegrationTest {
+public class TreasuryReconciliationIntegrationTest extends FeignIntegrationTest {
 
-    private static final String API = "/fineract-provider/api/v1/treasury";
     private static final String CURRENCY = "USD";
     private static final long HEAD_OFFICE = 1L;
     private static final DateTimeFormatter CSV_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String PASSWORD = "A1b2c3d4e5f$";
 
-    private RequestSpecification admin;
+    private FeignAccountHelper glAccounts;
+    private FeignJournalEntryHelper journalEntries;
 
     @BeforeEach
     void setup() {
-        Utils.initializeRESTAssured();
         MicropayCurrencyHelper.ensureSelected(CURRENCY);
-        this.admin = new RequestSpecBuilder().setContentType(ContentType.JSON).build();
-        this.admin.header("Authorization", "Basic " + Utils.loginIntoServerAndGetBase64EncodedAuthenticationKey());
+        this.glAccounts = new FeignAccountHelper(fineractClient());
+        this.journalEntries = new FeignJournalEntryHelper(fineractClient());
     }
 
     @Test
     void statementIsImportedMatchedExplainedAndReconciled() {
-        final long bankGl = AccountHelper.createAssetGlAccount("TRS_RECON_BANK").getAccountID();
-        final long fundingGl = AccountHelper.createAssetGlAccount("TRS_RECON_FUND").getAccountID();
-        final long chargesGl = AccountHelper.createExpenseGlAccount("TRS_RECON_CHARGES").getAccountID();
+        final long bankGl = this.glAccounts.createAssetAccount("TRS_RECON_BANK").getAccountID();
+        final long fundingGl = this.glAccounts.createAssetAccount("TRS_RECON_FUND").getAccountID();
+        final long chargesGl = this.glAccounts.createExpenseAccount("TRS_RECON_CHARGES").getAccountID();
         final long account = createAccount(bankGl);
         final LocalDate today = Utils.getLocalDateOfTenant();
         final LocalDate yesterday = today.minusDays(1);
@@ -72,85 +85,88 @@ public class TreasuryReconciliationIntegrationTest {
         postJournalEntry(fundingGl, bankGl, "300", today, null);
 
         final String format = Utils.uniqueRandomStringGenerator("CSV_", 6);
-        assertThat(post("/statement-formats", "{\"code\": \"" + format + "\", \"name\": \"Test bank CSV\", \"formatType\": \"CSV\","
-                + " \"delimiter\": \",\", \"headerRows\": 1, \"dateFormat\": \"dd/MM/yyyy\", \"dateColumn\": \"Date\","
-                + " \"descriptionColumn\": \"Narrative\", \"referenceColumn\": \"Ref\", \"debitColumn\": \"Debit\", \"creditColumn\": \"Credit\","
-                + " \"balanceColumn\": \"Balance\"}").statusCode()).isEqualTo(200);
+        ok(() -> reconciliation().createFormat(new PostTreasuryStatementFormatsRequest().code(format).name("Test bank CSV")
+                .formatType("CSV").delimiter(",").headerRows(1).dateFormat("dd/MM/yyyy").dateColumn("Date").descriptionColumn("Narrative")
+                .referenceColumn("Ref").debitColumn("Debit").creditColumn("Credit").balanceColumn("Balance")));
 
         // bank view: +1000 deposit (our debit), -300 payment (our credit), -15 charge not yet in the GL
         final String csv = "Date,Narrative,Ref,Debit,Credit,Balance\n" + CSV_DATE.format(yesterday) + ",Deposit,DEP-" + account
                 + ",,1000.00,1000.00\n" + CSV_DATE.format(today) + ",Payment,PAY-1,300.00,,700.00\n" + CSV_DATE.format(today)
                 + ",Ledger fee,FEE-1,15.00,,685.00\n";
-        final Response imported = post("/statements",
+        final String imported = FeignRawHttpHelper.post("/treasury/statements",
                 "{\"treasuryAccountId\": " + account + ", \"formatCode\": \"" + format + "\", \"fileName\": \"it.csv\", \"content\": \""
                         + Base64.getEncoder().encodeToString(csv.getBytes(StandardCharsets.UTF_8)) + "\"}");
-        assertThat(imported.statusCode()).as(imported.asString()).isEqualTo(200);
-        final long statement = imported.jsonPath().getLong("resourceId");
+        final long statement = JsonParser.parseString(imported).getAsJsonObject().get("resourceId").getAsLong();
 
-        final Response again = post("/statements", "{\"treasuryAccountId\": " + account + ", \"formatCode\": \"" + format
-                + "\", \"content\": \"" + Base64.getEncoder().encodeToString(csv.getBytes(StandardCharsets.UTF_8)) + "\"}");
-        assertThat(again.asString()).contains("duplicate.file");
+        assertThatThrownBy(() -> FeignRawHttpHelper.post("/treasury/statements",
+                "{\"treasuryAccountId\": " + account + ", \"formatCode\": \"" + format + "\", \"content\": \""
+                        + Base64.getEncoder().encodeToString(csv.getBytes(StandardCharsets.UTF_8)) + "\"}"))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("duplicate.file");
 
-        final Response automatch = post("/statements/" + statement + "?command=automatch", "{}");
-        assertThat(automatch.statusCode()).as(automatch.asString()).isEqualTo(200);
-        assertThat(automatch.jsonPath().getInt("changes.matched")).isEqualTo(2);
-        assertThat(automatch.jsonPath().getInt("changes.stillUnmatched")).isEqualTo(1);
+        final CommandProcessingResult automatch = ok(() -> reconciliation().actOnStatement(statement, "automatch"));
+        assertThat(((Number) automatch.getChanges().get("matched")).intValue()).isEqualTo(2);
+        assertThat(((Number) automatch.getChanges().get("stillUnmatched")).intValue()).isEqualTo(1);
 
-        final List<Map<String, Object>> unmatched = get("/statements/" + statement + "/lines?matchStatus=UNMATCHED").getList("$");
+        final List<TreasuryStatementLineData> unmatched = ok(
+                () -> reconciliation().retrieveLines(statement, new RetrieveLinesQueryParams().matchStatus("UNMATCHED")));
         assertThat(unmatched).hasSize(1);
-        final long feeLine = ((Number) unmatched.getFirst().get("id")).longValue();
-        assertThat(new BigDecimal(unmatched.getFirst().get("amount").toString())).isEqualByComparingTo("-15");
+        final long feeLine = unmatched.getFirst().getId();
+        assertThat(unmatched.getFirst().getAmount()).isEqualByComparingTo("-15");
 
-        final String explanation = "{\"reasonCode\": \"BANK_CHARGE\", \"glAccountId\": " + chargesGl
-                + ", \"note\": \"Monthly ledger fee\"}";
+        final PostTreasuryStatementsLinesLineIdRequest explanation = new PostTreasuryStatementsLinesLineIdRequest()
+                .reasonCode("BANK_CHARGE").glAccountId(chargesGl).note("Monthly ledger fee");
         // the importer may not book an adjusting entry from its own statement
-        assertThat(post("/statements/lines/" + feeLine + "?command=explain", explanation).asString())
+        assertThat(fail(() -> reconciliation().actOnLine(feeLine, "explain", explanation)).getResponseBody())
                 .contains("importer.cannot.post.adjustment");
-        final Response explained = given().spec(userWith("EXPLAIN_TREASURYSTATEMENTLINE")).body(explanation).when()
-                .post(url("/statements/lines/" + feeLine + "?command=explain")).andReturn();
-        assertThat(explained.statusCode()).as(explained.asString()).isEqualTo(200);
+        final FineractFeignClient explainer = userWith("EXPLAIN_TREASURYSTATEMENTLINE");
+        final CommandProcessingResult explained = ok(
+                () -> explainer.create(TreasuryReconciliationApi.class).actOnLine(feeLine, "explain", explanation));
 
-        assertThat(get("/statements/" + statement).getString("status")).isEqualTo("RECONCILED");
-        final JsonPath recon = get("/accounts/" + account + "/reconciliation");
-        assertThat(recon.getString("lastReconciledDate")).isEqualTo(today.toString());
-        assertThat(new BigDecimal(recon.getString("difference"))).isEqualByComparingTo("0");
-        assertThat(recon.getLong("unmatchedJournalEntries")).isZero();
-        assertThat(get("/accounts/" + account + "/position").getLong("unreconciledCount")).isZero();
+        assertThat(ok(() -> reconciliation().retrieveStatement(statement)).getStatus()).isEqualTo("RECONCILED");
+        final TreasuryReconciliationData recon = ok(() -> reconciliation().retrieveAccountReconciliation(account));
+        assertThat(recon.getLastReconciledDate()).isEqualTo(today);
+        assertThat(recon.getDifference()).isEqualByComparingTo("0");
+        assertThat(recon.getUnmatchedJournalEntries()).isZero();
+        assertThat(ok(() -> accounts().retrievePosition(account)).getUnreconciledCount()).isZero();
 
         // undoing the explanation reverses the adjusting entry and reopens the statement
-        final long matchId = explained.jsonPath().getLong("changes.matchId");
-        final Response unmatchedAgain = given().spec(this.admin).body("{\"reason\": \"Booked twice\"}").when()
-                .delete(url("/reconciliation/matches/" + matchId)).andReturn();
-        assertThat(unmatchedAgain.statusCode()).as(unmatchedAgain.asString()).isEqualTo(200);
-        assertThat(get("/statements/" + statement).getString("status")).isEqualTo("IMPORTED");
-        assertThat(get("/reconciliation/unmatched?accountId=" + account).getList("statementLines")).hasSize(1);
-        assertThat(new BigDecimal(get("/accounts/" + account + "/position").getString("balance"))).isEqualByComparingTo("700");
+        final long matchId = ((Number) explained.getChanges().get("matchId")).longValue();
+        ok(() -> reconciliation().unmatch(matchId, new DeleteTreasuryReconciliationMatchesMatchIdRequest().reason("Booked twice")));
+        assertThat(ok(() -> reconciliation().retrieveStatement(statement)).getStatus()).isEqualTo("IMPORTED");
+        assertThat(ok(() -> reconciliation().retrieveUnmatched(new RetrieveUnmatchedQueryParams().accountId(account))).getStatementLines())
+                .hasSize(1);
+        assertThat(ok(() -> accounts().retrievePosition(account)).getBalance()).isEqualByComparingTo("700");
     }
 
     @Test
     void statementThatDoesNotAddUpIsRefused() {
-        final long account = createAccount(AccountHelper.createAssetGlAccount("TRS_RECON_BAD").getAccountID());
+        final long account = createAccount(this.glAccounts.createAssetAccount("TRS_RECON_BAD").getAccountID());
         final String csv = "15/10/2026,Deposit,X,,100.00,100.00\n16/10/2026,Payment,Y,30.00,,80.00\n";
         final String format = Utils.uniqueRandomStringGenerator("CSV_", 6);
-        post("/statement-formats",
-                "{\"code\": \"" + format + "\", \"name\": \"No header\", \"formatType\": \"CSV\", \"dateFormat\": \"dd/MM/yyyy\","
-                        + " \"dateColumn\": \"1\", \"debitColumn\": \"4\", \"creditColumn\": \"5\", \"balanceColumn\": \"6\"}");
+        reconciliation().createFormat(new PostTreasuryStatementFormatsRequest().code(format).name("No header").formatType("CSV")
+                .dateFormat("dd/MM/yyyy").dateColumn("1").debitColumn("4").creditColumn("5").balanceColumn("6"));
 
-        final Response response = post("/statements", "{\"treasuryAccountId\": " + account + ", \"formatCode\": \"" + format
-                + "\", \"content\": \"" + Base64.getEncoder().encodeToString(csv.getBytes(StandardCharsets.UTF_8)) + "\"}");
-        assertThat(response.asString()).contains("running.balance.mismatch").contains("Line 2");
+        assertThatThrownBy(() -> FeignRawHttpHelper.post("/treasury/statements",
+                "{\"treasuryAccountId\": " + account + ", \"formatCode\": \"" + format + "\", \"content\": \""
+                        + Base64.getEncoder().encodeToString(csv.getBytes(StandardCharsets.UTF_8)) + "\"}"))
+                .isInstanceOf(RuntimeException.class).hasMessageContaining("running.balance.mismatch").hasMessageContaining("Line 2");
+    }
+
+    private TreasuryReconciliationApi reconciliation() {
+        return fineractClient().create(TreasuryReconciliationApi.class);
+    }
+
+    private TreasuryAccountsApi accounts() {
+        return fineractClient().create(TreasuryAccountsApi.class);
     }
 
     private long createAccount(final long glAccountId) {
         final String code = Utils.uniqueRandomStringGenerator("TRS_", 8);
-        final Response response = post("/accounts",
-                "{\"code\": \"" + code + "\", \"name\": \"Recon " + code + "\", \"accountType\": \"BANK\", \"glAccountId\": " + glAccountId
-                        + ", \"officeId\": " + HEAD_OFFICE + ", \"currencyCode\": \"" + CURRENCY + "\"}");
-        assertThat(response.statusCode()).as(response.asString()).isEqualTo(200);
-        return response.jsonPath().getLong("resourceId");
+        return ok(() -> accounts().createAccount(new TreasuryAccountRequest().code(code).name("Recon " + code).accountType("BANK")
+                .glAccountId(glAccountId).officeId(HEAD_OFFICE).currencyCode(CURRENCY))).getResourceId();
     }
 
-    private static void postJournalEntry(final long debitGl, final long creditGl, final String amount, final LocalDate date,
+    private void postJournalEntry(final long debitGl, final long creditGl, final String amount, final LocalDate date,
             final String reference) {
         final BigDecimal value = new BigDecimal(amount);
         final JournalEntryCommand command = new JournalEntryCommand().amount(value).officeId(HEAD_OFFICE).currencyCode(CURRENCY)
@@ -160,39 +176,23 @@ public class TreasuryReconciliationIntegrationTest {
         if (reference != null) {
             command.referenceNumber(reference);
         }
-        JournalEntryHelper.createJournalEntry(null, command);
+        this.journalEntries.createJournalEntry(command);
     }
 
-    private static String url(final String path) {
-        return API + path + (path.contains("?") ? "&" : "?") + Utils.TENANT_IDENTIFIER;
-    }
-
-    private JsonPath get(final String path) {
-        final Response response = given().spec(this.admin).when().get(url(path)).andReturn();
-        assertThat(response.statusCode()).as(response.asString()).isEqualTo(200);
-        return response.jsonPath();
-    }
-
-    private static RequestSpecification userWith(final String... permissions) {
-        final Long roleId = Calls
-                .ok(FineractClientHelper.getFineractClient().roles.createRole(
-                        new PostRolesRequest().name(Utils.uniqueRandomStringGenerator("TRS_ROLE_", 8)).description("Treasury test")))
+    private FineractFeignClient userWith(final String... permissions) {
+        final Long roleId = ok(() -> fineractClient().roles()
+                .createRole(new PostRolesRequest().name(Utils.uniqueRandomStringGenerator("TRS_ROLE_", 8)).description("Treasury test")))
                 .getResourceId();
         final PutRolesRoleIdPermissionsRequest grant = new PutRolesRoleIdPermissionsRequest();
         for (final String permission : permissions) {
             grant.putPermissionsItem(permission, true);
         }
-        Calls.ok(FineractClientHelper.getFineractClient().roles.updateRolePermissions(roleId, grant));
+        ok(() -> fineractClient().roles().updateRolePermissions(roleId, grant));
         final String username = Utils.uniqueRandomStringGenerator("trs_", 8);
-        Calls.ok(FineractClientHelper.getFineractClient().users.createUser(new PostUsersRequest().username(username).password(PASSWORD)
-                .repeatPassword(PASSWORD).firstname("Treasury").lastname("Tester").email(username + "@test.example.org")
-                .officeId(HEAD_OFFICE).roles(List.of(roleId)).sendPasswordToEmail(false)));
-        final RequestSpecification spec = new RequestSpecBuilder().setContentType(ContentType.JSON).build();
-        spec.header("Authorization", "Basic " + Utils.loginIntoServerAndGetBase64EncodedAuthenticationKey(username, PASSWORD));
-        return spec;
-    }
-
-    private Response post(final String path, final String json) {
-        return given().spec(this.admin).body(json).when().post(url(path)).andReturn();
+        ok(() -> fineractClient().users()
+                .createUser(new PostUsersRequest().username(username).password(PASSWORD).repeatPassword(PASSWORD).firstname("Treasury")
+                        .lastname("Tester").email(username + "@test.example.org").officeId(HEAD_OFFICE).roles(List.of(roleId))
+                        .sendPasswordToEmail(false)));
+        return FineractFeignClientHelper.createNewFineractFeignClient(username, PASSWORD);
     }
 }

@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.data;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -17,6 +18,8 @@ import java.util.List;
 public record TreasuryReturnData(Long runId, String layout, boolean provisional, LocalDate asOfDate, String currencyCode, Long officeId,
         String ruleSetCode, int ruleSetVersion, Integer assumptionSetVersion, Long ratiosRunId, Long ladderRunId, String status,
         Long submittedBy, LocalDate submittedOnDate, List<Line> lines) {
+
+    @Schema(name = "TreasuryReturnLine")
 
     public record Line(int seq, String section, String lineCode, String label, BigDecimal amount, String text) {
     }
