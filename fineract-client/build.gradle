@@ -86,6 +86,8 @@ task buildJavaSdk(type: org.openapitools.generator.gradle.plugin.tasks.GenerateT
     generateApiTests = false
     generateModelDocumentation = false
     generateApiDocumentation = false
+    // Response examples built from the cyclic ClientData schemas make the bundled api/openapi.yaml exceed 1 GB.
+    skipOperationExample = true
     ignoreFileOverride = file("$projectDir/.openapi-generator-ignore")
     dependsOn(':fineract-provider:resolve')
 }
