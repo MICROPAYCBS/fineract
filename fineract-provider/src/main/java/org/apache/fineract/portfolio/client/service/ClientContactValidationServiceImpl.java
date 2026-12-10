@@ -52,7 +52,7 @@ public class ClientContactValidationServiceImpl implements ClientContactValidati
         } catch (final PatternSyntaxException e) {
             final ApiParameterError error = ApiParameterError.parameterErrorWithValue("validation.msg.contact.type.invalid.regex.config",
                     "Contact type validation regex is invalid.", ClientContactCommandFromApiJsonDeserializer.CONTACT_VALUE, value);
-            throw new PlatformApiDataValidationException(List.of(error));
+            throw new PlatformApiDataValidationException(List.of(error), e);
         }
     }
 

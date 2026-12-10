@@ -95,7 +95,7 @@ public class IdentityTypeWritePlatformServiceImpl implements IdentityTypeWritePl
             this.identityTypeRepository.delete(identityType);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.identity.type.in.use",
-                    "Identity type configuration cannot be deleted because it is referenced by other records.");
+                    "Identity type configuration cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(identityTypeId).build();
     }

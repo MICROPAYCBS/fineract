@@ -49,15 +49,20 @@ public final class DatatableColumnValidationValidator {
             }
         } catch (final PatternSyntaxException e) {
             throw validationException(columnHeader.getColumnName(), "validation.msg.datatable.column.invalid.regex.config",
-                    "Column validation regex is invalid", regex);
+                    "Column validation regex is invalid", regex, e);
         }
     }
 
     private static PlatformApiDataValidationException validationException(final String columnName, final String globalisationCode,
             final String defaultUserMessage, final Object limit) {
+        return validationException(columnName, globalisationCode, defaultUserMessage, limit, null);
+    }
+
+    private static PlatformApiDataValidationException validationException(final String columnName, final String globalisationCode,
+            final String defaultUserMessage, final Object limit, final Throwable cause) {
         final List<ApiParameterError> errors = new ArrayList<>();
         // limit is declared Object, so this binds to parameterError(code, message, parameterName, Object... args)
         errors.add(ApiParameterError.parameterError(globalisationCode, defaultUserMessage, columnName, limit));
-        throw new PlatformApiDataValidationException(errors);
+        return new PlatformApiDataValidationException(errors, cause);
     }
 }

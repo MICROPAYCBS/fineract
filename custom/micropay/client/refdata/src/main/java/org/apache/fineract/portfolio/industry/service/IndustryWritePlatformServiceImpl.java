@@ -90,7 +90,7 @@ public class IndustryWritePlatformServiceImpl implements IndustryWritePlatformSe
             this.industryRepository.delete(industry);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.industry.in.use",
-                    "Industry cannot be deleted because it is referenced by other records.");
+                    "Industry cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(industryId).build();
     }

@@ -120,7 +120,7 @@ public class GlAccountEnquiryApiResource {
             final List<ApiParameterError> errors = new ArrayList<>();
             new DataValidatorBuilder(errors).resource("GLACCOUNT").reset().parameter("asOfDate").value(value)
                     .failWithCode("invalid.date.format");
-            throw new PlatformApiDataValidationException(errors);
+            throw new PlatformApiDataValidationException(errors, ex);
         }
     }
 }

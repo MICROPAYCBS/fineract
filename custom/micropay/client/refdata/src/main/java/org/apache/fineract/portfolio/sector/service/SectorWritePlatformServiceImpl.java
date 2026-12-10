@@ -84,7 +84,7 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
             this.sectorRepository.delete(sector);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.sector.in.use",
-                    "Sector cannot be deleted because it is referenced by other records.");
+                    "Sector cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(sectorId).build();
     }

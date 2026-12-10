@@ -47,7 +47,7 @@ public final class ScoringCharacteristics {
     public record Characteristic(String code, String dataType, String description) {
     }
 
-    public static final List<Characteristic> BUILT_IN = List.of( //
+    public static final List<Characteristic> BUILT_IN = List.of(//
             new Characteristic(CLIENT_AGE_YEARS, "NUMBER", "Age in whole years at the business date"),
             new Characteristic(CLIENT_MONTHS_ACTIVE, "NUMBER", "Whole months since the client was activated"),
             new Characteristic(CLIENT_LEGAL_FORM, "TEXT", "PERSON or ENTITY"),

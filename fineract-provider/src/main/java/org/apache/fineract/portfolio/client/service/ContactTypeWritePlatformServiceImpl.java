@@ -83,7 +83,7 @@ public class ContactTypeWritePlatformServiceImpl implements ContactTypeWritePlat
             this.contactTypeRepository.delete(contactType);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.contact.type.in.use",
-                    "Contact type cannot be deleted because it is referenced by other records.");
+                    "Contact type cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(contactTypeId).build();
     }

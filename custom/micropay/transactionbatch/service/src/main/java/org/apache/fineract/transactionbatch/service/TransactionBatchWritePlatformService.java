@@ -198,13 +198,13 @@ public class TransactionBatchWritePlatformService {
         try {
             accountType = TransactionBatchAccountType.fromCode(fields.accountType());
         } catch (final IllegalArgumentException ex) {
-            throw new TransactionBatchRuleException("account.type.invalid", "Account Type must be GL or CUSTOMER");
+            throw new TransactionBatchRuleException("account.type.invalid", "Account Type must be GL or CUSTOMER", ex);
         }
         final TransactionBatchSide side;
         try {
             side = TransactionBatchSide.fromCode(fields.side());
         } catch (final IllegalArgumentException ex) {
-            throw new TransactionBatchRuleException("side.invalid", "Transaction Type must be DEBIT or CREDIT");
+            throw new TransactionBatchRuleException("side.invalid", "Transaction Type must be DEBIT or CREDIT", ex);
         }
         final LocalDate valueDate = fields.valueDate() == null ? DateUtils.getBusinessLocalDate() : fields.valueDate();
         if (batch.getEffectiveDate() != null && valueDate.isAfter(batch.getEffectiveDate())) {

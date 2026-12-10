@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.organisation.teller.exception;
 
 import org.apache.fineract.infrastructure.core.exception.AbstractPlatformResourceNotFoundException;
@@ -39,6 +46,18 @@ public class CashierNotFoundException extends AbstractPlatformResourceNotFoundEx
      */
     public CashierNotFoundException(Long cashierId) {
         super(ERROR_MESSAGE_CODE, DEFAULT_ERROR_MESSAGE, cashierId);
+    }
+
+    /**
+     * Creates a new instance, keeping the exception that showed the cashier is missing as its cause.
+     *
+     * @param cashierId
+     *            the primary key of the cashier
+     * @param cause
+     *            the exception that showed the cashier is missing
+     */
+    public CashierNotFoundException(Long cashierId, Throwable cause) {
+        super(ERROR_MESSAGE_CODE, DEFAULT_ERROR_MESSAGE, cashierId, cause);
     }
 
 }

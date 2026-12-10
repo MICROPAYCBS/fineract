@@ -84,7 +84,7 @@ public class LegalTenderWritePlatformServiceImpl implements LegalTenderWritePlat
             this.legalTenderRepository.delete(legalTender);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.legal.tender.in.use",
-                    "Legal tender cannot be deleted because it is referenced by other records.");
+                    "Legal tender cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(legalTenderId).build();
     }

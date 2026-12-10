@@ -141,13 +141,13 @@ public class TransactionBatchImportService {
             accountType = TransactionBatchAccountType.fromCode(accountTypeText);
             side = TransactionBatchSide.fromCode(sideText);
         } catch (final IllegalArgumentException ex) {
-            throw new TransactionBatchRuleException("import.row", "Row " + rowNumber + " has an invalid account or transaction type");
+            throw new TransactionBatchRuleException("import.row", "Row " + rowNumber + " has an invalid account or transaction type", ex);
         }
         final BigDecimal amount;
         try {
             amount = new BigDecimal(amountText);
         } catch (final NumberFormatException ex) {
-            throw new TransactionBatchRuleException("import.amount", "Row " + rowNumber + " has an invalid amount");
+            throw new TransactionBatchRuleException("import.amount", "Row " + rowNumber + " has an invalid amount", ex);
         }
         if (amount.signum() <= 0) {
             throw new TransactionBatchRuleException("import.amount", "Row " + rowNumber + " amount must be greater than zero");
@@ -157,7 +157,7 @@ public class TransactionBatchImportService {
             try {
                 valueDate = LocalDate.parse(valueDateText);
             } catch (final DateTimeParseException ex) {
-                throw new TransactionBatchRuleException("import.date", "Row " + rowNumber + " value date must be yyyy-MM-dd");
+                throw new TransactionBatchRuleException("import.date", "Row " + rowNumber + " value date must be yyyy-MM-dd", ex);
             }
         }
         final LocalDate effective = valueDate == null ? org.apache.fineract.infrastructure.core.service.DateUtils.getBusinessLocalDate()
@@ -210,7 +210,7 @@ public class TransactionBatchImportService {
             }
         } catch (final IOException ex) {
             throw new PlatformApiDataValidationException("validation.msg.transactionbatch.import.unreadable",
-                    "The import file could not be read", "file");
+                    "The import file could not be read", "file", ex);
         }
         throw new PlatformApiDataValidationException("validation.msg.transactionbatch.import.type", "Import accepts a CSV or XLSX file",
                 "file", fileName);

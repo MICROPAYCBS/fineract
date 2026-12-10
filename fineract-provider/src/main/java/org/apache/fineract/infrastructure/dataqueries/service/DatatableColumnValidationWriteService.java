@@ -111,9 +111,10 @@ public class DatatableColumnValidationWriteService {
         try {
             Pattern.compile(validationRegex.trim());
         } catch (final PatternSyntaxException e) {
-            throw new PlatformApiDataValidationException(List.of(ApiParameterError.parameterErrorWithValue(
-                    "validation.msg.datatable.column.invalid.regex.config", "Validation regex for column `" + columnName + "` is invalid",
-                    "validationRegex", validationRegex, columnName)));
+            throw new PlatformApiDataValidationException(
+                    List.of(ApiParameterError.parameterErrorWithValue("validation.msg.datatable.column.invalid.regex.config",
+                            "Validation regex for column `" + columnName + "` is invalid", "validationRegex", validationRegex, columnName)),
+                    e);
         }
     }
 

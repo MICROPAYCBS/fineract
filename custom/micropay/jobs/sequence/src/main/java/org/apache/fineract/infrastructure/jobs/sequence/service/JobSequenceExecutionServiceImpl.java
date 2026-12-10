@@ -329,7 +329,8 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
                 Thread.sleep(JOB_WAIT_POLL_MS);
             } catch (final InterruptedException ie) {
                 Thread.currentThread().interrupt();
-                throw new JobSequenceDomainRuleException("job.interrupted", "Interrupted while waiting for job " + shortName, shortName);
+                throw new JobSequenceDomainRuleException("job.interrupted", "Interrupted while waiting for job " + shortName, shortName,
+                        ie);
             }
         }
         throw new JobSequenceDomainRuleException("job.timeout", "Gave up after " + Duration.ofMillis(JOB_WAIT_TIMEOUT_MS).toHours()

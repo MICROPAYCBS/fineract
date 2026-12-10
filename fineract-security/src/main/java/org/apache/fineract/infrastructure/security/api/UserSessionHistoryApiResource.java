@@ -75,7 +75,7 @@ public class UserSessionHistoryApiResource {
         } catch (DateTimeParseException e) {
             final ApiParameterError error = ApiParameterError.parameterErrorWithValue("validation.msg.usersession.history.invalid.date",
                     "The parameter `" + parameterName + "` must be a date in ISO format (yyyy-MM-dd)", parameterName, value);
-            throw new PlatformApiDataValidationException(List.of(error));
+            throw new PlatformApiDataValidationException(List.of(error), e);
         }
     }
 }

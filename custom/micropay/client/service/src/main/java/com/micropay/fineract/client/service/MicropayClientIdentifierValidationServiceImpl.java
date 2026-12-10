@@ -61,7 +61,7 @@ public class MicropayClientIdentifierValidationServiceImpl implements ClientIden
         } catch (final PatternSyntaxException e) {
             final ApiParameterError error = ApiParameterError.parameterErrorWithValue("validation.msg.identity.type.invalid.regex.config",
                     "Identity type validation regex is invalid.", ClientIdentifierCommandFromApiJsonDeserializer.DOCUMENT_KEY, documentKey);
-            throw new PlatformApiDataValidationException(List.of(error));
+            throw new PlatformApiDataValidationException(List.of(error), e);
         }
     }
 

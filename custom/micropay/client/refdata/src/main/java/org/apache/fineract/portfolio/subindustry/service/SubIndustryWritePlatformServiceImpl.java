@@ -90,7 +90,7 @@ public class SubIndustryWritePlatformServiceImpl implements SubIndustryWritePlat
             this.subIndustryRepository.delete(subIndustry);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.subindustry.in.use",
-                    "Sub-industry cannot be deleted because it is referenced by other records.");
+                    "Sub-industry cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(subIndustryId).build();
     }

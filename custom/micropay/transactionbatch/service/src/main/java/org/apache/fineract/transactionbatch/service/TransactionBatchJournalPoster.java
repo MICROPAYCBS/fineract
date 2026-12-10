@@ -104,7 +104,7 @@ public class TransactionBatchJournalPoster {
             throw new TransactionBatchRuleException("interbranch.clearing.missing",
                     "No inter-branch clearing account is set up for " + currencyCode
                             + ": add an inter-branch rule for these branches or map the inter-branch reconciliation financial activity",
-                    batchOfficeId, lineOfficeId, currencyCode);
+                    batchOfficeId, lineOfficeId, currencyCode, ex);
         }
     }
 

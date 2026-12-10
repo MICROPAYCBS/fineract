@@ -84,7 +84,7 @@ public class ClientTitleWritePlatformServiceImpl implements ClientTitleWritePlat
             this.clientTitleRepository.delete(clientTitle);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.client.title.in.use",
-                    "Client title cannot be deleted because it is referenced by other records.");
+                    "Client title cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(clientTitleId).build();
     }

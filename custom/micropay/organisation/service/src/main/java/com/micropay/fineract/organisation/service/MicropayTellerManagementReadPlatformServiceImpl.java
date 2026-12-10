@@ -180,7 +180,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             this.cashierAccessReadService.validateCanReadCashier(cashierData.getStaffId(), cashierId);
             return cashierData;
         } catch (final EmptyResultDataAccessException e) {
-            throw new CashierNotFoundException(cashierId);
+            throw new CashierNotFoundException(cashierId, e);
         }
     }
 

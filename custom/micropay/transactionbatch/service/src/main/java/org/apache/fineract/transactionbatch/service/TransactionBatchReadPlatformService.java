@@ -131,7 +131,7 @@ public class TransactionBatchReadPlatformService {
                 } catch (final IllegalArgumentException ex) {
                     final List<ApiParameterError> errors = new ArrayList<>();
                     new DataValidatorBuilder(errors).resource("transactionbatch").parameter("status").value(status).failWithCode("invalid");
-                    throw new PlatformApiDataValidationException(errors);
+                    throw new PlatformApiDataValidationException(errors, ex);
                 }
                 where.append(" and b.status = :status and pending_filter.id is null ");
                 params.addValue("status", stored.getValue());

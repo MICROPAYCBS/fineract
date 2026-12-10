@@ -78,7 +78,7 @@ public class LoanProductConfigurableAttributes extends AbstractPersistableCustom
 
     public static LoanProductConfigurableAttributes createFrom(JsonCommand command) {
         final JsonObject overrides = overridesObject(command);
-        return new LoanProductConfigurableAttributes( //
+        return new LoanProductConfigurableAttributes(//
                 readFlag(overrides, LoanProductConstants.amortizationTypeParamName, Boolean.TRUE), //
                 readFlag(overrides, LoanProductConstants.interestTypeParamName, Boolean.TRUE), //
                 readFlag(overrides, LoanProductConstants.transactionProcessingStrategyCodeParamName, Boolean.TRUE), //

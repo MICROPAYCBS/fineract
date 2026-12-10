@@ -230,7 +230,7 @@ public class TransactionBatchApiResource {
             return LocalDate.parse(value);
         } catch (final DateTimeParseException ex) {
             throw new PlatformApiDataValidationException("validation.msg.transactionbatch." + name + ".invalid",
-                    name + " must be an ISO date", name, value);
+                    name + " must be an ISO date", name, ex, value);
         }
     }
 }

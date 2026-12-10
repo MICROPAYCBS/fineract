@@ -89,7 +89,7 @@ public class DepartmentWritePlatformServiceImpl implements DepartmentWritePlatfo
             this.departmentRepository.delete(department);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.department.in.use",
-                    "Department cannot be deleted because it is referenced by other records.");
+                    "Department cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(departmentId).build();
     }

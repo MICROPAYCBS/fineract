@@ -102,7 +102,7 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
                                 rs.wasNull() ? null : classification);
                     }, glAccountId);
         } catch (final EmptyResultDataAccessException ex) {
-            throw new GLAccountNotFoundException(glAccountId);
+            throw new GLAccountNotFoundException(glAccountId, ex);
         }
     }
 
@@ -110,7 +110,7 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
         try {
             return this.jdbcTemplate.queryForObject("SELECT name FROM m_office WHERE id = ?", String.class, officeId);
         } catch (final EmptyResultDataAccessException ex) {
-            throw new OfficeNotFoundException(officeId);
+            throw new OfficeNotFoundException(officeId, ex);
         }
     }
 

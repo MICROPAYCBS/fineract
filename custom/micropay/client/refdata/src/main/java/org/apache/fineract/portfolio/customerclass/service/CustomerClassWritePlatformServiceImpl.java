@@ -87,7 +87,7 @@ public class CustomerClassWritePlatformServiceImpl implements CustomerClassWrite
             this.customerClassRepository.delete(customerClass);
         } catch (final DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.customer.class.in.use",
-                    "Customer class cannot be deleted because it is referenced by other records.");
+                    "Customer class cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(customerClassId).build();
     }
