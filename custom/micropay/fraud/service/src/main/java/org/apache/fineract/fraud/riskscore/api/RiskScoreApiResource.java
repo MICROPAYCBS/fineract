@@ -29,6 +29,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.fraud.hold.service.FraudHoldConstants;
 import org.apache.fineract.fraud.riskscore.data.RiskTier;
@@ -67,7 +68,7 @@ public class RiskScoreApiResource {
         context.authenticatedUser().validateHasReadPermission(RiskScoreConstants.SCORE_ENTITY);
         final List<RiskTier> tiers = new ArrayList<>();
         if (tier != null && !tier.isBlank()) {
-            for (String value : tier.split(",")) {
+            for (String value : StringUtils.split(tier, ',')) {
                 tiers.add(RiskTier.parse(value)
                         .orElseThrow(() -> new UnrecognizedQueryParamException("tier", value, (Object[]) RiskTier.values())));
             }

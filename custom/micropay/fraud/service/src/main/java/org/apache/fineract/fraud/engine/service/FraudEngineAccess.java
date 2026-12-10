@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.fraud.engine.service;
 
+import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
@@ -39,14 +40,14 @@ public enum FraudEngineAccess {
 
     public static final String ALL_FUNCTIONS_READ = "ALL_FUNCTIONS_READ";
 
-    private final List<String> permissions;
+    private final ImmutableList<String> permissions;
 
     FraudEngineAccess(boolean readRule, String... codes) {
         final List<String> all = new ArrayList<>(List.of(codes));
         if (readRule) {
             all.add(ALL_FUNCTIONS_READ);
         }
-        this.permissions = List.copyOf(all);
+        this.permissions = ImmutableList.copyOf(all);
     }
 
     /** The permissions that grant access, ALL_FUNCTIONS aside. */

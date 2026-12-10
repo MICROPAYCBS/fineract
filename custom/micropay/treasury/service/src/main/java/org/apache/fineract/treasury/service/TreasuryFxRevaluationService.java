@@ -270,7 +270,7 @@ public class TreasuryFxRevaluationService {
                 .findByGlAccountIdAndOfficeIdAndCurrencyCodeAndStatusOrderByRevaluationDateAscIdAsc(row.getGlAccountId(), row.getOfficeId(),
                         row.getCurrencyCode(), FxRevaluationStatus.POSTED)
                 .stream().anyMatch(r -> !Objects.equals(r.getId(), row.getId()) && (r.getRevaluationDate().isAfter(row.getRevaluationDate())
-                        || r.getRevaluationDate().equals(row.getRevaluationDate()) && r.getId() > row.getId()));
+                        || (r.getRevaluationDate().equals(row.getRevaluationDate()) && r.getId() > row.getId())));
         if (later) {
             throw new TreasuryWorkflowException(ENTITY, "not.latest",
                     "Revaluation " + revaluationId + " is not the latest of its account; reverse" + " the later ones first", revaluationId);

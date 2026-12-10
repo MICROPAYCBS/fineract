@@ -95,7 +95,7 @@ public class TreasuryStressRunService {
         for (final TreasuryAssetClassRule rule : this.ruleSetService.assetClasses(ladderRun.getRuleSetId())) {
             final List<String> kinds = TreasuryRuleSetService.split(rule.getInstrumentKinds());
             final List<String> typeIds = TreasuryRuleSetService.split(rule.getDealTypeIds());
-            if (!rule.isLiquid() || kinds.isEmpty() && typeIds.isEmpty()) {
+            if (!rule.isLiquid() || (kinds.isEmpty() && typeIds.isEmpty())) {
                 continue;
             }
             final TreasuryRatioInputs.AssetValue value = this.inputs.asset(instrumentsOnly(rule), run.getAsOfDate(), run.getCurrencyCode(),

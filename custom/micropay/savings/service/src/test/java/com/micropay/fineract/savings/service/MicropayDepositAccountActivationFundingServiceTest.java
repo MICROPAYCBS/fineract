@@ -77,7 +77,6 @@ class MicropayDepositAccountActivationFundingServiceTest {
     private final JsonCommand command = mock(JsonCommand.class);
     private final Money amount = mock(Money.class);
     private FixedDepositAccount fixedDeposit;
-    private SavingsAccount savings;
 
     @BeforeEach
     void setUp() {
@@ -86,7 +85,8 @@ class MicropayDepositAccountActivationFundingServiceTest {
         // a JsonCommand answers null for a parameter that is not in the request (a bare mock would answer 0)
         when(command.longValueOfParameterNamed(anyString())).thenReturn(null);
         fixedDeposit = termDeposit(FixedDepositAccount.class);
-        savings = savingsAccount(SAVINGS_ACCOUNT_ID, DepositAccountType.SAVINGS_DEPOSIT, true, CLIENT_ID, "UGX");
+        // Stubs the repository so the funding account can be found.
+        savingsAccount(SAVINGS_ACCOUNT_ID, DepositAccountType.SAVINGS_DEPOSIT, true, CLIENT_ID, "UGX");
     }
 
     @Test

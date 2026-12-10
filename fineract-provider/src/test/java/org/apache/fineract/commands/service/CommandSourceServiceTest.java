@@ -151,8 +151,8 @@ public class CommandSourceServiceTest {
         when(configurationDomainService.isMakerCheckerEnabledForTask("APPROVE_LOAN")).thenReturn(true);
         when(maker.isCheckerSuperUser()).thenReturn(false);
 
-        assertThrows(RollbackTransactionNotApprovedException.class,
-                () -> underTest.processCommandAndSaveResult(handler, jsonCommand, commandSource, maker, false, (cs, result) -> {}));
+        assertThrows(RollbackTransactionNotApprovedException.class, () -> underTest.processCommandAndSaveResult(handler, jsonCommand,
+                commandSource, maker, false, CommandSourceServiceTest::ignoreResult));
 
         final ArgumentCaptor<CommandProcessingResult> resultCaptor = ArgumentCaptor.forClass(CommandProcessingResult.class);
         verify(commandSource).updateForAudit(resultCaptor.capture());
@@ -160,5 +160,9 @@ public class CommandSourceServiceTest {
         Assertions.assertEquals(3L, resultCaptor.getValue().getLoanId());
         verify(commandSource).markAsAwaitingApproval();
         verify(approvalWorkflowHook).onCommandAwaitingApproval(eq(commandSource), eq(jsonCommand));
+    }
+
+    private static void ignoreResult(final CommandSource commandSource, final CommandProcessingResult result) {
+        // The rollback test does not look at the saved result.
     }
 }

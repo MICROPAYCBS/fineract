@@ -65,7 +65,7 @@ public record FiaGoAmlSettings(String rentityId, String rentityBranch, String su
         if (value == null || value.isBlank()) {
             return map;
         }
-        for (String pair : value.split("[;,]")) {
+        for (String pair : value.split("[;,]", -1)) {
             final int eq = pair.indexOf('=');
             if (eq > 0) {
                 final String key = pair.substring(0, eq).trim().toLowerCase(Locale.ROOT);

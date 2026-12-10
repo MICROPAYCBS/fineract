@@ -19,6 +19,6 @@ public enum ShockSide {
     BOTH; //
 
     public boolean matches(final BigDecimal signed) {
-        return this == BOTH || signed != null && (this == INFLOW ? signed.signum() > 0 : signed.signum() < 0);
+        return this == BOTH || (signed != null && (this == INFLOW ? signed.signum() > 0 : signed.signum() < 0));
     }
 }

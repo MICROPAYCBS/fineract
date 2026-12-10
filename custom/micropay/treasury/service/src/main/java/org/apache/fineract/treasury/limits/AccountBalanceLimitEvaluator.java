@@ -73,7 +73,8 @@ public class AccountBalanceLimitEvaluator implements LimitEvaluator {
             return null;
         }
         final TreasuryLevelStatus status = TreasuryLevelStatus.of(balance, account.getMinBalance(), account.getMaxBalance());
-        final boolean max = status == TreasuryLevelStatus.ABOVE_MAX || status == TreasuryLevelStatus.OK && account.getMinBalance() == null;
+        final boolean max = status == TreasuryLevelStatus.ABOVE_MAX
+                || (status == TreasuryLevelStatus.OK && account.getMinBalance() == null);
         return new Observation(LimitScopeType.ACCOUNT, account.getId(), label, balance, max ? LimitComparison.MAX : LimitComparison.MIN,
                 null, max ? account.getMaxBalance() : account.getMinBalance(), status.isBreach() ? LimitLevel.HARD : null, "ACCOUNT",
                 account.getId(), detail + " (" + status.name() + "; min " + LimitSubjects.amount(account.getMinBalance()) + ", max "

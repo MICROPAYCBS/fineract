@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.treasury.setup;
 
+import com.google.common.collect.ImmutableList;
 import java.util.List;
 
 /**
@@ -28,11 +29,11 @@ public enum ClientType {
             "SACCO_EXTERNAL_BORROWING_MAX", "SACCO_NON_GOVT_SECURITIES_MAX"));
 
     private final String ruleSetCode;
-    private final List<String> regulatoryLimits;
+    private final ImmutableList<String> regulatoryLimits;
 
     ClientType(final String ruleSetCode, final List<String> regulatoryLimits) {
         this.ruleSetCode = ruleSetCode;
-        this.regulatoryLimits = regulatoryLimits;
+        this.regulatoryLimits = ImmutableList.copyOf(regulatoryLimits);
     }
 
     public String ruleSetCode() {

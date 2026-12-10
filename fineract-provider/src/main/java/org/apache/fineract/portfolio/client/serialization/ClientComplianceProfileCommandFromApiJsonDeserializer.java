@@ -13,6 +13,7 @@ package org.apache.fineract.portfolio.client.serialization;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.reflect.TypeToken;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -179,6 +180,8 @@ public final class ClientComplianceProfileCommandFromApiJsonDeserializer {
         baseDataValidator.reset().parameter(DISPLAY_ORDER).value(displayOrder).notNull().inMinMaxRange(1, 2);
     }
 
+    // null means the parameter was not sent, which the callers treat differently from false.
+    @SuppressFBWarnings(value = "NP_BOOLEAN_RETURN_NULL", justification = "null means the parameter was not sent")
     private Boolean extractBooleanNamed(final String parameterName, final JsonElement element) {
         if (this.fromApiJsonHelper.parameterExists(parameterName, element)) {
             return this.fromApiJsonHelper.extractBooleanNamed(parameterName, element);

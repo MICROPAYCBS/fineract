@@ -9,11 +9,11 @@
  */
 package org.apache.fineract.fraud.fia.goaml;
 
-import java.io.File;
-import java.io.StringReader;
+import java.io.Reader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -186,7 +186,7 @@ public final class FiaGoAmlWriter {
             final SchemaFactory factory = SchemaFactory.newInstance(XMLConstants.W3C_XML_SCHEMA_NS_URI);
             factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
             factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "file");
-            factory.newSchema(new File(settings.xsdPath())).newValidator().validate(new StreamSource(new StringReader(xml)));
+            factory.newSchema(Path.of(settings.xsdPath()).toFile()).newValidator().validate(new StreamSource(Reader.of(xml)));
             return null;
         } catch (SAXException e) {
             return e.getMessage();

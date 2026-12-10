@@ -28,6 +28,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.fraud.fia.data.FiaReportStatus;
 import org.apache.fineract.fraud.fia.data.FiaReportType;
@@ -75,7 +76,7 @@ public class FiaReportApiResource {
                 : FiaReportType.parse(type).orElseThrow(() -> new UnrecognizedQueryParamException("type", type, "STR", "LCTR"));
         final List<FiaReportStatus> statuses = new ArrayList<>();
         if (status != null && !status.isBlank()) {
-            for (String value : status.split(",")) {
+            for (String value : StringUtils.split(status, ',')) {
                 statuses.add(FiaReportStatus.parse(value)
                         .orElseThrow(() -> new UnrecognizedQueryParamException("status", value, (Object[]) FiaReportStatus.values())));
             }

@@ -117,7 +117,7 @@ public class ClientErasureService {
         args.add(hierarchy + "%");
         if (StringUtils.isNotBlank(status)) {
             final List<String> statuses = new ArrayList<>();
-            for (String s : status.split(",")) {
+            for (String s : StringUtils.split(status, ',')) {
                 final String value = s.trim().toUpperCase(Locale.ROOT);
                 if (Set.of(ErasureConstants.STATUS_QUEUED, ErasureConstants.STATUS_REQUESTED, ErasureConstants.STATUS_ERASED,
                         ErasureConstants.STATUS_REJECTED).contains(value)) {

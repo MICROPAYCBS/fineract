@@ -191,7 +191,7 @@ public class TreasuryTenantSettingService {
                 "SELECT COUNT(1) FROM m_treasury_fx_revaluation WHERE status = 'POSTED' AND base_currency <> ?", Integer.class, after);
         final Integer capital = this.jdbcTemplate.queryForObject("SELECT COUNT(1) FROM m_treasury_core_capital WHERE currency_code <> ?",
                 Integer.class, after);
-        if (posted != null && posted > 0 || capital != null && capital > 0) {
+        if ((posted != null && posted > 0) || (capital != null && capital > 0)) {
             throw new TreasuryWorkflowException(ENTITY, "base.currency.in.use", "The base currency cannot change from " + before + " to "
                     + after + ": " + posted + " posted FX revaluations and " + capital + " core capital records are in another currency",
                     before, after);

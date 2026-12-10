@@ -55,9 +55,9 @@ class AddressCommandFromApiJsonDeserializerTest {
         final String json = """
                 {
                   "addressTypeId": 1,
-                  "postalCode": "%s"
+                  "postalCode": "VALUE"
                 }
-                """.formatted("A".repeat(21));
+                """.replace("VALUE", "A".repeat(21));
 
         assertThatThrownBy(() -> this.deserializer.validateForCreate(json, true))
                 .isInstanceOf(PlatformApiDataValidationException.class);
@@ -69,9 +69,9 @@ class AddressCommandFromApiJsonDeserializerTest {
         final String json = """
                 {
                   "addressTypeId": 1,
-                  "addressLine1": "%s"
+                  "addressLine1": "VALUE"
                 }
-                """.formatted("A".repeat(101));
+                """.replace("VALUE", "A".repeat(101));
 
         assertThatThrownBy(() -> this.deserializer.validateForCreate(json, true))
                 .isInstanceOf(PlatformApiDataValidationException.class);

@@ -34,7 +34,7 @@ public final class TreasuryRoles {
 
         boolean read() {
             return "READ".equals(this.action)
-                    && (GROUPINGS.contains(this.grouping) || "report".equals(this.grouping) && this.code.startsWith("READ_Treasury "));
+                    && (GROUPINGS.contains(this.grouping) || ("report".equals(this.grouping) && this.code.startsWith("READ_Treasury ")));
         }
 
         boolean write() {
@@ -52,16 +52,16 @@ public final class TreasuryRoles {
 
     public static final List<Role> ROLES = List.of(
             new Role("Treasury dealer", "Treasury: captures and manages deals, prices, FX rates and transfer requests",
-                    p -> p.write() && ("treasury".equals(p.grouping()) && Set.of("TREASURYDEAL", "TREASURYPRICE").contains(p.entity())
-                            && DEAL_ACTIONS.contains(p.action())
+                    p -> p.write() && (("treasury".equals(p.grouping()) && Set.of("TREASURYDEAL", "TREASURYPRICE").contains(p.entity())
+                            && DEAL_ACTIONS.contains(p.action()))
                             || Set.of("CREATE_TREASURYFXRATE", "CREATE_TREASURYTRANSFER").contains(p.code())),
                     false),
             new Role("Treasury approver", "Treasury: approves and checks what the others make (every _CHECKER, approvals and rejections)",
-                    p -> p.checker() || p.write() && Set.of("APPROVE", "REJECT", "APPROVE_OVERLIMIT").contains(p.action()), false),
+                    p -> p.checker() || (p.write() && Set.of("APPROVE", "REJECT", "APPROVE_OVERLIMIT").contains(p.action())), false),
             new Role("Treasury operations",
                     "Treasury: accounts, transfers, agent floats, statements and reconciliation, settlement of deals and cash flows",
-                    p -> p.write() && ("treasury".equals(p.grouping()) && OPERATIONS_ENTITIES.contains(p.entity())
-                            && !Set.of("APPROVE", "REVERSE").contains(p.action())
+                    p -> p.write() && (("treasury".equals(p.grouping()) && OPERATIONS_ENTITIES.contains(p.entity())
+                            && !Set.of("APPROVE", "REVERSE").contains(p.action()))
                             || Set.of("SETTLE_TREASURYDEAL", "SETTLECASHFLOW_TREASURYDEAL").contains(p.code())),
                     false),
             new Role("Treasury risk and compliance",

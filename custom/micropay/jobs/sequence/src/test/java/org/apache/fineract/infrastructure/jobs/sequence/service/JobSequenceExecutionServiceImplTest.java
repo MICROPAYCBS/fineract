@@ -21,6 +21,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -260,8 +261,8 @@ class JobSequenceExecutionServiceImplTest {
     @Test
     void runWhoseServerStoppedIsClosedWithTheInterruptedStep() {
         final JobSequenceRun run = runningRun(sequenceWithSteps());
-        run.setStartedAt(OffsetDateTime.now().minusHours(2));
-        run.setLastHeartbeatAt(OffsetDateTime.now().minusMinutes(20));
+        run.setStartedAt(OffsetDateTime.now(ZoneOffset.UTC).minusHours(2));
+        run.setLastHeartbeatAt(OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(20));
         final JobSequenceRunStep done = new JobSequenceRunStep();
         done.setStepOrder(1);
         done.setStatus(JobSequenceRunStatus.COMPLETED);
@@ -286,8 +287,8 @@ class JobSequenceExecutionServiceImplTest {
     @Test
     void runWithARecentHeartbeatIsLeftRunning() {
         final JobSequenceRun run = runningRun(sequenceWithSteps());
-        run.setStartedAt(OffsetDateTime.now().minusHours(2));
-        run.setLastHeartbeatAt(OffsetDateTime.now().minusSeconds(40));
+        run.setStartedAt(OffsetDateTime.now(ZoneOffset.UTC).minusHours(2));
+        run.setLastHeartbeatAt(OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(40));
         when(this.jobSequenceRunRepository.findBySequenceIdAndStatus(1L, JobSequenceRunStatus.RUNNING)).thenReturn(List.of(run));
 
         this.underTest.closeInterruptedRuns(1L);

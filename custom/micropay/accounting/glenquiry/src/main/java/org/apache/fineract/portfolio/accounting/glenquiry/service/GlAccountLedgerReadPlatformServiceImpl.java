@@ -208,9 +208,6 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
     }
 
     private List<GlAccountLedgerEntryData> buildEntries(final BigDecimal openingBalance, final List<PeriodLine> chronologicalLines) {
-        if (chronologicalLines.isEmpty()) {
-            return Collections.emptyList();
-        }
         BigDecimal running = openingBalance;
         final List<GlAccountLedgerEntryData> chronologicalEntries = new ArrayList<>(chronologicalLines.size());
         for (final PeriodLine line : chronologicalLines) {

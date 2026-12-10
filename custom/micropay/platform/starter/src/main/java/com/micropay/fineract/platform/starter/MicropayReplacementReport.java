@@ -53,19 +53,20 @@ public class MicropayReplacementReport implements ApplicationListener<Applicatio
         this.failOnMissing = failOnMissing;
     }
 
+    private static final String HOW_TO_FIX = "Start the server with :custom:micropay:app:boot:devRun (not :fineract-provider:devRun)"
+            + " and check the @ConditionalOnMissingBean seams listed in custom/micropay/docs/fork-patch-set.md";
+
     @Override
     public void onApplicationEvent(final ApplicationReadyEvent event) {
         final ConfigurableApplicationContext context = event.getApplicationContext();
         final Report report = inspect(context.getBeanFactory());
         report.log();
         if (!report.problems.isEmpty()) {
-            final String message = "Micropay replacement check failed: " + String.join("; ", report.problems)
-                    + ". Start the server with :custom:micropay:app:boot:devRun (not :fineract-provider:devRun) and check the"
-                    + " @ConditionalOnMissingBean seams listed in custom/micropay/docs/fork-patch-set.md";
+            final String problems = String.join("; ", report.problems);
             if (failOnMissing) {
-                throw new IllegalStateException(message);
+                throw new IllegalStateException("Micropay replacement check failed: " + problems + ". " + HOW_TO_FIX);
             }
-            log.warn(message);
+            log.warn("Micropay replacement check failed: {}. {}", problems, HOW_TO_FIX);
         }
     }
 

@@ -109,7 +109,7 @@ class GlAccountLedgerReadPlatformServiceImplTest {
                 .thenAnswer((Answer<List<?>>) invocation -> {
                     @SuppressWarnings("unchecked")
                     final RowMapper<Object> mapper = invocation.getArgument(1);
-                    return List.of( //
+                    return List.of(//
                             mapper.mapRow(periodLineRs(1L, LocalDate.of(2026, 7, 5), "T1", "Older", true, "100.00", "0", "100.00", older),
                                     0),
                             mapper.mapRow(periodLineRs(2L, LocalDate.of(2026, 7, 10), "T2", "Newer", false, "0", "25.00", "-25.00", newer),

@@ -130,7 +130,7 @@ public class TreasuryRatioInputs {
             final Map<Long, InstrumentKind> kindOfType = new HashMap<>();
             final Map<TreasuryDeal, InstrumentKind> held = new LinkedHashMap<>();
             for (final TreasuryDeal deal : this.dealRepository.findByStatusAndCurrencyCodeOrderByIdAsc(DealStatus.SETTLED, currency)) {
-                if (officeId != null && !officeId.equals(deal.getOfficeId()) || deal.getValueDate().isAfter(asOf)
+                if ((officeId != null && !officeId.equals(deal.getOfficeId())) || deal.getValueDate().isAfter(asOf)
                         || !deal.getMaturityDate().isAfter(asOf)) {
                     continue;
                 }
@@ -138,7 +138,7 @@ public class TreasuryRatioInputs {
                         id -> this.dealTypeService.find(id).getInstrumentKind());
                 if (kind.isAsset() && (kinds.contains(kind.name()) || dealTypes.contains(deal.getDealTypeId()))
                         && (classifications.isEmpty()
-                                || deal.getClassification() != null && classifications.contains(deal.getClassification().name()))) {
+                                || (deal.getClassification() != null && classifications.contains(deal.getClassification().name())))) {
                     held.put(deal, kind);
                 }
             }

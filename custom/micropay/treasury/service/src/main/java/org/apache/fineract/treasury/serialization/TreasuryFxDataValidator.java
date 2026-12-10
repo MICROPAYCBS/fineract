@@ -190,7 +190,7 @@ public class TreasuryFxDataValidator {
         }
         final String note = text(object, NOTE_PARAM);
         v.reset().parameter(NOTE_PARAM).value(note).ignoreIfNull().notExceedingLengthOf(500);
-        if (gain != null && gain.equals(loss) || adjustment != null && (adjustment.equals(gain) || adjustment.equals(loss))) {
+        if ((gain != null && gain.equals(loss)) || (adjustment != null && (adjustment.equals(gain) || adjustment.equals(loss)))) {
             v.reset().parameter(ADJUSTMENT_GL_ACCOUNT_ID_PARAM).value(adjustment).failWithCode("accounts.must.differ");
         }
         throwIfAny(errors);

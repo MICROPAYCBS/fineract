@@ -9,6 +9,8 @@
  */
 package org.apache.fineract.treasury.limits;
 
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Sets;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -72,14 +74,14 @@ public enum LimitMetric {
     /** A TRUST_RECON run's shortfall: e-money less the eligible trust assets, when positive (s.47(1)(a)). */
     TRUST_SHORTFALL(EnumSet.of(LimitScopeType.INSTITUTION), EnumSet.of(LimitUnit.AMOUNT), false, false); //
 
-    private final Set<LimitScopeType> scopes;
-    private final Set<LimitUnit> units;
+    private final ImmutableSet<LimitScopeType> scopes;
+    private final ImmutableSet<LimitUnit> units;
     private final boolean ownLevels;
     private final boolean keyed;
 
     LimitMetric(final Set<LimitScopeType> scopes, final Set<LimitUnit> units, final boolean ownLevels, final boolean keyed) {
-        this.scopes = scopes;
-        this.units = units;
+        this.scopes = Sets.immutableEnumSet(scopes);
+        this.units = Sets.immutableEnumSet(units);
         this.ownLevels = ownLevels;
         this.keyed = keyed;
     }

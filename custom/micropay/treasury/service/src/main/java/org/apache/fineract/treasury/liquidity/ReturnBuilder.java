@@ -43,13 +43,15 @@ public final class ReturnBuilder {
         for (final Ratio ratio : ratios) {
             int n = 0;
             for (final Component component : ratio.numeratorComponents()) {
-                lines.add(new Line(++seq, "A", ratio.code() + ".A" + (++n), component.label(), component.eligible(), null));
+                n++;
+                lines.add(new Line(++seq, "A", ratio.code() + ".A" + n, component.label(), component.eligible(), null));
             }
             lines.add(new Line(++seq, "A", ratio.code() + ".A.TOTAL", "Total " + label(ratio.numeratorLabel(), "numerator"),
                     ratio.numerator(), null));
             n = 0;
             for (final Component component : ratio.denominatorComponents()) {
-                lines.add(new Line(++seq, "B", ratio.code() + ".B" + (++n), component.label(), component.eligible(), null));
+                n++;
+                lines.add(new Line(++seq, "B", ratio.code() + ".B" + n, component.label(), component.eligible(), null));
             }
             lines.add(new Line(++seq, "B", ratio.code() + ".B.TOTAL", "Total " + label(ratio.denominatorLabel(), "denominator"),
                     ratio.denominator(), null));

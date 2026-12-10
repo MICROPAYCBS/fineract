@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.github.mustachejava.DefaultMustacheFactory;
 import com.github.mustachejava.Mustache;
-import java.io.StringReader;
+import java.io.Reader;
 import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.List;
@@ -42,7 +42,7 @@ class SmsCampaignWritePlatformServiceJpaImplTest {
         row.put("firstname", "Jane");
         final Map<String, Object> converted = SmsCampaignWritePlatformServiceJpaImpl.toCaseInsensitiveRows(List.of(row)).get(0);
 
-        final Mustache mustache = new DefaultMustacheFactory().compile(new StringReader("Hi {{firstName}} {{mobileNo}}"), "SmsCampaign");
+        final Mustache mustache = new DefaultMustacheFactory().compile(Reader.of("Hi {{firstName}} {{mobileNo}}"), "SmsCampaign");
         final StringWriter writer = new StringWriter();
         mustache.execute(writer, converted);
 

@@ -9,6 +9,7 @@
  */
 package org.apache.fineract.infrastructure.monitoring.sentry;
 
+import io.sentry.Hint;
 import io.sentry.SentryEvent;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
@@ -31,7 +32,7 @@ class FineractSentryBeforeSendCallbackTest {
         MDC.put("correlationId", "corr-123");
 
         SentryEvent event = new SentryEvent();
-        new FineractSentryBeforeSendCallback().execute(event, null);
+        new FineractSentryBeforeSendCallback().execute(event, new Hint());
 
         Assertions.assertEquals("default", event.getTag("tenant"));
         Assertions.assertEquals("corr-123", event.getTag("correlationId"));

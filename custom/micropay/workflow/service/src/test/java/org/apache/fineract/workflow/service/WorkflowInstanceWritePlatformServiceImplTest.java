@@ -30,9 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -47,10 +45,6 @@ class WorkflowInstanceWritePlatformServiceImplTest {
     @Mock
     private WorkflowInstanceRepository workflowInstanceRepository;
 
-    @Spy
-    private WorkflowStageRouter stageRouter = WorkflowStageRouter.withoutSkips();
-
-    @InjectMocks
     private WorkflowInstanceWritePlatformServiceImpl service;
 
     private CommandSource commandSource;
@@ -58,6 +52,8 @@ class WorkflowInstanceWritePlatformServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        service = new WorkflowInstanceWritePlatformServiceImpl(tenantConfiguration, workflowSelectionService, workflowInstanceRepository,
+                WorkflowStageRouter.withoutSkips());
         commandSource = CommandSource.builder().actionName("APPROVE").entityName("LOAN").build();
         commandSource.setId(42L);
         jsonCommand = JsonCommand.from("{\"principal\":1000}");

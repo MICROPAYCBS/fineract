@@ -155,9 +155,9 @@ public class TreasuryLimitService {
         if (request.runId() != null) {
             final TreasuryRun run = this.runRepository.findById(request.runId()).orElseThrow(() -> new TreasuryWorkflowException(ENTITY,
                     "run.not.found", "Treasury run " + request.runId() + " does not exist", request.runId()));
-            if (request.asOfDate() != null && !request.asOfDate().equals(run.getAsOfDate())
-                    || request.currencyCode() != null && !request.currencyCode().equals(run.getCurrencyCode())
-                    || request.officeId() != null && !request.officeId().equals(run.getOfficeId())) {
+            if ((request.asOfDate() != null && !request.asOfDate().equals(run.getAsOfDate()))
+                    || (request.currencyCode() != null && !request.currencyCode().equals(run.getCurrencyCode()))
+                    || (request.officeId() != null && !request.officeId().equals(run.getOfficeId()))) {
                 throw new TreasuryWorkflowException(ENTITY, "run.scope.differs", "Run " + run.getId() + " is of " + run.getAsOfDate() + ", "
                         + run.getCurrencyCode() + (run.getOfficeId() == null ? ", the institution" : ", office " + run.getOfficeId()),
                         run.getId());

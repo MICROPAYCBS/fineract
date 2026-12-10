@@ -221,7 +221,7 @@ public final class FraudRuleSettings {
 
     public JsonElement get(String path) {
         JsonElement current = json;
-        for (String part : path.split("\\.")) {
+        for (String part : path.split("\\.", -1)) {
             if (current == null || !current.isJsonObject()) {
                 return null;
             }
@@ -307,7 +307,7 @@ public final class FraudRuleSettings {
     }
 
     private static void put(JsonObject root, String path, JsonElement value) {
-        final String[] parts = path.split("\\.");
+        final String[] parts = path.split("\\.", -1);
         JsonObject current = root;
         for (int i = 0; i < parts.length - 1; i++) {
             if (!current.has(parts[i]) || !current.get(parts[i]).isJsonObject()) {

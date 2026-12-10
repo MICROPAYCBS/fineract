@@ -58,7 +58,7 @@ public class TreasuryPortfolioService {
         for (final TreasuryDeal deal : this.dealRepository.findByStatusOrderByIdAsc(DealStatus.SETTLED)) {
             final TreasuryDealType type = this.dealTypeService.find(deal.getDealTypeId());
             if (!type.getInstrumentKind().isAsset() || date.isBefore(deal.getValueDate()) || !date.isBefore(deal.getMaturityDate())
-                    || currency != null && !currency.equals(deal.getCurrencyCode())) {
+                    || (currency != null && !currency.equals(deal.getCurrencyCode()))) {
                 continue;
             }
             final Holding holding = holding(deal, type, date);

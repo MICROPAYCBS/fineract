@@ -252,7 +252,7 @@ public class TreasurySetupService implements TreasuryRuleSetActivationHook {
                 .map(p -> new TreasuryRoles.Permission(p.getGrouping(), p.getCode(), entity(p.getCode()), action(p.getCode()))).toList();
         final List<String> created = new ArrayList<>();
         for (final TreasuryRoles.Role spec : TreasuryRoles.ROLES) {
-            if (spec.pspOnly() && type != ClientType.PSP || roleNamed(spec.name()).isPresent()) {
+            if ((spec.pspOnly() && type != ClientType.PSP) || roleNamed(spec.name()).isPresent()) {
                 continue;
             }
             final Role role = new Role(spec.name(), spec.description());

@@ -104,7 +104,7 @@ public record RiskScoreSettings(int pepClient, int pepOwner, int countryHigh, in
             ints.put(key, element != null && !element.isJsonNull() ? element.getAsInt() : (Integer) fallback.get(key));
         }
         final JsonElement hard = object.get(VERY_HIGH_ON_HARD_TRIGGER);
-        final boolean veryHigh = hard != null && !hard.isJsonNull() ? hard.getAsBoolean()
+        final boolean veryHigh = (hard != null && !hard.isJsonNull()) ? hard.getAsBoolean()
                 : (Boolean) fallback.get(VERY_HIGH_ON_HARD_TRIGGER);
         return new RiskScoreSettings(ints.get("pepClient"), ints.get("pepOwner"), ints.get("countryHigh"), ints.get("countryMedium"),
                 ints.get("industryHigh"), ints.get("industryMedium"), ints.get("industryEdd"), ints.get("entity"),

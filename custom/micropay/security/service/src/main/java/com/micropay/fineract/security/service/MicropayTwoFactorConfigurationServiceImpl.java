@@ -287,15 +287,6 @@ public class MicropayTwoFactorConfigurationServiceImpl implements TwoFactorConfi
         return value;
     }
 
-    private boolean getBooleanConfig(final String name, final boolean defaultValue) {
-        final TwoFactorConfiguration configuration = configurationRepository.findByName(name);
-        Boolean value = BooleanUtils.toBooleanObject(configuration.getValue());
-        if (value == null) {
-            return defaultValue;
-        }
-        return value;
-    }
-
     private String getStringConfig(final String name, final String defaultValue) {
         final TwoFactorConfiguration configuration = configurationRepository.findByName(name);
         if (configuration == null || configuration.getValue() == null) {

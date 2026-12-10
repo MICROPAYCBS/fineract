@@ -124,7 +124,7 @@ public class CashVarianceService {
         }
         if (StringUtils.isNotBlank(status)) {
             final List<String> statuses = new ArrayList<>();
-            for (String s : status.split(",")) {
+            for (String s : StringUtils.split(status, ',')) {
                 final String value = s.trim().toUpperCase(Locale.ROOT);
                 if (STATUSES.contains(value)) {
                     statuses.add(value);

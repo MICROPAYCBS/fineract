@@ -511,10 +511,10 @@ public class TreasuryDealWriteService {
     }
 
     private static void requireAccounts(final TreasuryDealType type, final Priced priced, final BigDecimal fees) {
-        if (priced.premium().signum() > 0 && type.getPremiumGlAccountId() == null
-                || priced.discount().signum() > 0 && type.getDiscountGlAccountId() == null
-                || priced.accruedInterest().signum() > 0 && type.getInterestReceivableGlAccountId() == null
-                || fees != null && fees.signum() > 0 && feeAccount(type) == null) {
+        if ((priced.premium().signum() > 0 && type.getPremiumGlAccountId() == null)
+                || (priced.discount().signum() > 0 && type.getDiscountGlAccountId() == null)
+                || (priced.accruedInterest().signum() > 0 && type.getInterestReceivableGlAccountId() == null)
+                || (fees != null && fees.signum() > 0 && feeAccount(type) == null)) {
             throw new TreasuryWorkflowException(ENTITY, "deal.type.gl.account.missing",
                     "Deal type " + type.getCode()
                             + " lacks a GL account this settlement needs (premium, discount, interest receivable or fee expense)",

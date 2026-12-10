@@ -29,6 +29,7 @@ import static org.apache.fineract.scoring.input.ScoringCharacteristics.SAVINGS_B
 import static org.apache.fineract.scoring.input.ScoringCharacteristics.SAVINGS_MONTHLY_DEPOSITS_6M;
 import static org.apache.fineract.scoring.input.ScoringCharacteristics.SAVINGS_TRANSACTIONS_6M;
 
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Date;
@@ -250,6 +251,8 @@ public class ScoringInputCollector {
         return result == null ? 0 : result;
     }
 
+    // null means the database value is missing, which scoring treats differently from false.
+    @SuppressFBWarnings(value = "NP_BOOLEAN_RETURN_NULL", justification = "null means the database value is missing")
     private static Boolean toBoolean(final Object value) {
         if (value == null) {
             return null;

@@ -53,7 +53,7 @@ public class CounterpartyExposureLimitEvaluator implements LimitEvaluator {
         final List<Observation> observations = new ArrayList<>();
         for (final TreasuryCounterparty counterparty : this.counterpartyRepository.findAllByOrderByNameAsc()) {
             if (counterparty.getStatus() != TreasuryCounterpartyStatus.ACTIVE
-                    || limit.getScopeType() == LimitScopeType.COUNTERPARTY && !counterparty.getId().equals(limit.getScopeId())) {
+                    || (limit.getScopeType() == LimitScopeType.COUNTERPARTY && !counterparty.getId().equals(limit.getScopeId()))) {
                 continue;
             }
             final TreasuryExposureData exposure = this.counterpartyService.exposure(counterparty.getId());
@@ -103,7 +103,7 @@ public class CounterpartyExposureLimitEvaluator implements LimitEvaluator {
             return ownLimit ? Observation.of(LimitScopeType.COUNTERPARTY, counterparty.getId(), label, result.utilisation(),
                     limit.getComparison(), limit.getWarningLevel(), limit.getHardLevel(), sourceType, sourceId, detail) : null;
         }
-        if (exposureInCurrency == null || exposureInCurrency.signum() == 0 && limit.getComparison() == LimitComparison.MAX) {
+        if (exposureInCurrency == null || (exposureInCurrency.signum() == 0 && limit.getComparison() == LimitComparison.MAX)) {
             return null;
         }
         return Observation.of(LimitScopeType.COUNTERPARTY, counterparty.getId(), label, exposureInCurrency, limit.getComparison(),

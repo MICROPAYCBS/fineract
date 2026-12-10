@@ -20,6 +20,7 @@ dependencies {
     implementation('org.glassfish.jersey.media:jersey-media-multipart')
     implementation('com.google.code.gson:gson')
     implementation('org.apache.commons:commons-lang3')
+    implementation('com.google.guava:guava')
     implementation('io.swagger.core.v3:swagger-annotations-jakarta')
     implementation('org.springdoc:springdoc-openapi-starter-webmvc-ui')
     implementation('org.springframework.boot:spring-boot-starter-data-jpa') { exclude group: 'org.hibernate' }
