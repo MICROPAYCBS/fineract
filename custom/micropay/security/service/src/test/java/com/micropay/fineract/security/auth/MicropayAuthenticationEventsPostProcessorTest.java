@@ -20,11 +20,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.util.function.Predicate;
 import org.apache.fineract.infrastructure.security.service.TemporaryPasswordAwareAuthenticationProvider;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationEventPublisher;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -78,6 +81,49 @@ class MicropayAuthenticationEventsPostProcessorTest {
         verify(publisher).publishAuthenticationFailure(any(), any());
     }
 
+    private final InMemoryUserDetailsManager lockedUsers = new InMemoryUserDetailsManager(
+            User.withUsername("teller").password("{noop}right-password").roles("STAFF").accountLocked(true).build());
+
+    private DaoAuthenticationProvider proxiedLocked(final Predicate<Authentication> unlockIfExpired) {
+        final DaoAuthenticationProvider provider = new TemporaryPasswordAwareAuthenticationProvider(lockedUsers);
+        provider.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
+        return assertInstanceOf(DaoAuthenticationProvider.class,
+                MicropayAuthenticationEventsPostProcessor.publishingProxy(provider, publisher, unlockIfExpired));
+    }
+
+    private boolean unlock(final Authentication unused) {
+        lockedUsers.updateUser(User.withUsername("teller").password("{noop}right-password").roles("STAFF").build());
+        return true;
+    }
+
+    @Test
+    void aLockStillRunningFailsAsLocked() {
+        final UsernamePasswordAuthenticationToken attempt = new UsernamePasswordAuthenticationToken("teller", "right-password");
+
+        assertThrows(LockedException.class, () -> proxiedLocked(a -> false).authenticate(attempt));
+
+        verify(publisher).publishAuthenticationFailure(any(LockedException.class), eq(attempt));
+    }
+
+    @Test
+    void anExpiredLockIsLiftedAndTheAttemptRetried() {
+        final Authentication result = proxiedLocked(this::unlock)
+                .authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password"));
+
+        assertTrue(result.isAuthenticated());
+        verify(publisher).publishAuthenticationSuccess(result);
+        verify(publisher, never()).publishAuthenticationFailure(any(), any());
+    }
+
+    @Test
+    void aWrongPasswordAfterTheLockExpiresCountsAsANormalFailure() {
+        final UsernamePasswordAuthenticationToken attempt = new UsernamePasswordAuthenticationToken("teller", "wrong");
+
+        assertThrows(BadCredentialsException.class, () -> proxiedLocked(this::unlock).authenticate(attempt));
+
+        verify(publisher).publishAuthenticationFailure(any(BadCredentialsException.class), eq(attempt));
+    }
+
     @Test
     void otherMethodsPassThroughWithoutEvents() {
         assertTrue(proxied().supports(UsernamePasswordAuthenticationToken.class));
@@ -86,7 +132,9 @@ class MicropayAuthenticationEventsPostProcessorTest {
 
     @Test
     void onlyTheCustomProviderBeanIsWrapped() {
-        final MicropayAuthenticationEventsPostProcessor postProcessor = new MicropayAuthenticationEventsPostProcessor();
+        @SuppressWarnings("unchecked")
+        final ObjectProvider<MicropayLoginLockoutExpiry> expiry = mock(ObjectProvider.class);
+        final MicropayAuthenticationEventsPostProcessor postProcessor = new MicropayAuthenticationEventsPostProcessor(expiry);
         postProcessor.setApplicationEventPublisher(mock(ApplicationEventPublisher.class));
         final DaoAuthenticationProvider provider = realProvider();
 

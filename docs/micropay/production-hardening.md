@@ -8,7 +8,7 @@ section B) links here.
 
 | Piece | Where | Checklist |
 |---|---|---|
-| Login lockout fires | `MicropayAuthenticationEventsPostProcessor` (security/service) | B1 |
+| Login lockout fires, and lifts after 15 minutes | `MicropayAuthenticationEventsPostProcessor`, `MicropayLoginLockoutExpiry` (security/service) | B1 |
 | Two-factor code attempt limit and replay guard | `MicropayOtpAttemptGuard`, used by `MicropayTwoFactorServiceImpl` | B2 |
 | Startup guard for production settings | `MicropayProductionConfigGuard` | B3, B4, B5 (in part) |
 
@@ -28,8 +28,17 @@ Lockout still needs, per tenant:
 2. Each user's **login retry limit** flag on (`isLoginRetriesEnabled` on the user). Upstream
    creates users with it off, and the built-in system user is always exempt.
 
-A locked user is unlocked by an administrator turning the user's retry-limit flag off (which
-resets the count and unlocks) and back on. There is no timed unlock.
+A lock lifts by itself 15 minutes after the wrong password that caused it
+(`MicropayLoginLockoutExpiry`). Attempts made while locked do not extend it. Once it lifts, the
+count is reset, so the user gets the full number of tries again. Set
+`MICROPAY_SECURITY_LOGIN_LOCKOUT_DURATION` to change the time (e.g. `30m`); `0` turns timed
+unlocking off. The time of each user's last wrong password is kept in
+`m_micropay_appuser_login_failure` (changelog `micropay_3113`), because upstream records only the
+count. A user locked before this was deployed stays locked for the full time from their next
+attempt.
+
+An administrator can unlock sooner by turning the user's retry-limit flag off (which resets the
+count and unlocks) and back on.
 
 Basic credentials are checked on every API call, so a stale password in an open session (for
 example after a password change on another device) also counts toward the limit.
