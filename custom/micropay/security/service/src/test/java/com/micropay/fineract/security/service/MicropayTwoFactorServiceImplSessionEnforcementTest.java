@@ -97,7 +97,7 @@ class MicropayTwoFactorServiceImplSessionEnforcementTest {
                 .setTenant(FineractPlatformTenant.builder().id(1L).tenantIdentifier("default").name("default").timezoneId("UTC").build());
         twoFactorService = new MicropayTwoFactorServiceImpl(accessTokenGenerationService, emailService, smsMessageScheduledJobService,
                 otpRequestRepository, tfAccessTokenRepository, smsMessageRepository, configurationService, totpService, appUserRepository,
-                configurationDomainService, cacheManager);
+                configurationDomainService, cacheManager, new MicropayOtpAttemptGuard());
 
         when(user.getUsername()).thenReturn("admin");
         when(configurationService.isTotpDeliveryEnabled()).thenReturn(false);

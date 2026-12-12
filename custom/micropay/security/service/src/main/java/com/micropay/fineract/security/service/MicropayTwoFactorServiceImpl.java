@@ -83,13 +83,14 @@ public class MicropayTwoFactorServiceImpl implements TwoFactorService {
     private final AppUserRepository appUserRepository;
     private final MicropayConfigurationService configurationDomainService;
     private final CacheManager cacheManager;
+    private final MicropayOtpAttemptGuard attemptGuard;
 
     @Autowired
     public MicropayTwoFactorServiceImpl(AccessTokenGenerationService accessTokenGenerationService, PlatformEmailService emailService,
             SmsMessageScheduledJobService smsMessageScheduledJobService, OTPRequestRepository otpRequestRepository,
             TFAccessTokenRepository tfAccessTokenRepository, SmsMessageRepository smsMessageRepository,
             TwoFactorConfigurationService configurationService, TotpService totpService, AppUserRepository appUserRepository,
-            MicropayConfigurationService configurationDomainService, CacheManager cacheManager) {
+            MicropayConfigurationService configurationDomainService, CacheManager cacheManager, MicropayOtpAttemptGuard attemptGuard) {
         this.accessTokenGenerationService = accessTokenGenerationService;
         this.emailService = emailService;
         this.smsMessageScheduledJobService = smsMessageScheduledJobService;
@@ -101,6 +102,7 @@ public class MicropayTwoFactorServiceImpl implements TwoFactorService {
         this.appUserRepository = appUserRepository;
         this.configurationDomainService = configurationDomainService;
         this.cacheManager = cacheManager;
+        this.attemptGuard = attemptGuard;
     }
 
     @Override
@@ -131,6 +133,8 @@ public class MicropayTwoFactorServiceImpl implements TwoFactorService {
 
     @Override
     public OTPRequest createNewOTPToken(final AppUser user, final String deliveryMethodName, final boolean extendedAccessToken) {
+        // No new code while locked: a fresh code must not reset the attempt count, and it stops text/email spam
+        attemptGuard.assertNotLocked(user);
         final String configuredMethod = configurationService.getDeliveryMethod();
         if (!configuredMethod.equalsIgnoreCase(deliveryMethodName)) {
             throw new OTPDeliveryMethodInvalidException();
@@ -190,14 +194,17 @@ public class MicropayTwoFactorServiceImpl implements TwoFactorService {
     public TFAccessToken createAccessTokenFromOTP(final AppUser user, final String otpToken, final String ipAddress,
             final String userAgent) {
 
+        attemptGuard.assertNotLocked(user);
+
         if (configurationService.isTotpDeliveryEnabled()) {
             final AppUser managedUser = appUserRepository.findById(user.getId()).orElseThrow(() -> new UserNotFoundException(user.getId()));
             if (!managedUser.isTotpEnabled()) {
                 throw new TotpEnrollmentRequiredException();
             }
-            if (!totpService.verifyForUser(managedUser, otpToken)) {
-                throw new OTPTokenInvalidException();
+            if (!totpService.verifyForUser(managedUser, otpToken) || !attemptGuard.claimTotpCode(user, otpToken)) {
+                throw rejectCode(user);
             }
+            attemptGuard.recordSuccess(user);
             OTPRequest pending = otpRequestRepository.getOTPRequestForUser(user);
             final boolean extended = pending != null && pending.getMetadata().isExtendedAccessToken();
             otpRequestRepository.deleteOTPRequestForUser(user);
@@ -205,12 +212,25 @@ public class MicropayTwoFactorServiceImpl implements TwoFactorService {
         }
 
         OTPRequest otpRequest = otpRequestRepository.getOTPRequestForUser(user);
-        if (otpRequest == null || !otpRequest.isValid() || !otpRequest.getToken().equalsIgnoreCase(otpToken)) {
+        if (otpRequest == null || !otpRequest.isValid()) {
             throw new OTPTokenInvalidException();
         }
+        if (!MicropayOtpAttemptGuard.codesEqual(otpRequest.getToken(), otpToken)) {
+            throw rejectCode(user);
+        }
 
+        attemptGuard.recordSuccess(user);
         otpRequestRepository.deleteOTPRequestForUser(user);
         return createAccessToken(user, otpRequest.getMetadata().isExtendedAccessToken(), ipAddress, userAgent);
+    }
+
+    // Counts the wrong code; on the last allowed attempt the pending code is discarded so it cannot be guessed further
+    private RuntimeException rejectCode(final AppUser user) {
+        if (attemptGuard.recordFailure(user)) {
+            otpRequestRepository.deleteOTPRequestForUser(user);
+            return new OTPAttemptsExceededException(MicropayOtpAttemptGuard.LOCK_DURATION.toMinutes());
+        }
+        return new OTPTokenInvalidException();
     }
 
     private TFAccessToken createAccessToken(final AppUser user, final boolean extendedAccessToken, final String ipAddress,
