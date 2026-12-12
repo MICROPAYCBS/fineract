@@ -15,22 +15,26 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.function.Predicate;
+import org.apache.fineract.infrastructure.security.service.LoginAttemptEventListener;
 import org.apache.fineract.infrastructure.security.service.TemporaryPasswordAwareAuthenticationProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.authentication.AuthenticationEventPublisher;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authentication.event.AuthenticationFailureBadCredentialsEvent;
+import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -130,16 +134,52 @@ class MicropayAuthenticationEventsPostProcessorTest {
         verifyNoInteractions(publisher);
     }
 
+    private final LoginAttemptEventListener counter = mock(LoginAttemptEventListener.class);
+    private final MicropayLoginLockoutExpiry expiry = mock(MicropayLoginLockoutExpiry.class);
+
+    @SuppressWarnings("unchecked")
+    private MicropayAuthenticationEventsPostProcessor postProcessor() {
+        final ObjectProvider<LoginAttemptEventListener> counterProvider = mock(ObjectProvider.class);
+        when(counterProvider.getIfAvailable()).thenReturn(counter);
+        final ObjectProvider<MicropayLoginLockoutExpiry> expiryProvider = mock(ObjectProvider.class);
+        when(expiryProvider.getIfAvailable()).thenReturn(expiry);
+        return new MicropayAuthenticationEventsPostProcessor(counterProvider, expiryProvider);
+    }
+
+    private DaoAuthenticationProvider wrapped() {
+        return assertInstanceOf(DaoAuthenticationProvider.class, postProcessor().postProcessAfterInitialization(realProvider(),
+                MicropayAuthenticationEventsPostProcessor.PROVIDER_BEAN_NAME));
+    }
+
     @Test
     void onlyTheCustomProviderBeanIsWrapped() {
-        @SuppressWarnings("unchecked")
-        final ObjectProvider<MicropayLoginLockoutExpiry> expiry = mock(ObjectProvider.class);
-        final MicropayAuthenticationEventsPostProcessor postProcessor = new MicropayAuthenticationEventsPostProcessor(expiry);
-        postProcessor.setApplicationEventPublisher(mock(ApplicationEventPublisher.class));
         final DaoAuthenticationProvider provider = realProvider();
 
-        assertSame(provider, postProcessor.postProcessAfterInitialization(provider, "someOtherProvider"));
-        assertInstanceOf(DaoAuthenticationProvider.class,
-                postProcessor.postProcessAfterInitialization(provider, MicropayAuthenticationEventsPostProcessor.PROVIDER_BEAN_NAME));
+        assertSame(provider, postProcessor().postProcessAfterInitialization(provider, "someOtherProvider"));
+        wrapped();
+    }
+
+    @Test
+    void aFailureReachesBothListenersBeforeTheCallReturns() {
+        assertThrows(BadCredentialsException.class, () -> wrapped().authenticate(new UsernamePasswordAuthenticationToken("teller", "x")));
+
+        // Mockito records calls synchronously: had the event gone to a thread pool, these could not be verified here
+        verify(counter).onAuthenticationFailure(any(AuthenticationFailureBadCredentialsEvent.class));
+        verify(expiry).onAuthenticationFailure(any(AuthenticationFailureBadCredentialsEvent.class));
+    }
+
+    @Test
+    void aSuccessReachesTheCounter() {
+        wrapped().authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password"));
+
+        verify(counter).onAuthenticationSuccess(any(AuthenticationSuccessEvent.class));
+        verify(expiry, never()).onAuthenticationFailure(any());
+    }
+
+    @Test
+    void aListenerErrorDoesNotChangeTheSignInOutcome() {
+        doThrow(new IllegalStateException("no tenant")).when(counter).onAuthenticationSuccess(any());
+
+        assertTrue(wrapped().authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password")).isAuthenticated());
     }
 }

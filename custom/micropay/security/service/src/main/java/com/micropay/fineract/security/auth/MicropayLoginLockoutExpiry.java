@@ -21,7 +21,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.LockedException;
@@ -87,8 +86,11 @@ public class MicropayLoginLockoutExpiry {
         this.clock = clock;
     }
 
-    /** Records when a user under the retry limit gave a wrong password (or other non-lock failure). */
-    @EventListener
+    /**
+     * Records when a user under the retry limit gave a wrong password (or other non-lock failure). Called on the
+     * request thread by {@link MicropayAuthenticationEventsPostProcessor}, not as an application event listener: those
+     * run without a tenant.
+     */
     public void onAuthenticationFailure(final AbstractAuthenticationFailureEvent event) {
         if (!enabled() || event.getException() instanceof LockedException) {
             return;

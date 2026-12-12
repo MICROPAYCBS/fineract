@@ -19,8 +19,17 @@ None of these touch upstream files.
 Upstream ships the counting (`LoginAttemptEventListener`, FINERACT-2004), but nothing published
 authentication events: `SecurityConfig` builds its `ProviderManager` without an event publisher,
 and `POST /authentication` calls the `customAuthenticationProvider` bean directly. The post-processor
-wraps that bean in a subclass proxy that publishes one success or failure event per attempt,
+wraps that bean in a subclass proxy that produces one success or failure event per attempt,
 covering both the sign-in endpoint and HTTP Basic on every API call.
+
+The proxy hands those events straight to `LoginAttemptEventListener` and
+`MicropayLoginLockoutExpiry` on the request thread. It does not publish them through the
+application context: Fineract's `applicationEventMulticaster` runs listeners on its
+`FineractEvent-` thread pool, which has no tenant, so every lookup there failed and nothing was
+ever counted. As a result a lock is in place before the response goes back.
+
+A sign-in to a locked user gets the same 401 as a wrong password (`LockedExceptionMapper`;
+upstream answered 500), so the response does not reveal that an account exists and is locked.
 
 Lockout still needs, per tenant:
 
