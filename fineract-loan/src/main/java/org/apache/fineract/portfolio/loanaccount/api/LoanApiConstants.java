@@ -101,6 +101,7 @@ public interface LoanApiConstants {
     String createStandingInstructionAtDisbursementParameterName = "createStandingInstructionAtDisbursement";
     String daysInYearTypeParameterName = "daysInYearType";
     String daysInYearCustomStrategyParameterName = "daysInYearCustomStrategy";
+    String monthEndDueDateStrategyParameterName = "monthEndDueDateStrategy";
     String daysInMonthTypeParameterName = "daysInMonthType";
 
     String MULTIDISBURSE_DETAILS_PARAMNAME = "multiDisburseDetails";
@@ -198,6 +199,8 @@ public interface LoanApiConstants {
     String ACCRUE_COMMAND = "accrue";
     String CONTRACT_TERMINATION_COMMAND = "contractTermination";
     String UNDO_CONTRACT_TERMINATION_COMMAND = "undoContractTermination";
+    String LOAN_WITHDRAWAL_COMMAND = "loanWithdrawal";
+    String UNDO_LOAN_WITHDRAWAL_COMMAND = "undoLoanWithdrawal";
     String BUY_DOWN_FEE_COMMAND = "buyDownFee";
     String BUY_DOWN_FEE_ADJUSTMENT_COMMAND = "buyDownFeeAdjustment";
     String REAGE_COMMAND = "reAge";

@@ -63,6 +63,7 @@ import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapita
 import org.apache.fineract.portfolio.workingcapitalloan.repository.WorkingCapitalLoanTransactionRepository;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalLoanProductRelatedDetail;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalPaymentAmountCalculationStrategy;
+import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalAmountScaleValidator;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -222,6 +223,8 @@ public class WorkingCapitalLoanDataValidator {
 
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.discountAmountParamName).value(discountAmount).ignoreIfNull()
                 .zeroOrPositiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.discountAmountParamName, discountAmount, currencyDigitsOf(loan));
 
         final BigDecimal currentDiscount = loan.getLoanProductRelatedDetails() != null
                 ? loan.getLoanProductRelatedDetails().getDiscountApproved()
@@ -279,6 +282,8 @@ public class WorkingCapitalLoanDataValidator {
 
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(amount).notNull()
                 .positiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, amount, currencyDigitsOf(loan));
         if (amount != null && remainingDiscountAmount != null && amount.compareTo(remainingDiscountAmount) > 0) {
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName)
                     .failWithCode("cannot.be.more.than.discount.fee");
@@ -401,7 +406,7 @@ public class WorkingCapitalLoanDataValidator {
         // approvedLoanAmount must be positive and <= proposedPrincipal
         if (this.fromApiJsonHelper.parameterHasValue(WorkingCapitalLoanConstants.approvedLoanAmountParamName, element)) {
             final BigDecimal approvedLoanAmount = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanConstants.approvedLoanAmountParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.approvedLoanAmountParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.approvedLoanAmountParamName).value(approvedLoanAmount)
                     .ignoreIfNull().positiveAmount();
 
@@ -425,7 +430,7 @@ public class WorkingCapitalLoanDataValidator {
         // discountAmount must be >= 0 and <= proposed discount (creation-time) discount
         if (this.fromApiJsonHelper.parameterHasValue(WorkingCapitalLoanConstants.discountAmountParamName, element)) {
             final BigDecimal discountAmount = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.discountAmountParamName).value(discountAmount).ignoreIfNull()
                     .zeroOrPositiveAmount();
             final BigDecimal currentDiscount = loan.getLoanProductRelatedDetails() != null
@@ -460,8 +465,7 @@ public class WorkingCapitalLoanDataValidator {
      */
     private BigDecimal effectiveDiscountForApproval(final JsonElement element, final WorkingCapitalLoan loan) {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.discountAmountParamName, element)) {
-            return this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName, element,
-                    new HashSet<>());
+            return this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName, element);
         }
         if (isDiscountOverrideDisallowed(loan)) {
             return loan.getLoanProductRelatedDetails() != null ? loan.getLoanProductRelatedDetails().getDiscountProposed() : null;
@@ -473,7 +477,7 @@ public class WorkingCapitalLoanDataValidator {
     private BigDecimal effectivePrincipalForApproval(final JsonElement element, final WorkingCapitalLoan loan) {
         if (this.fromApiJsonHelper.parameterHasValue(WorkingCapitalLoanConstants.approvedLoanAmountParamName, element)) {
             final BigDecimal approvedLoanAmount = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanConstants.approvedLoanAmountParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.approvedLoanAmountParamName, element);
             if (approvedLoanAmount != null && approvedLoanAmount.signum() > 0) {
                 return approvedLoanAmount;
             }
@@ -490,8 +494,7 @@ public class WorkingCapitalLoanDataValidator {
             return loan.getLoanProductRelatedDetails() != null ? loan.getLoanProductRelatedDetails().getDiscountApproved() : null;
         }
         if (this.fromApiJsonHelper.parameterHasValue(WorkingCapitalLoanConstants.discountAmountParamName, element)) {
-            return this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName, element,
-                    new HashSet<>());
+            return this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName, element);
         }
         return null;
     }
@@ -598,9 +601,11 @@ public class WorkingCapitalLoanDataValidator {
         }
 
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element, new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(transactionAmount).notNull()
                 .positiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, transactionAmount, currencyDigitsOf(loan));
         if (transactionAmount != null && loan.getApprovedPrincipal() != null
                 && transactionAmount.compareTo(loan.getApprovedPrincipal()) > 0) {
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName)
@@ -609,9 +614,11 @@ public class WorkingCapitalLoanDataValidator {
 
         if (this.fromApiJsonHelper.parameterHasValue(WorkingCapitalLoanConstants.discountAmountParamName, element)) {
             final BigDecimal discountAmount = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.discountAmountParamName).value(discountAmount).ignoreIfNull()
                     .zeroOrPositiveAmount();
+            WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                    WorkingCapitalLoanConstants.discountAmountParamName, discountAmount, currencyDigitsOf(loan));
 
             // discountAmount must be >= 0 and <= approved discount (approval-time) discount
             final BigDecimal currentDiscount = loan.getLoanProductRelatedDetails() != null
@@ -711,8 +718,8 @@ public class WorkingCapitalLoanDataValidator {
         }
         final BigDecimal discountAmount = this.fromApiJsonHelper
                 .parameterHasValue(WorkingCapitalLoanConstants.discountAmountParamName, element)
-                        ? this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName, element,
-                                new HashSet<>())
+                        ? this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName,
+                                element)
                         : null;
         if (discountAmount == null || discountAmount.signum() == 0) {
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.discountExternalIdParameterName)
@@ -748,6 +755,23 @@ public class WorkingCapitalLoanDataValidator {
         }
     }
 
+    private void validateTransactionReversalExternalId(final DataValidatorBuilder baseDataValidator, final JsonElement element) {
+        if (!this.fromApiJsonHelper.parameterHasValue(WorkingCapitalLoanConstants.reversalExternalIdParamName, element)) {
+            return;
+        }
+        final String externalIdStr = this.fromApiJsonHelper.extractStringNamed(WorkingCapitalLoanConstants.reversalExternalIdParamName,
+                element);
+        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.reversalExternalIdParamName).value(externalIdStr).ignoreIfNull()
+                .notExceedingLengthOf(EXTERNAL_ID_MAX_LENGTH);
+        final ExternalId externalId = ExternalIdFactory.produce(externalIdStr);
+        if (externalId == null) {
+            return;
+        }
+        if (!externalId.isEmpty() && this.transactionRepository.existsByReversalExternalId(externalId)) {
+            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.reversalExternalIdParamName).failWithCode("already.exists");
+        }
+    }
+
     private JsonElement resolvePaymentDetailsElement(final JsonElement element) {
         if (element != null && element.isJsonObject()) {
             final JsonObject root = element.getAsJsonObject();
@@ -775,6 +799,121 @@ public class WorkingCapitalLoanDataValidator {
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.noteParamName).value(note).ignoreIfNull()
                 .notExceedingLengthOf(NOTE_MAX_LENGTH);
         throwExceptionIfValidationWarningsExist(dataValidationErrors);
+    }
+
+    public void validateAdjustByDelta(final JsonCommand command, final WorkingCapitalLoan loan,
+            final WorkingCapitalLoanTransaction transactionToAdjust) {
+        final JsonElement element = parseAdjustTransactionJson(command);
+
+        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
+                .resource(WorkingCapitalLoanConstants.RESOURCE_NAME);
+
+        validateTransactionReversible(baseDataValidator, loan, transactionToAdjust,
+                "adjust.by.delta.transaction.not.allowed.for.loan.status");
+
+        // The amount is a signed delta on the transaction's amount. Zero would reverse and recreate the transaction
+        // unchanged.
+        final BigDecimal delta = this.fromApiJsonHelper
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element);
+        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(delta).notNull();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, delta, currencyDigitsOf(loan));
+        if (delta != null && delta.compareTo(BigDecimal.ZERO) == 0) {
+            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName)
+                    .failWithCode("zero.amount.not.supported");
+        }
+
+        // The replacement keeps the original's date unless the body moves it, so the date is optional here.
+        validateAdjustTransactionDate(baseDataValidator, loan,
+                this.fromApiJsonHelper.extractLocalDateNamed(WorkingCapitalLoanConstants.transactionDateParamName, element));
+        validateTransactionReversalExternalId(baseDataValidator, element);
+        validateAdjustReplacementAttributes(baseDataValidator, element);
+        throwExceptionIfValidationWarningsExist(dataValidationErrors);
+
+        // A well-formed delta that takes off more than the transaction carries breaks a rule of the loan, not of the
+        // request, so it is refused as a domain rule once the request itself is valid.
+        final BigDecimal transactionAmount = transactionToAdjust.getTransactionAmount();
+        if (delta.add(transactionAmount).compareTo(BigDecimal.ZERO) < 0) {
+            throw new GeneralPlatformDomainRuleException("validation.msg.wc.loan.transaction.adjust.delta.exceeds.amount",
+                    "Delta " + delta.stripTrailingZeros().toPlainString() + " exceeds the amount "
+                            + transactionAmount.stripTrailingZeros().toPlainString() + " of the transaction being adjusted.",
+                    delta, transactionAmount);
+        }
+    }
+
+    private JsonElement parseAdjustTransactionJson(final JsonCommand command) {
+        final String json = command.getJsonCommand();
+        if (StringUtils.isBlank(json)) {
+            throw new InvalidJsonException();
+        }
+        final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
+        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, json, ADJUST_TRANSACTION_SUPPORTED_PARAMETERS);
+        final JsonElement element = this.fromApiJsonHelper.parse(json);
+        validatePaymentDetailsParameters(typeOfMap, element);
+        return element;
+    }
+
+    /**
+     * The guards shared by undo and both adjust commands: the transaction is still live and the loan is in a status a
+     * reversal is allowed in.
+     */
+    private void validateTransactionReversible(final DataValidatorBuilder baseDataValidator, final WorkingCapitalLoan loan,
+            final WorkingCapitalLoanTransaction transaction, final String statusErrorCode) {
+        if (transaction.isReversed()) {
+            baseDataValidator.reset().parameter("transaction").failWithCode("transaction.already.undone", transaction.getId());
+        }
+
+        final LoanStatus loanStatus = loan.getLoanStatus();
+        final boolean allowedForStatus = LoanStatus.ACTIVE.equals(loanStatus) || LoanStatus.CLOSED_OBLIGATIONS_MET.equals(loanStatus)
+                || LoanStatus.OVERPAID.equals(loanStatus);
+        if (!allowedForStatus) {
+            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.loanStatusParamName).failWithCode(statusErrorCode);
+        }
+    }
+
+    private void validateAdjustTransactionDate(final DataValidatorBuilder baseDataValidator, final WorkingCapitalLoan loan,
+            final LocalDate transactionDate) {
+        if (transactionDate == null) {
+            return;
+        }
+        if (DateUtils.isDateInTheFuture(transactionDate)) {
+            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionDateParamName)
+                    .failWithCode("cannot.be.a.future.date");
+        }
+        if (loan.getFirstActualDisbursementDate() != null && DateUtils.isBefore(transactionDate, loan.getFirstActualDisbursementDate())) {
+            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionDateParamName)
+                    .failWithCode("cannot.be.before.disbursal.date");
+        }
+    }
+
+    private void validateAdjustReplacementAttributes(final DataValidatorBuilder baseDataValidator, final JsonElement element) {
+        validateClassificationIdExists(baseDataValidator, element);
+        validateTransactionExternalId(baseDataValidator, element, WorkingCapitalLoanConstants.externalIdParameterName);
+        validateNote(baseDataValidator, element);
+        validatePaymentDetails(baseDataValidator, element);
+    }
+
+    private void validateNote(final DataValidatorBuilder baseDataValidator, final JsonElement element) {
+        final String note = fromApiJsonHelper.extractStringNamed(WorkingCapitalLoanConstants.noteParamName, element);
+        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.noteParamName).value(note).ignoreIfNull()
+                .notExceedingLengthOf(NOTE_MAX_LENGTH);
+    }
+
+    private void validateClassificationIdExists(DataValidatorBuilder baseDataValidator, JsonElement element) {
+        final Integer classificationId = this.fromApiJsonHelper
+                .extractIntegerSansLocaleNamed(WorkingCapitalLoanConstants.classificationIdParamName, element);
+        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.classificationIdParamName).value(classificationId).ignoreIfNull()
+                .integerGreaterThanZero();
+        if (classificationId != null) {
+            final CodeValue codeValue = this.codeValueRepository
+                    .findByCodeNameAndId(WorkingCapitalLoanConstants.REPAYMENT_CLASSIFICATION_CODE_NAME, classificationId.longValue());
+            if (codeValue == null) {
+                baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.classificationIdParamName).failWithCode(
+                        "code.value.classification.not.exists",
+                        "Code value does not exist in code " + WorkingCapitalLoanConstants.REPAYMENT_CLASSIFICATION_CODE_NAME);
+            }
+        }
     }
 
     public void validateRepayment(final String json, final WorkingCapitalLoan loan, LoanTransactionType transactionType) {
@@ -806,23 +945,13 @@ public class WorkingCapitalLoanDataValidator {
         }
 
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element, new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(transactionAmount).notNull()
                 .positiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, transactionAmount, currencyDigitsOf(loan));
 
-        final Integer classificationId = this.fromApiJsonHelper
-                .extractIntegerSansLocaleNamed(WorkingCapitalLoanConstants.classificationIdParamName, element);
-        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.classificationIdParamName).value(classificationId).ignoreIfNull()
-                .integerGreaterThanZero();
-        if (classificationId != null) {
-            final CodeValue codeValue = this.codeValueRepository
-                    .findByCodeNameAndId(WorkingCapitalLoanConstants.REPAYMENT_CLASSIFICATION_CODE_NAME, classificationId.longValue());
-            if (codeValue == null) {
-                baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.classificationIdParamName).failWithCode(
-                        "code.value.classification.not.exists",
-                        "Code value does not exist in code " + WorkingCapitalLoanConstants.REPAYMENT_CLASSIFICATION_CODE_NAME);
-            }
-        }
+        validateClassificationIdExists(baseDataValidator, element);
 
         final String note = this.fromApiJsonHelper.extractStringNamed(WorkingCapitalLoanConstants.noteParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.noteParamName).value(note).ignoreIfNull()
@@ -982,9 +1111,11 @@ public class WorkingCapitalLoanDataValidator {
         }
 
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element, new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(transactionAmount).notNull()
                 .positiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, transactionAmount, currencyDigitsOf(loan));
 
         final WorkingCapitalLoanBalance balance = loan.getBalance();
         if (transactionAmount != null && balance != null) {
@@ -1075,9 +1206,11 @@ public class WorkingCapitalLoanDataValidator {
         }
 
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element, new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(transactionAmount).notNull()
                 .positiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, transactionAmount, currencyDigitsOf(loan));
 
         final Integer classificationId = this.fromApiJsonHelper
                 .extractIntegerSansLocaleNamed(WorkingCapitalLoanConstants.classificationIdParamName, element);
@@ -1150,8 +1283,8 @@ public class WorkingCapitalLoanDataValidator {
     }
 
     private void validateActionReschedule(JsonElement element, DataValidatorBuilder baseDataValidator) {
-        final BigDecimal threshold = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.nearBreachThresholdParamName,
-                element, new HashSet<>());
+        final BigDecimal threshold = this.fromApiJsonHelper
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.nearBreachThresholdParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.nearBreachThresholdParamName).value(threshold).notNull()
                 .positiveAmount();
         if (threshold != null && threshold.compareTo(BigDecimal.valueOf(100)) > 0) {
@@ -1227,7 +1360,7 @@ public class WorkingCapitalLoanDataValidator {
         }
 
         final BigDecimal periodPaymentRate = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.periodPaymentRateParamName, element, new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.periodPaymentRateParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.periodPaymentRateParamName).value(periodPaymentRate).notNull()
                 .positiveAmount();
 
@@ -1297,95 +1430,39 @@ public class WorkingCapitalLoanDataValidator {
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
                 .resource(WorkingCapitalLoanConstants.RESOURCE_NAME);
 
-        if (transaction.isReversed()) {
-            baseDataValidator.reset().parameter("transaction").failWithCode("transaction.already.undone", transaction.getId());
-        }
-
-        final LoanStatus loanStatus = loan.getLoanStatus();
-        final boolean undoAllowedForStatus = LoanStatus.ACTIVE.equals(loanStatus) || LoanStatus.CLOSED_OBLIGATIONS_MET.equals(loanStatus)
-                || LoanStatus.OVERPAID.equals(loanStatus);
-        if (!undoAllowedForStatus) {
-            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.loanStatusParamName)
-                    .failWithCode("undo.transaction.not.allowed.for.loan.status");
-        }
+        validateTransactionReversible(baseDataValidator, loan, transaction, "undo.transaction.not.allowed.for.loan.status");
 
         throwExceptionIfValidationWarningsExist(dataValidationErrors);
     }
 
     public void validateAdjustTransaction(final JsonCommand command, final WorkingCapitalLoan loan,
             final WorkingCapitalLoanTransaction transaction) {
-        final String json = command.getJsonCommand();
-        if (StringUtils.isBlank(json)) {
-            throw new InvalidJsonException();
-        }
-
-        final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
-        this.fromApiJsonHelper.checkForUnsupportedParameters(typeOfMap, json, ADJUST_TRANSACTION_SUPPORTED_PARAMETERS);
-
-        final JsonElement element = this.fromApiJsonHelper.parse(json);
-        validatePaymentDetailsParameters(typeOfMap, element);
+        final JsonElement element = parseAdjustTransactionJson(command);
 
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
                 .resource(WorkingCapitalLoanConstants.RESOURCE_NAME);
 
-        if (transaction.isReversed()) {
-            baseDataValidator.reset().parameter("transaction").failWithCode("transaction.already.undone", transaction.getId());
-        }
-
-        final LoanStatus loanStatus = loan.getLoanStatus();
-        final boolean adjustAllowedForStatus = LoanStatus.ACTIVE.equals(loanStatus) || LoanStatus.CLOSED_OBLIGATIONS_MET.equals(loanStatus)
-                || LoanStatus.OVERPAID.equals(loanStatus);
-        if (!adjustAllowedForStatus) {
-            baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.loanStatusParamName)
-                    .failWithCode("adjust.transaction.not.allowed.for.loan.status");
-        }
+        validateTransactionReversible(baseDataValidator, loan, transaction, "adjust.transaction.not.allowed.for.loan.status");
 
         final LocalDate transactionDate = this.fromApiJsonHelper.extractLocalDateNamed(WorkingCapitalLoanConstants.transactionDateParamName,
                 element);
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element, new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, element);
         baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionAmountParamName).value(transactionAmount).notNull()
                 .zeroOrPositiveAmount();
+        WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
+                WorkingCapitalLoanConstants.transactionAmountParamName, transactionAmount, currencyDigitsOf(loan));
 
         // Zero amount is undo: transactionDate is unused. A positive amount creates a replacement and requires a date.
         final boolean createsReplacement = MathUtil.isGreaterThanZero(transactionAmount);
         if (createsReplacement) {
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionDateParamName).value(transactionDate).notNull();
         }
-        if (transactionDate != null) {
-            if (DateUtils.isDateInTheFuture(transactionDate)) {
-                baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionDateParamName)
-                        .failWithCode("cannot.be.a.future.date");
-            }
-            if (loan.getFirstActualDisbursementDate() != null
-                    && DateUtils.isBefore(transactionDate, loan.getFirstActualDisbursementDate())) {
-                baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.transactionDateParamName)
-                        .failWithCode("cannot.be.before.disbursal.date");
-            }
-        }
-
-        final Integer classificationId = this.fromApiJsonHelper
-                .extractIntegerSansLocaleNamed(WorkingCapitalLoanConstants.classificationIdParamName, element);
-        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.classificationIdParamName).value(classificationId).ignoreIfNull()
-                .integerGreaterThanZero();
-        if (classificationId != null) {
-            final CodeValue codeValue = this.codeValueRepository
-                    .findByCodeNameAndId(WorkingCapitalLoanConstants.REPAYMENT_CLASSIFICATION_CODE_NAME, classificationId.longValue());
-            if (codeValue == null) {
-                baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.classificationIdParamName).failWithCode(
-                        "code.value.classification.not.exists",
-                        "Code value does not exist in code " + WorkingCapitalLoanConstants.REPAYMENT_CLASSIFICATION_CODE_NAME);
-            }
-        }
+        validateAdjustTransactionDate(baseDataValidator, loan, transactionDate);
 
         validateTransactionExternalId(baseDataValidator, element, WorkingCapitalLoanConstants.reversalExternalIdParamName);
-        validateTransactionExternalId(baseDataValidator, element, WorkingCapitalLoanConstants.externalIdParameterName);
-        final String note = this.fromApiJsonHelper.extractStringNamed(WorkingCapitalLoanConstants.noteParamName, element);
-        baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.noteParamName).value(note).ignoreIfNull()
-                .notExceedingLengthOf(NOTE_MAX_LENGTH);
-
-        validatePaymentDetails(baseDataValidator, element);
+        validateAdjustReplacementAttributes(baseDataValidator, element);
         throwExceptionIfValidationWarningsExist(dataValidationErrors);
     }
 
@@ -1482,5 +1559,9 @@ public class WorkingCapitalLoanDataValidator {
         }
 
         throwExceptionIfValidationWarningsExist(dataValidationErrors);
+    }
+
+    private static Integer currencyDigitsOf(final WorkingCapitalLoan loan) {
+        return loan.getCurrency() != null ? loan.getCurrency().getDigitsAfterDecimal() : null;
     }
 }

@@ -1,151 +1,318 @@
 /**
- * Copyright (c) 2026 Micropay. All rights reserved.
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
  *
- * PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
- * proprietary software and is not licensed under the Apache License.
- * No part of it may be copied, modified, distributed, sublicensed or
- * used without the prior written permission of Micropay. See the
- * LICENSE file in the root of this repository.
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
  */
 package org.apache.fineract.organisation.teller.data;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import org.apache.fineract.infrastructure.configuration.data.GlobalConfigurationPropertyData;
 import org.apache.fineract.infrastructure.configuration.service.ConfigurationReadPlatformService;
-import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
-import org.apache.fineract.infrastructure.core.service.SearchParameters;
-import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
+import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.organisation.staff.domain.Staff;
+import org.apache.fineract.organisation.teller.domain.Cashier;
+import org.apache.fineract.organisation.teller.domain.Teller;
+import org.apache.fineract.organisation.teller.exception.CashierAlreadyAllocated;
 import org.apache.fineract.organisation.teller.exception.CashierInsufficientAmountException;
 import org.apache.fineract.organisation.teller.service.TellerManagementReadPlatformService;
-import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
-import org.apache.fineract.portfolio.paymenttype.domain.PaymentType;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
-@ExtendWith(MockitoExtension.class)
 class CashierTransactionDataValidatorTest {
 
-    @Mock
-    private TellerManagementReadPlatformService tellerManagementReadPlatformService;
+    private static final LocalDate TODAY = LocalDate.of(2026, 10, 15);
+    private static final String CURRENCY = "USD";
 
-    @Mock
     private NamedParameterJdbcTemplate jdbcTemplate;
-
-    @Mock
-    private ConfigurationReadPlatformService configurationReadPlatformService;
-
+    private TellerManagementReadPlatformService tellerManagementReadPlatformService;
     private CashierTransactionDataValidator validator;
+    private Teller teller;
+    private MockedStatic<DateUtils> dateUtils;
 
     @BeforeEach
     void setUp() {
-        ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
-        this.validator = new CashierTransactionDataValidator(this.tellerManagementReadPlatformService, this.jdbcTemplate,
-                this.configurationReadPlatformService);
-    }
-
-    private void stubCashierFlags(final boolean requireCashier, final boolean preventOverdraw) {
-        when(this.configurationReadPlatformService.retrieveGlobalConfiguration("require-cashier-for-cash-transactions"))
-                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(requireCashier));
-        when(this.configurationReadPlatformService.retrieveGlobalConfiguration("prevent-cashier-overdraw"))
-                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(preventOverdraw));
+        jdbcTemplate = mock(NamedParameterJdbcTemplate.class);
+        tellerManagementReadPlatformService = mock(TellerManagementReadPlatformService.class);
+        // Micropay: the cash checks are switched by global configuration; these upstream tests run with overdraw
+        // prevention on and no active cashier required, which is upstream's behaviour
+        final ConfigurationReadPlatformService configurationReadPlatformService = mock(ConfigurationReadPlatformService.class);
+        when(configurationReadPlatformService.retrieveGlobalConfiguration("prevent-cashier-overdraw"))
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(true));
+        when(configurationReadPlatformService.retrieveGlobalConfiguration("require-cashier-for-cash-transactions"))
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(false));
+        validator = new CashierTransactionDataValidator(tellerManagementReadPlatformService, jdbcTemplate,
+                configurationReadPlatformService);
+        teller = new Teller().setStartDate(LocalDate.of(2026, 1, 1));
     }
 
     @AfterEach
     void tearDown() {
-        ThreadLocalContextUtil.reset();
+        if (dateUtils != null) {
+            dateUtils.close();
+        }
+    }
+
+    private static Staff staff() {
+        Staff staff = mock(Staff.class);
+        when(staff.getId()).thenReturn(1L);
+        return staff;
+    }
+
+    /** The assignment being created (no id) or updated (with an id). */
+    private static Cashier cashier(Long id, boolean fullDay, String startTime, String endTime) {
+        Cashier cashier = new Cashier().setStaff(staff()).setStartDate(LocalDate.of(2026, 10, 1)).setEndDate(LocalDate.of(2026, 10, 31))
+                .setIsFullDay(fullDay).setStartTime(startTime).setEndTime(endTime);
+        cashier.setId(id);
+        return cashier;
+    }
+
+    private static Cashier newPartDay(String startTime, String endTime) {
+        return cashier(null, false, startTime, endTime);
+    }
+
+    /** A stored assignment, as read from m_cashiers. */
+    private static Cashier stored(long id, boolean fullDay, String startTime, String endTime) {
+        Cashier cashier = new Cashier().setIsFullDay(fullDay).setStartTime(startTime).setEndTime(endTime);
+        cashier.setId(id);
+        return cashier;
+    }
+
+    private static Cashier storedPartDay(long id, String startTime, String endTime) {
+        return stored(id, false, startTime, endTime);
+    }
+
+    private static Cashier storedFullDay(long id) {
+        // Full day assignments are stored with blank times
+        return stored(id, true, " ", " ");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void cashiersOfStaff(Cashier... cashiers) {
+        when(jdbcTemplate.query(anyString(), anyMap(), any(RowMapper.class))).thenReturn(List.of(cashiers));
+    }
+
+    private void validate(Cashier cashier) {
+        validator.validateCashierAllowedDateAndTime(cashier, teller);
     }
 
     @Test
-    void settleUsesNetCashAndRefusesAnAmountAboveTheTill() {
-        stubCashierFlags(false, true);
-        when(this.tellerManagementReadPlatformService.retrieveCashierNetCash(1L, "USD")).thenReturn(new BigDecimal("50"));
-
-        assertThrows(CashierInsufficientAmountException.class,
-                () -> this.validator.validateSettleCashAndCashOutTransactions(1L, "USD", new BigDecimal("100")));
-        assertDoesNotThrow(() -> this.validator.validateSettleCashAndCashOutTransactions(1L, "USD", new BigDecimal("50")));
-        verify(this.tellerManagementReadPlatformService, never()).retrieveCashierTransactionsWithSummary(nullable(Long.class), anyBoolean(),
-                nullable(LocalDate.class), nullable(LocalDate.class), nullable(String.class), nullable(SearchParameters.class));
+    void partDayCashierOverlappingAnotherShiftIsRejected() {
+        cashiersOfStaff(storedPartDay(1, "12:00", "17:00"));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("09:00", "13:00")));
     }
 
     @Test
-    void cashOutRefusesAmountAboveTill() {
-        stubCashierFlags(false, true);
-        when(this.jdbcTemplate.queryForObject(anyString(), anyMap(), eq(Long.class))).thenReturn(9L);
-        when(this.tellerManagementReadPlatformService.retrieveCashierNetCash(9L, "USD")).thenReturn(new BigDecimal("50"));
-
-        assertThrows(CashierInsufficientAmountException.class,
-                () -> this.validator.validateCashOut(userWithStaff(), cashPayment(), "USD", new BigDecimal("100")));
-        assertDoesNotThrow(() -> this.validator.validateCashOut(userWithStaff(), cashPayment(), "USD", new BigDecimal("50")));
-        verify(this.tellerManagementReadPlatformService, never()).retrieveCashierTransactionsWithSummary(nullable(Long.class), anyBoolean(),
-                nullable(LocalDate.class), nullable(LocalDate.class), nullable(String.class), nullable(SearchParameters.class));
+    void partDayCashierInAnotherShiftIsAllowed() {
+        cashiersOfStaff(storedPartDay(1, "14:00", "17:00"));
+        assertDoesNotThrow(() -> validate(newPartDay("9:00", "13:00")));
     }
 
     @Test
-    void cashOutIgnoresNonCashPayments() {
-        this.validator.validateCashOut(mock(AppUser.class), nonCashPayment(), "USD", new BigDecimal("100"));
-
-        verify(this.configurationReadPlatformService, never()).retrieveGlobalConfiguration(anyString());
-        verify(this.tellerManagementReadPlatformService, never()).retrieveCashierNetCash(any(), any());
-        verify(this.jdbcTemplate, never()).queryForObject(anyString(), anyMap(), eq(Long.class));
+    void fullDayCashierOverlappingAnyAssignmentIsRejected() {
+        cashiersOfStaff(storedPartDay(1, "14:00", "17:00"));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(cashier(null, true, " ", " ")));
     }
 
     @Test
-    void cashOutSkipsNetCashWhenOverdrawIsOff() {
-        stubCashierFlags(false, false);
-
-        this.validator.validateCashOut(mock(AppUser.class), cashPayment(), "USD", new BigDecimal("100"));
-
-        verify(this.tellerManagementReadPlatformService, never()).retrieveCashierNetCash(any(), any());
+    void cashierWithoutOverlappingAssignmentIsAllowed() {
+        cashiersOfStaff();
+        assertDoesNotThrow(() -> validate(cashier(null, true, " ", " ")));
+        assertDoesNotThrow(() -> validate(newPartDay("09:00", "13:00")));
     }
 
     @Test
-    void cashOutPassesWhenUserHasNoStaffAndCashierIsNotRequired() {
-        stubCashierFlags(false, true);
-
-        this.validator.validateCashOut(mock(AppUser.class), cashPayment(), "USD", new BigDecimal("100"));
-
-        verify(this.tellerManagementReadPlatformService, never()).retrieveCashierNetCash(any(), any());
-        verify(this.jdbcTemplate, never()).queryForObject(anyString(), anyMap(), eq(Long.class));
+    void partDayCashierInsideAnotherShiftIsRejected() {
+        // The case the old check missed: neither end of the existing shift falls inside the new one
+        cashiersOfStaff(storedPartDay(1, "08:00", "18:00"));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("10:00", "12:00")));
     }
 
-    private static AppUser userWithStaff() {
-        final Staff staff = mock(Staff.class);
-        when(staff.getId()).thenReturn(4L);
-        final AppUser user = mock(AppUser.class);
+    @Test
+    void partDayCashierAroundAnotherShiftIsRejected() {
+        cashiersOfStaff(storedPartDay(1, "10:00", "12:00"));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("08:00", "18:00")));
+    }
+
+    @Test
+    void shiftsSharingAnEndTimeAreRejected() {
+        cashiersOfStaff(storedPartDay(1, "13:00", "17:00"));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("09:00", "13:00")));
+    }
+
+    @Test
+    void shiftStartingAMinuteAfterAnotherEndsIsAllowed() {
+        cashiersOfStaff(storedPartDay(1, "13:01", "17:00"));
+        assertDoesNotThrow(() -> validate(newPartDay("09:00", "13:00")));
+    }
+
+    @Test
+    void partDayCashierDuringAFullDayAssignmentIsRejected() {
+        cashiersOfStaff(storedFullDay(1));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("09:00", "13:00")));
+    }
+
+    @Test
+    void existingShiftWithUnreadableTimesIsTreatedAsOverlapping() {
+        cashiersOfStaff(storedPartDay(1, "ab:cd", " "));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(newPartDay("09:00", "13:00")));
+    }
+
+    @Test
+    void updatedAssignmentIsNotComparedWithItself() {
+        // The stored version of the assignment being updated is returned too, as its dates overlap
+        cashiersOfStaff(storedPartDay(7, "09:00", "13:00"));
+        assertDoesNotThrow(() -> validate(cashier(7L, false, "10:00", "14:00")));
+    }
+
+    @Test
+    void updatedAssignmentOverlappingAnotherOneIsRejected() {
+        cashiersOfStaff(storedPartDay(7, "09:00", "13:00"), storedPartDay(8, "14:00", "17:00"));
+        assertThrows(CashierAlreadyAllocated.class, () -> validate(cashier(7L, false, "12:00", "15:00")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void onlyAssignmentsOfTheSameStaffAndDatesAreRead() {
+        cashiersOfStaff();
+        validate(newPartDay("09:00", "13:00"));
+
+        ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
+        verify(jdbcTemplate).query(anyString(), params.capture(), any(RowMapper.class));
+        assertEquals(Map.of("staffId", 1L, "fromDate", LocalDate.of(2026, 10, 1), "toDate", LocalDate.of(2026, 10, 31)), params.getValue());
+    }
+
+    @Test
+    void partDayShiftEndingBeforeItStartsIsRejected() {
+        // An overnight shift (22:00-02:00) is not supported: the end must be after the start on the same day
+        PlatformApiDataValidationException failure = assertThrows(PlatformApiDataValidationException.class,
+                () -> validate(newPartDay("22:00", "02:00")));
+        assertEquals("validation.msg.teller.hourEndTime.must.be.after.start.time",
+                failure.getErrors().get(0).getUserMessageGlobalisationCode());
+        verify(jdbcTemplate, never()).query(anyString(), anyMap(), any(RowMapper.class));
+    }
+
+    @Test
+    void partDayShiftEndingWhenItStartsIsRejected() {
+        assertThrows(PlatformApiDataValidationException.class, () -> validate(newPartDay("09:00", "09:00")));
+    }
+
+    @Test
+    void partDayShiftWithUnreadableTimeIsRejected() {
+        assertThrows(PlatformApiDataValidationException.class, () -> validate(newPartDay("25:00", "26:00")));
+    }
+
+    // Loan disbursal in cash: the amount is checked against the cash of the cashier on duty
+
+    private void now(int hour, int minute) {
+        dateUtils = mockStatic(DateUtils.class);
+        dateUtils.when(DateUtils::getOffsetDateTimeOfTenant).thenReturn(OffsetDateTime
+                .of(LocalDateTime.of(TODAY.getYear(), TODAY.getMonth(), TODAY.getDayOfMonth(), hour, minute), ZoneOffset.UTC));
+    }
+
+    private void cashInHand(long cashierId, String netCash) {
+        when(tellerManagementReadPlatformService.retrieveCashierNetCash(cashierId, CURRENCY)).thenReturn(new BigDecimal(netCash));
+    }
+
+    private static AppUser cashierUser() {
+        AppUser user = mock(AppUser.class);
+        Staff staff = staff();
         when(user.getStaff()).thenReturn(staff);
         return user;
     }
 
-    private static PaymentDetail cashPayment() {
-        final PaymentType paymentType = new PaymentType();
-        paymentType.setIsCashPayment(true);
-        return PaymentDetail.instance(paymentType, null, null, null, null, null);
+    private void disburse(String amount) {
+        validator.validateOnLoanDisbursal(cashierUser(), CURRENCY, new BigDecimal(amount));
     }
 
-    private static PaymentDetail nonCashPayment() {
-        final PaymentType paymentType = new PaymentType();
-        paymentType.setIsCashPayment(false);
-        return PaymentDetail.instance(paymentType, null, null, null, null, null);
+    private void verifyCashNotChecked() {
+        verify(tellerManagementReadPlatformService, never()).retrieveCashierNetCash(any(), any());
+    }
+
+    @Test
+    void disbursalIsCheckedAgainstTheFullDayCashierOnDuty() {
+        now(20, 0);
+        cashiersOfStaff(storedFullDay(5));
+        cashInHand(5, "100");
+
+        assertThrows(CashierInsufficientAmountException.class, () -> disburse("500"));
+        assertDoesNotThrow(() -> disburse("100"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void disbursalIsCheckedAgainstThePartDayCashierWithinItsHours() {
+        now(10, 30);
+        cashiersOfStaff(storedPartDay(5, "09:00", "13:00"));
+        cashInHand(5, "100");
+
+        assertThrows(CashierInsufficientAmountException.class, () -> disburse("500"));
+
+        // Today's assignments of the user's staff member are read
+        ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
+        verify(jdbcTemplate).query(anyString(), params.capture(), any(RowMapper.class));
+        assertEquals(Map.of("staffId", 1L, "fromDate", TODAY, "toDate", TODAY), params.getValue());
+    }
+
+    @Test
+    void disbursalOutsideThePartDayCashierHoursIsNotChecked() {
+        now(13, 1);
+        cashiersOfStaff(storedPartDay(5, "09:00", "13:00"));
+
+        assertDoesNotThrow(() -> disburse("500"));
+        verifyCashNotChecked();
+    }
+
+    @Test
+    void disbursalWithNoCashierOnDutyIsNotChecked() {
+        now(10, 30);
+        cashiersOfStaff();
+
+        assertDoesNotThrow(() -> disburse("500"));
+        verifyCashNotChecked();
     }
 }

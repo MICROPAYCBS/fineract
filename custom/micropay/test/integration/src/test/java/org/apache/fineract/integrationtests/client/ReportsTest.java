@@ -86,10 +86,10 @@ public class ReportsTest extends FeignIntegrationTest {
 
     @Test
     void listReports() {
-        // 79 = stock reports after the six broken Quipo reports are removed, plus the StringParamIntegrationTest
+        // 82 = stock reports after the six broken Quipo reports are removed, plus the StringParamIntegrationTest
         // fixture
         var reports = ok(() -> fineractClient().reports().retrieveAllReports());
-        assertThat(reports).hasSize(79);
+        assertThat(reports).hasSize(82);
         assertThat(reports).extracting("reportName").doesNotContain("BranchManagerStats", "CoordinatorStats", "FieldAgentStats",
                 "ProgramDetails", "ProgramDirectorStats", "ProgramStats");
     }

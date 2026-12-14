@@ -232,14 +232,10 @@ public class MicropayDepositProductReadPlatformServiceImpl implements DepositPro
                 status = "savingsProduct.active";
             }
 
-            final DepositProductData productData = DepositProductData.instance(id, name, shortName, description, currency,
-                    nominalAnnualInterestRate, compoundingInterestPeriodType, interestPostingPeriodType, interestCalculationType,
-                    interestCalculationDaysInYearType, lockinPeriodFrequency, lockinPeriodFrequencyType, accountingRuleType,
-                    minBalanceForInterestCalculation, withHoldTax, taxGroupData);
-            productData.setStartDate(startDate);
-            productData.setCloseDate(closeDate);
-            productData.setStatus(status);
-            return productData;
+            return DepositProductData.instance(id, name, shortName, description, currency, nominalAnnualInterestRate,
+                    compoundingInterestPeriodType, interestPostingPeriodType, interestCalculationType, interestCalculationDaysInYearType,
+                    lockinPeriodFrequency, lockinPeriodFrequencyType, accountingRuleType, minBalanceForInterestCalculation, withHoldTax,
+                    taxGroupData, startDate, closeDate, status);
         }
     }
 

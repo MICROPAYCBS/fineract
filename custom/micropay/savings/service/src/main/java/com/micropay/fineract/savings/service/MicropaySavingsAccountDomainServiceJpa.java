@@ -28,6 +28,7 @@ package com.micropay.fineract.savings.service;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
+import java.time.OffsetTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -125,7 +126,17 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
     public SavingsAccountTransaction handleWithdrawal(final SavingsAccount account, final DateTimeFormatter fmt,
             final LocalDate transactionDate, final BigDecimal transactionAmount, final PaymentDetail paymentDetail,
             final SavingsTransactionBooleanValues transactionBooleanValues, final boolean backdatedTxnsAllowedTill) {
-        return handleWithdrawal(account, fmt, transactionDate, transactionAmount, paymentDetail, transactionBooleanValues,
+        return handleWithdrawal(account, fmt, transactionDate, null, transactionAmount, paymentDetail, transactionBooleanValues,
+                backdatedTxnsAllowedTill);
+    }
+
+    @Transactional
+    @Override
+    public SavingsAccountTransaction handleWithdrawal(final SavingsAccount account, final DateTimeFormatter fmt,
+            final LocalDate transactionDate, final OffsetTime transactionTime, final BigDecimal transactionAmount,
+            final PaymentDetail paymentDetail, final SavingsTransactionBooleanValues transactionBooleanValues,
+            final boolean backdatedTxnsAllowedTill) {
+        return handleWithdrawal(account, fmt, transactionDate, transactionTime, transactionAmount, paymentDetail, transactionBooleanValues,
                 backdatedTxnsAllowedTill, SavingsAccountTransactionType.WITHDRAWAL, null);
     }
 
@@ -135,14 +146,14 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
             final LocalDate transactionDate, final BigDecimal transactionAmount, final PaymentDetail paymentDetail,
             final SavingsTransactionBooleanValues transactionBooleanValues, final GLAccount glAccount,
             final boolean backdatedTxnsAllowedTill) {
-        return handleWithdrawal(account, fmt, transactionDate, transactionAmount, paymentDetail, transactionBooleanValues,
+        return handleWithdrawal(account, fmt, transactionDate, null, transactionAmount, paymentDetail, transactionBooleanValues,
                 backdatedTxnsAllowedTill, SavingsAccountTransactionType.SAVINGS_TO_GL, glAccount);
     }
 
     private SavingsAccountTransaction handleWithdrawal(final SavingsAccount account, final DateTimeFormatter fmt,
-            final LocalDate transactionDate, final BigDecimal transactionAmount, final PaymentDetail paymentDetail,
-            final SavingsTransactionBooleanValues transactionBooleanValues, final boolean backdatedTxnsAllowedTill,
-            final SavingsAccountTransactionType transactionType, final GLAccount glAccount) {
+            final LocalDate transactionDate, final OffsetTime transactionTime, final BigDecimal transactionAmount,
+            final PaymentDetail paymentDetail, final SavingsTransactionBooleanValues transactionBooleanValues,
+            final boolean backdatedTxnsAllowedTill, final SavingsAccountTransactionType transactionType, final GLAccount glAccount) {
         final AppUser currentUser = context.authenticatedUser();
         if (!transactionBooleanValues.isAccountTransfer() && transactionBooleanValues.isRegularTransaction()) {
             this.cashierTransactionDataValidator.validateCashOut(currentUser, paymentDetail, account.getCurrency().getCode(),
@@ -173,8 +184,8 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         }
 
         Integer accountType = null;
-        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionAmount,
-                paymentDetail, null, accountType);
+        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionTime,
+                transactionAmount, paymentDetail, null, accountType);
         UUID refNo = UUID.randomUUID();
         final SavingsAccountTransaction withdrawal = account.withdraw(transactionDTO, transactionBooleanValues.isApplyWithdrawFee(),
                 backdatedTxnsAllowedTill, relaxingDaysConfigForPivotDate, refNo.toString(), transactionType);
@@ -229,9 +240,19 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
     public SavingsAccountTransaction handleDeposit(final SavingsAccount account, final DateTimeFormatter fmt,
             final LocalDate transactionDate, final BigDecimal transactionAmount, final PaymentDetail paymentDetail,
             final boolean isAccountTransfer, final boolean isRegularTransaction, final boolean backdatedTxnsAllowedTill) {
+        return handleDeposit(account, fmt, transactionDate, null, transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction,
+                backdatedTxnsAllowedTill);
+    }
+
+    @Transactional
+    @Override
+    public SavingsAccountTransaction handleDeposit(final SavingsAccount account, final DateTimeFormatter fmt,
+            final LocalDate transactionDate, final OffsetTime transactionTime, final BigDecimal transactionAmount,
+            final PaymentDetail paymentDetail, final boolean isAccountTransfer, final boolean isRegularTransaction,
+            final boolean backdatedTxnsAllowedTill) {
         final SavingsAccountTransactionType savingsAccountTransactionType = SavingsAccountTransactionType.DEPOSIT;
-        return handleDeposit(account, fmt, transactionDate, transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction,
-                savingsAccountTransactionType, null, backdatedTxnsAllowedTill);
+        return handleDeposit(account, fmt, transactionDate, transactionTime, transactionAmount, paymentDetail, isAccountTransfer,
+                isRegularTransaction, savingsAccountTransactionType, null, backdatedTxnsAllowedTill);
     }
 
     @Transactional
@@ -239,13 +260,13 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
     public SavingsAccountTransaction handleGlToSavings(final SavingsAccount account, final DateTimeFormatter fmt,
             final LocalDate transactionDate, final BigDecimal transactionAmount, final PaymentDetail paymentDetail,
             final GLAccount glAccount, final boolean backdatedTxnsAllowedTill) {
-        return handleDeposit(account, fmt, transactionDate, transactionAmount, paymentDetail, false, true,
+        return handleDeposit(account, fmt, transactionDate, null, transactionAmount, paymentDetail, false, true,
                 SavingsAccountTransactionType.GL_TO_SAVINGS, glAccount, backdatedTxnsAllowedTill);
     }
 
     private SavingsAccountTransaction handleDeposit(final SavingsAccount account, final DateTimeFormatter fmt,
-            final LocalDate transactionDate, final BigDecimal transactionAmount, final PaymentDetail paymentDetail,
-            final boolean isAccountTransfer, final boolean isRegularTransaction,
+            final LocalDate transactionDate, final OffsetTime transactionTime, final BigDecimal transactionAmount,
+            final PaymentDetail paymentDetail, final boolean isAccountTransfer, final boolean isRegularTransaction,
             final SavingsAccountTransactionType savingsAccountTransactionType, final GLAccount glAccount,
             final boolean backdatedTxnsAllowedTill) {
         final AppUser currentUser = context.authenticatedUser();
@@ -275,8 +296,8 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         }
 
         Integer accountType = null;
-        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionAmount,
-                paymentDetail, null, accountType);
+        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionTime,
+                transactionAmount, paymentDetail, null, accountType);
         UUID refNo = UUID.randomUUID();
         final SavingsAccountTransaction deposit = account.deposit(transactionDTO, savingsAccountTransactionType, backdatedTxnsAllowedTill,
                 relaxingDaysConfigForPivotDate, refNo.toString());
@@ -333,7 +354,7 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         final boolean isAccountTransfer = false;
         final boolean isRegularTransaction = true;
         final SavingsAccountTransactionType savingsAccountTransactionType = SavingsAccountTransactionType.DIVIDEND_PAYOUT;
-        return handleDeposit(account, fmt, transactionDate, transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction,
+        return handleDeposit(account, fmt, transactionDate, null, transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction,
                 savingsAccountTransactionType, null, backdatedTxnsAllowedTill);
     }
 

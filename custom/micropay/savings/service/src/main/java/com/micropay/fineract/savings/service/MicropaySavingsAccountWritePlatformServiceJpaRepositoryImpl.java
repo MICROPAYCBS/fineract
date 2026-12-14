@@ -33,6 +33,7 @@ import static org.apache.fineract.portfolio.savings.SavingsApiConstants.dueAsOfD
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.lienAllowedParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.transactionAmountParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.transactionDateParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.transactionTimeParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.withHoldTaxParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.withdrawBalanceParamName;
 
@@ -42,6 +43,7 @@ import com.micropay.fineract.platform.configuration.MicropayConfigurationService
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
+import java.time.OffsetTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -164,6 +166,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
@@ -327,7 +330,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         if (account.getGsim() != null) {
             isGsim = true;
@@ -339,6 +342,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed("transactionDate");
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
@@ -350,7 +354,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         boolean isAccountTransfer = false;
         boolean isRegularTransaction = true;
         final SavingsAccountTransaction deposit = this.savingsAccountDomainService.handleDeposit(account, fmt, transactionDate,
-                transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
+                transactionTime, transactionAmount, paymentDetail, isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
         deposit.updateExternalId(externalId);
         this.savingsAccountTransactionRepository.save(deposit);
 
@@ -402,6 +406,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         boolean isGsim = false;
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed("transactionDate");
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
@@ -413,7 +418,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         if (account.getGsim() != null) {
             isGsim = true;
@@ -431,7 +436,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final SavingsTransactionBooleanValues transactionBooleanValues = new SavingsTransactionBooleanValues(isAccountTransfer,
                 isRegularTransaction, isApplyWithdrawFee, isInterestTransfer, isWithdrawBalance);
         final SavingsAccountTransaction withdrawal = this.savingsAccountDomainService.handleWithdrawal(account, fmt, transactionDate,
-                transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
+                transactionTime, transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
         withdrawal.updateExternalId(externalId);
         this.savingsAccountTransactionRepository.save(withdrawal);
 
@@ -572,6 +577,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         boolean isGsim = false;
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed("transactionDate");
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed("transactionAmount");
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
@@ -583,7 +589,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         if (account.getGsim() != null) {
             isGsim = true;
@@ -601,7 +607,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final SavingsTransactionBooleanValues transactionBooleanValues = new SavingsTransactionBooleanValues(isAccountTransfer,
                 isRegularTransaction, isApplyWithdrawFee, isInterestTransfer, isWithdrawBalance, isForceWithdrawal);
         final SavingsAccountTransaction withdrawal = this.savingsAccountDomainService.handleWithdrawal(account, fmt, transactionDate,
-                transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
+                transactionTime, transactionAmount, paymentDetail, transactionBooleanValues, backdatedTxnsAllowedTill);
         withdrawal.updateExternalId(externalId);
         this.savingsAccountTransactionRepository.save(withdrawal);
 
@@ -706,7 +712,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         checkClientOrGroupActive(account);
 
         this.savingsAccountTransactionDataValidator.validateTransactionWithPivotDate(transactionDate, account);
@@ -870,14 +876,19 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
     public void selectAccountId(SavingsAccountTransactionData accountTransaction, SavingsAccountData savingsAccountData) {
         SavingsAccountTransactionType transactionType = SavingsAccountTransactionType
                 .fromInt(accountTransaction.getTransactionType().getId().intValue());
+        // cash-based products have no payable or receivable mappings: interest goes straight to expense or income
+        boolean cashBased = savingsAccountData.isCashBasedAccountingEnabledOnSavingsProduct();
         if (transactionType.isOverDraftInterestPosting()) {
             if (MathUtil.isGreaterThanZero(accountTransaction.getRunningBalance())) {
                 accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForSavingsControl());
-                accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForInterestReceivable());
             } else {
                 accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForOverdraftPorfolio());
-                accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForInterestReceivable());
             }
+            accountTransaction.setAccountCredit(cashBased ? savingsAccountData.getGlAccountIdForIncomeFromInterest()
+                    : savingsAccountData.getGlAccountIdForInterestReceivable());
+        } else if (transactionType.isInterestPosting() && cashBased) {
+            accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForInterestOnSavings());
+            accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForSavingsControl());
         } else {
             accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForInterestPayable());
             accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForSavingsControl());
@@ -890,7 +901,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
         final boolean isBulk = command.booleanPrimitiveValueOfParameterNamed("isBulk");
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
 
         final SavingsAccountTransaction savingsAccountTransaction = this.savingsAccountTransactionRepository
                 .findOneByIdAndSavingsAccountId(transactionId, savingsId);
@@ -941,7 +952,9 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final boolean isSavingsInterestPostingAtCurrentPeriodEnd = this.configurationDomainService
                 .isSavingsInterestPostingAtCurrentPeriodEnd();
         final Integer financialYearBeginningMonth = this.configurationDomainService.retrieveFinancialYearBeginningMonth();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        // Account transfer reversals are side effects of an action already checked on the triggering account
+        final SavingsAccount account = allowAccountTransferModification ? this.savingAccountAssembler.assembleFrom(savingsId, false)
+                : this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         final Set<Long> existingTransactionIds = new HashSet<>();
         final Set<Long> existingReversedTransactionIds = new HashSet<>();
         updateExistingTransactionsDetails(account, existingTransactionIds, existingReversedTransactionIds);
@@ -979,12 +992,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         // undoing transaction is withdrawal then undo withdrawal fee
         // transaction if any
         if (savingsAccountTransaction.isWithdrawal()) {
-            final SavingsAccountTransaction nextSavingsAccountTransaction = this.savingsAccountTransactionRepository
-                    .findOneByIdAndSavingsAccountId(transactionId + 1, savingsId);
-            if (nextSavingsAccountTransaction != null && nextSavingsAccountTransaction.isWithdrawalFeeAndNotReversed()) {
-                this.savingsChannelLimitService.release(transactionId + 1);
-                account.undoTransaction(transactionId + 1);
-            }
+            undoWithdrawalFee(account, savingsAccountTransaction);
         }
         boolean isInterestTransfer = false;
         LocalDate postInterestOnDate = null;
@@ -1049,7 +1057,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final LocalDate today = DateUtils.getBusinessLocalDate();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
 
         if (account.isNotActive()) {
             throwValidationForActiveStatus(SavingsApiConstants.adjustTransactionAction);
@@ -1066,6 +1074,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final Locale locale = command.extractLocale();
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(locale);
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(SavingsApiConstants.transactionDateParamName);
+        final OffsetTime transactionTime = command.offsetTimeValueOfParameterNamed(transactionTimeParamName);
         final BigDecimal transactionAmount = command.bigDecimalValueOfParameterNamed(SavingsApiConstants.transactionAmountParamName);
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
         final Map<String, Object> changes = new LinkedHashMap<>();
@@ -1081,18 +1090,13 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         account.undoTransaction(transactionId);
 
         // for undo withdrawal fee
-        final SavingsAccountTransaction nextSavingsAccountTransaction = this.savingsAccountTransactionRepository
-                .findOneByIdAndSavingsAccountId(transactionId + 1, savingsId);
-        if (nextSavingsAccountTransaction != null && nextSavingsAccountTransaction.isWithdrawalFeeAndNotReversed()) {
-            this.savingsChannelLimitService.release(transactionId + 1);
-            account.undoTransaction(transactionId + 1);
-        }
+        undoWithdrawalFee(account, savingsAccountTransaction);
 
         SavingsAccountTransaction transaction = null;
         boolean isInterestTransfer = false;
         Integer accountType = null;
-        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionAmount,
-                paymentDetail, null, accountType);
+        final SavingsAccountTransactionDTO transactionDTO = new SavingsAccountTransactionDTO(fmt, transactionDate, transactionTime,
+                transactionAmount, paymentDetail, null, accountType);
         UUID refNo = UUID.randomUUID();
         if (savingsAccountTransaction.isDeposit()) {
             transaction = account.deposit(transactionDTO, savingsAccountTransaction.getTransactionType(), false,
@@ -1138,6 +1142,29 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
                 .withSavingsId(savingsId) //
                 .with(changes) //
                 .build();
+    }
+
+    /**
+     * Undoes the withdrawal fee charged for the given withdrawal. The fee shares the withdrawal's refNo; the order in
+     * which the two get their ids is not guaranteed, so the fee is not always at transactionId + 1. Transactions saved
+     * before refNo existed have no refNo and keep the old lookup.
+     */
+    private void undoWithdrawalFee(final SavingsAccount account, final SavingsAccountTransaction withdrawal) {
+        if (withdrawal.getRefNo() == null) {
+            final SavingsAccountTransaction nextSavingsAccountTransaction = this.savingsAccountTransactionRepository
+                    .findOneByIdAndSavingsAccountId(withdrawal.getId() + 1, account.getId());
+            if (nextSavingsAccountTransaction != null && nextSavingsAccountTransaction.isWithdrawalFeeAndNotReversed()) {
+                this.savingsChannelLimitService.release(nextSavingsAccountTransaction.getId());
+                account.undoTransaction(nextSavingsAccountTransaction.getId());
+            }
+            return;
+        }
+        for (final SavingsAccountTransaction transaction : this.savingsAccountTransactionRepository.findByRefNo(withdrawal.getRefNo())) {
+            if (account.getId().equals(transaction.getSavingsAccount().getId()) && transaction.isWithdrawalFeeAndNotReversed()) {
+                this.savingsChannelLimitService.release(transaction.getId());
+                account.undoTransaction(transaction.getId());
+            }
+        }
     }
 
     /**
@@ -1193,7 +1220,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
     public CommandProcessingResult close(final Long savingsId, final JsonCommand command) {
         final AppUser user = this.context.authenticatedUser();
 
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, false);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, false);
         this.savingsAccountTransactionDataValidator.validateClosing(command, account);
 
         final boolean isLinkedWithAnyActiveLoan = this.accountAssociationsReadPlatformService.isLinkedWithAnyActiveAccount(savingsId);
@@ -1393,7 +1420,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final Long savingsAccountId = command.getSavingsId();
         this.savingsAccountChargeDataValidator.validateAdd(command.json());
 
-        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFrom(savingsAccountId, false);
+        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         checkClientOrGroupActive(savingsAccount);
 
         final Locale locale = command.extractLocale();
@@ -1464,7 +1491,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         // SavingsAccount Charge entity
         final Long savingsChargeId = command.entityId();
 
-        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFrom(savingsAccountId, false);
+        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         checkClientOrGroupActive(savingsAccount);
 
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository.findOneWithNotFoundDetection(savingsChargeId,
@@ -1522,6 +1549,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         // Get Savings account from savings charge
         final SavingsAccount account = savingsAccountCharge.savingsAccount();
+        this.context.validateAccessRights(account.office().getHierarchy());
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
 
@@ -1584,7 +1612,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
             @SuppressWarnings("unused") final JsonCommand command) {
         this.context.authenticatedUser();
 
-        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFrom(savingsAccountId, false);
+        final SavingsAccount savingsAccount = this.savingAccountAssembler.assembleFromInUserScope(savingsAccountId, false);
         checkClientOrGroupActive(savingsAccount);
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
                 .findOneWithNotFoundDetection(savingsAccountChargeId, savingsAccountId);
@@ -1613,6 +1641,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
                 .findOneWithNotFoundDetection(savingsAccountChargeId, savingsAccountId);
+        this.context.validateAccessRights(savingsAccountCharge.savingsAccount().office().getHierarchy());
 
         final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
         final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
@@ -1659,9 +1688,9 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Override
-    public void applyChargeDue(final Long savingsAccountChargeId, final Long accountId) {
+    public LocalDate applyChargeDue(final Long savingsAccountChargeId, final Long accountId) {
         // always use current date as transaction date for batch job
         final LocalDate transactionDate = DateUtils.getBusinessLocalDate();
         final SavingsAccountCharge savingsAccountCharge = this.savingsAccountChargeRepository
@@ -1670,15 +1699,20 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MM yyyy").withZone(DateUtils.getDateTimeZoneOfTenant());
 
         if (this.paymentChannelFeeHoldService.isCollectionPaused(savingsAccountCharge)) {
-            return;
+            return null;
         }
 
-        while (savingsAccountCharge.isNotFullyPaid() && DateUtils.isBefore(savingsAccountCharge.getDueDate(), transactionDate)) {
-            if (this.paymentChannelFeeHoldService.advancePastClosedHolds(savingsAccountCharge)) {
-                continue;
-            }
+        // One installment per call: the job calls again while a due date is returned. An installment that falls in a
+        // closed payment-channel hold is skipped rather than paid
+        if (isDue(savingsAccountCharge, transactionDate)
+                && !this.paymentChannelFeeHoldService.advancePastClosedHolds(savingsAccountCharge)) {
             payCharge(savingsAccountCharge, transactionDate, savingsAccountCharge.amoutOutstanding(), fmt, false);
         }
+        return isDue(savingsAccountCharge, transactionDate) ? savingsAccountCharge.getDueDate() : null;
+    }
+
+    private boolean isDue(final SavingsAccountCharge charge, final LocalDate transactionDate) {
+        return charge.isNotFullyPaid() && DateUtils.isBefore(charge.getDueDate(), transactionDate);
     }
 
     private SavingsAccountTransaction payCharge(final SavingsAccountCharge savingsAccountCharge, final LocalDate transactionDate,
@@ -2059,7 +2093,7 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
 
         final AppUser submittedBy = this.context.authenticatedUser();
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(transactionDateParamName);
         final ExternalId externalId = this.externalIdFactory.createFromCommand(command, SavingsApiConstants.externalIdParamName);
         final boolean lienAllowed = command.booleanPrimitiveValueOfParameterNamed(lienAllowedParamName);
@@ -2069,11 +2103,6 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         final BigDecimal amount = command.bigDecimalValueOfParameterNamed(transactionAmountParamName);
 
         Money runningBalance = Money.of(account.getCurrency(), account.getAccountBalance());
-        if (account.getSavingsHoldAmount() != null) {
-            runningBalance = runningBalance.minus(account.getSavingsHoldAmount()).minus(amount);
-        } else {
-            runningBalance = runningBalance.minus(amount);
-        }
 
         this.savingsAccountTransactionDataValidator.validateHoldAndAssembleForm(command.json(), account, submittedBy,
                 backdatedTxnsAllowedTill);
@@ -2125,16 +2154,10 @@ public class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl impleme
         transaction.updateExternalId(externalId);
 
         final boolean backdatedTxnsAllowedTill = this.savingAccountAssembler.getPivotConfigStatus();
-        final SavingsAccount account = this.savingAccountAssembler.assembleFrom(savingsId, backdatedTxnsAllowedTill);
+        final SavingsAccount account = this.savingAccountAssembler.assembleFromInUserScope(savingsId, backdatedTxnsAllowedTill);
         checkClientOrGroupActive(account);
 
         Money runningBalance = Money.of(account.getCurrency(), account.getAccountBalance());
-
-        Money savingsOnHold = Money.of(account.getCurrency(), account.getSavingsHoldAmount());
-
-        runningBalance = runningBalance.minus(savingsOnHold);
-
-        runningBalance = runningBalance.plus(transaction.getAmount());
         transaction.setRunningBalance(runningBalance);
 
         this.savingsAccountTransactionDataValidator.validateTransactionWithPivotDate(transaction.getTransactionDate(), account);

@@ -1,0 +1,160 @@
+# Plan: merge `upstream/develop` into `micropay` (December 2026)
+
+Written 2026-12-14. Merge base: `71681f2d88` (2026-10-18, the JDK 25 / Boot 4.1 step). Target:
+`upstream/develop` `7b90ff0d09` (2026-12-11). All numbers below come from an in-memory trial merge
+(`git merge-tree`). Nothing was changed.
+
+## Why
+
+- **Sign-in fixes:** FINERACT-3236 (OIDC federation bean cycle) and FINERACT-3306 (OAuth2 + two-factor
+  startup failure) are needed for the staff UI's token sign-in (`mifos-web-next` branch `feature/oidc-signin`).
+- **Staying current:** we are 1,444 commits behind, so the gap only gets more expensive to close.
+
+## Size
+
+| | Count |
+|---|---:|
+| Upstream commits to take | 1,444 |
+| Micropay commits not upstream | 240 |
+| Files that conflict (trial merge) | 110 (`fineract-provider` 56, `fineract-savings` 17, `fineract-core` 11, `fineract-branch` 5, `fineract-charge` 4, the rest ≤ 3; one under `custom/`) |
+| Upstream Liquibase changelog files changed | 88 |
+| Build changes | Gradle wrapper and plugins (FINERACT-3107), Jackson, hibernate-validator, springdoc, Bouncy Castle, guava, activemq. No JDK or Boot jump |
+
+Textual conflicts are the smaller problem. The bigger risk is **upstream restructuring services that
+Micropay twins replace** (`fork-patch-set.md` §2). `Show-TwinDrift.ps1 -From 71681f2d88 -To upstream/develop` shows:
+
+| Upstream change | Twins affected |
+|---|---|
+| **Deleted** (moved to the new command dispatcher, FINERACT-2240 / -2293) | `ChargeReadPlatformServiceImpl`, `ChargeWritePlatformServiceJpaRepositoryImpl`, `AddressWritePlatformServiceImpl`, `ClientIdentifierWritePlatformServiceJpaRepositoryImpl` |
+| **Split up** (FINERACT-3161 and similar) | `ClientWritePlatformServiceJpaRepositoryImpl` (−1022), `LoanReadPlatformServiceImpl` (−1685), `SavingsAccountReadPlatformServiceImpl` (−1077), `ClientFamilyMembersWritePlatformServiceImpl` (−195), `OfficeWritePlatformServiceJpaRepositoryImpl` (−140) |
+| **Renamed or moved module** | `JournalEntryWritePlatformServiceImpl` (already known), deposit product services → `fineract-savings` |
+| **Large behaviour changes** | `SavingsAccountWritePlatformServiceJpaRepositoryImpl` (+345), `AppUserWritePlatformServiceJpaRepositoryImpl` (+218), `AuditReadPlatformServiceImpl` (+226), `JournalEntryReadPlatformServiceImpl` (+196) |
+| Unchanged | `TwoFactorServiceImpl`, `AccountNumberFormatWritePlatformServiceJpaRepositoryImpl` |
+
+Where upstream deleted or split a service, the `@ConditionalOnMissingBean` seam no longer has
+anything to replace. Upstream code then reaches the work through new command handlers or smaller services, and **bypasses the twin**. That
+compiles cleanly and fails silently, so every Micropay behaviour in those twins (client, address,
+identifier, charge, loan read, savings read) has to be moved to the new upstream structure, using
+seams on the new classes or new twins.
+
+## Approach
+
+Same method as the October merge: a `merge/upstream` branch (in its own worktree, `D:\projects\micropay\fineract-merge`, so `micropay` stays usable), in steps, re-syncing twins after each step.
+
+**Step 1: `b19d1fbf46`** (2026-10-29, the merge of the 1.16.1 release into develop): 309 commits,
+**20 conflicts**. Most of it is the 1.16.x release; this gives a known-good point early.
+
+**Step 2: `upstream/develop`**: the remaining ~1,135 commits, about 90 conflicts, plus the command-dispatcher
+migrations and service splits. If this proves too large, add a midpoint just after FINERACT-3306
+(2026-11-17), which already includes both sign-in fixes.
+
+For each step:
+
+1. First step: `git worktree add ../fineract-merge -b merge/upstream micropay`; then `git merge <step>` in that worktree.
+2. Resolve conflicts. Default rule: take upstream's structure and re-apply the Micropay change on top.
+   Check each resolution against `fork-patch-set.md` §3 (residual in-place changes) and §4 (bug fixes kept in place);
+   drop a §4 fix if upstream now has an equivalent.
+3. Run `Show-TwinDrift.ps1 -From <prev step> -To <step>` and re-apply upstream hunks to the twins. For each
+   deleted or split original, find where its logic went upstream, then decide: seam on the new class, new twin, or drop it because
+   upstream now covers it.
+4. Liquibase:
+   - **Collisions:** confirm no id or `logicalFilePath` clashes between upstream's 88 changed changelogs and
+     `custom/micropay/platform/db`.
+   - **FINERACT-3416:** run its new DML safety check over the Micropay changelogs.
+   - **Checksum:** re-check `0217_force_withdrawal_configs.xml`.
+5. Build: `./gradlew build -x test` → unit tests → Error Prone clean (see commit `94ae345c81`).
+6. Verify per `fork-patch-set.md` §6: start the right server (§6.1), API smoke test (§6.2), fork integration
+   tests (§6.3), and the staff UI end-to-end (§6.4).
+7. Commit the step, then update the baseline numbers in `fork-patch-set.md`.
+
+After the last step:
+- **Sign-in:** re-check the sign-in hardening in `docs/micropay/production-hardening.md`.
+  - Login lockout: upstream changed `AppUser` and `SecurityConfig` (FINERACT-2968 request matchers).
+  - Two-factor: `TwoFactorApiResource` conflicts.
+- **Token sign-in:** re-run the `feature/oidc-signin` end-to-end in both token modes.
+
+## Risks to watch
+
+- **Silent bypass of twins** (see above). This is the main risk; the integration tests in §6.3 and the staff UI end-to-end are the safety net.
+- **Command dispatcher:** fork-added `CommandWrapperBuilder` methods (+41) conflict with upstream's move away from
+  the old command builder for charges, addresses and clients.
+- **Accounting:** conflicts in the accounting processors and `AccountingProcessorHelperImpl` touch money paths. Review
+  them line by line and re-run the journal-entry and treasury tests.
+- **Database upgrade:** upstream changelogs run against existing Micropay tenant databases. Test the upgrade on a copy of a
+  real database, not just on a fresh schema.
+- **Frontend contract:** upstream API resources and DTOs that Micropay extended (`ClientsApiResource`, `LoansApiResource`,
+  `UsersApiResource`, `SavingsAccountData`) must keep the fields the staff UI uses.
+
+## Decisions (2026-12-14)
+
+1. **Target:** go all the way to `upstream/develop`, not a midpoint.
+2. **Services upstream moved to the command dispatcher or split:** adapt Micropay's behaviour to
+   the new architecture, using seams or replacements on the new handlers and services. Do not keep
+   twins of the old services.
+3. **Accounting:** resolve conflicts in the accounting processors, `AccountingProcessorHelperImpl`, journal
+   entries and treasury paths, then **pause for a joint review with the user** before committing the step.
+
+## Done when
+
+- **Build:** green, with the Micropay unit and integration tests passing.
+- **Verification:** the §6 smoke tests and staff UI end-to-end pass.
+- **Database:** the upgrade succeeds on a copy of a production-like database.
+- **Fork inventory:** `fork-patch-set.md` is updated to the new baseline.
+- **Release:** `micropay` is fast-forwarded to `merge/upstream`, after review and not before.
+
+## Step 1 log (`b19d1fbf46`): in progress
+
+Working tree: `D:\projects\micropay\fineract-merge`, branch `merge/upstream`, merge not yet committed.
+
+### Conflict resolutions (20 files)
+
+| Area | Resolution |
+|---|---|
+| Deposit product validity dates (`DepositProductData`, `FixedDepositProductData`, `RecurringDepositProductData`, `DepositProductAssembler`, `FixedDepositProduct`) | Upstream FINERACT-1183 built the same feature for FD/RD: same JSON fields, same `savingsProduct.active` / `inActive` status values. **Upstream's version is adopted for FD/RD.** Micropay's stays for plain savings products, which upstream does not cover. The `start_date` / `close_date` mapping stays only on `SavingsProduct`, and the duplicate fields were removed from `FixedDepositProduct`. |
+| `CashierTransactionDataValidator` | Upstream's rewrite (Java-side time checks, overlap rules) is the base. Micropay's cash rules are re-applied on top of upstream's on-duty lookup: active cashier required, overdraw check gated by `prevent-cashier-overdraw`, `validateCashOut`. Upstream's tests run with overdraw on; Micropay's tests moved to `CashierTransactionDataValidatorCashRulesTest`. |
+| `RecurringDepositAccount` interest | Upstream's "rate chart overridden" path is kept. Micropay's error when no chart covers the date now applies only when there is also no nominal rate. |
+| `Loan` NPA | Micropay's deliberate-NPA methods are kept, and upstream's `clearNpa()` (FINERACT-2999, clear NPA on settlement) is added. |
+| `logback-spring.xml` | Upstream's file is taken whole. It fixes the same Logback 1.5 problem Micropay had worked around, so it is one fewer fork patch. |
+| `WorkingCapitalLoan.account_no` | Length 34 (Micropay), nullable/unique as upstream now handles it (changelog `0092`). This is safe on PostgreSQL. |
+| `SavingsAccount` / `SavingsAccountTransaction` | Transaction time (upstream) combined with transaction type (Micropay). A typed + timed `withdrawal` factory was added. |
+| Smaller | `LoansApiResource` (both sets of params and commands), `SavingsAccountDomainService` (both), `ReportsTest` count 82, imports. `RoleWritePlatformServiceJpaRepositoryImplTest`: Micropay's version moved to `…DuplicateNameTest`. |
+
+### Twin re-sync (12 services)
+
+Office write, teller write, search, FD/RD product write, app user write, loan read, charge read, savings account
+read/write, savings domain service, savings product read. The charge and savings product reads moved to upstream's Java
+office-visibility filter, because upstream removed `getSQLWhereClauseForProductIDsForUserOffice_ifGlobalConfigEnabled`.
+
+### For the joint review (money paths)
+
+1. `RecurringDepositAccount.getEffectiveInterestRateAsFraction`: merged interest-rate logic.
+2. `MicropaySavingsAccountWritePlatformServiceJpaRepositoryImpl`:
+   - Withdrawal fees are now undone by refNo (upstream), and the channel-limit release is kept.
+   - `applyChargeDue` now pays one installment per call (upstream FINERACT-2836), with Micropay's paused-collection and closed-hold skips.
+3. `CashBasedAccountingProcessorForSavings`: import-only conflict (upstream `TaxPaymentDTO`); check the auto-merged body.
+4. `Loan.clearNpa()` on settlement: should it also clear Micropay's deliberate-NPA fields?
+
+### Decided (2026-12-14): duplicate Liquibase columns, option (a) applied
+
+Upstream `0275_add_deposit_product_validity_dates` adds `m_savings_product.start_date` / `close_date`. Micropay's
+`micropay_3000_02` already added them. Upstream changelogs run first (`db.changelog-master.xml` line 33 vs 38), so on
+an existing Micropay database `0275` fails with "column already exists"; on a fresh one `micropay_3000_02` fails.
+Options:
+- **(a) Recommended:** add a `preConditions onFail="MARK_RAN"` (columns do not exist) to upstream `0275`, as a recorded
+  exception to "never edit upstream changelogs" (preconditions are not part of the checksum), and the same guard to
+  `micropay_3000_02`.
+- **(b)** Keep both files untouched and run a pre-upgrade SQL that marks `0275` as run in `DATABASECHANGELOG`.
+
+### Also noted
+
+- Upstream `0260` deletes the `force-withdrawal-on-savings-account-limit` setting and folds its value into
+  `allow-force-withdrawal-on-savings-account`. The backend is consistent; check the staff UI for the old name.
+
+### Joint accounting review: decisions (2026-12-14)
+
+1. VAT on savings charges (FINERACT-2744): accepted as upstream behaviour. **Go-live check:** list the production savings
+   charges that carry a tax group; their fee income will be posted net of tax from this release.
+2. Withdrawal-fee undo by refNo, with the channel-limit release: accepted.
+3. `applyChargeDue` one installment per call, with the paused-collection and closed-hold skips: accepted.
+4. Recurring-deposit interest: kept as merged (with no chart but a nominal rate, use the nominal rate).
+5. Deliberate-NPA details stay on a settled loan (audit trail); only `isNpa` is cleared.

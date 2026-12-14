@@ -71,10 +71,12 @@ import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCap
 import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalLoanDelinquencyStartType;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalLoanProduct;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalLoanProductConfigurableAttributes;
+import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalLoanProductRelatedDetails;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.domain.WorkingCapitalPaymentAmountCalculationStrategy;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.exception.WorkingCapitalLoanProductNotFoundException;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.repository.WorkingCapitalLoanProductRepository;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalAmountScaleValidator;
+import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalDependentSettingsValidator;
 import org.apache.fineract.portfolio.workingcapitalloanproduct.serialization.WorkingCapitalPaymentAllocationDataValidator;
 import org.springframework.stereotype.Component;
 
@@ -175,24 +177,24 @@ public class WorkingCapitalLoanApplicationDataValidator {
 
         final BigDecimal periodPaymentRate = this.fromApiJsonHelper
                 .parameterExists(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element)
-                        ? this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanProductConstants.periodPaymentRateParamName,
-                                element, new HashSet<>())
+                        ? this.fromApiJsonHelper
+                                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element)
                         : null;
 
         final BigDecimal totalPaymentVolume = this.fromApiJsonHelper
                 .parameterExists(WorkingCapitalLoanConstants.totalPaymentVolumeParamName, element)
-                        ? this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.totalPaymentVolumeParamName, element,
-                                new HashSet<>())
+                        ? this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.totalPaymentVolumeParamName,
+                                element)
                         : null;
 
         final BigDecimal annualEir = this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.annualEirParamName, element)
-                ? this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.annualEirParamName, element, new HashSet<>())
+                ? this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.annualEirParamName, element)
                 : null;
 
         final BigDecimal paymentAmount = this.fromApiJsonHelper
                 .parameterExists(WorkingCapitalLoanProductConstants.paymentAmountParamName, element)
-                        ? this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanProductConstants.paymentAmountParamName, element,
-                                new HashSet<>())
+                        ? this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.paymentAmountParamName,
+                                element)
                         : null;
         final BigDecimal resolvedPaymentAmount = resolvePaymentAmount(paymentAmount, product);
 
@@ -247,8 +249,8 @@ public class WorkingCapitalLoanApplicationDataValidator {
         // Optional: discount
         BigDecimal discount = null;
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.discountParamName, element)) {
-            discount = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanProductConstants.discountParamName, element,
-                    new HashSet<>());
+            discount = this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.discountParamName,
+                    element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.discountParamName).value(discount).ignoreIfNull()
                     .zeroOrPositiveAmount();
         }
@@ -281,49 +283,8 @@ public class WorkingCapitalLoanApplicationDataValidator {
             this.paymentAllocationDataValidator.validate(element, baseDataValidator);
         }
 
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element)) {
-            final Integer delinquencyGraceDays = this.fromApiJsonHelper
-                    .extractIntegerWithLocaleNamed(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName)
-                    .value(delinquencyGraceDays).ignoreIfNull().integerZeroOrGreater();
-        }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element)) {
-            final Integer breachGraceDays = this.fromApiJsonHelper
-                    .extractIntegerWithLocaleNamed(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachGraceDaysParamName).value(breachGraceDays)
-                    .ignoreIfNull().integerZeroOrGreater();
-        }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element)) {
-            final String delinquencyStartTypeValue = this.fromApiJsonHelper
-                    .extractStringNamed(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName)
-                    .value(delinquencyStartTypeValue).ignoreIfNull().notBlank();
-            if (delinquencyStartTypeValue != null && !delinquencyStartTypeValue.isBlank()) {
-                final WorkingCapitalLoanDelinquencyStartType delinquencyStartType = WorkingCapitalLoanDelinquencyStartType
-                        .fromString(delinquencyStartTypeValue);
-                if (delinquencyStartType == null) {
-                    baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName)
-                            .failWithCode("invalid.delinquency.start.type");
-                }
-            }
-        }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element)) {
-            final String breachStartTypeValue = this.fromApiJsonHelper
-                    .extractStringNamed(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachStartTypeParamName).value(breachStartTypeValue)
-                    .ignoreIfNull().notBlank();
-            if (breachStartTypeValue != null && !breachStartTypeValue.isBlank()) {
-                final WorkingCapitalLoanBreachStartType breachStartType = WorkingCapitalLoanBreachStartType
-                        .fromString(breachStartTypeValue);
-                if (breachStartType == null) {
-                    baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachStartTypeParamName)
-                            .failWithCode("invalid.breach.start.type");
-                }
-            }
-        }
+        validateDelinquencyGraceAndStartTypeFields(element, baseDataValidator, resolveEffectiveDelinquencyBucketId(element, product, null));
+        validateBreachGraceAndStartTypeFields(element, baseDataValidator, resolveEffectiveBreachId(element, product, null));
 
         // Submitted-on date rules (product range, client activation, not future, not after expected disbursement)
         validateSubmittedOnDate(element, product, client, expectedDisbursementDate, null);
@@ -680,7 +641,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
             final BigDecimal periodPaymentRate = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.periodPaymentRateParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.periodPaymentRateParamName).value(periodPaymentRate)
                     .notNull().zeroOrPositiveAmount();
             if (paymentStrategy != null && paymentStrategy.isAnnualEir()) {
@@ -697,7 +658,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.totalPaymentVolumeParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
             final BigDecimal totalPaymentVolume = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanConstants.totalPaymentVolumeParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.totalPaymentVolumeParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.totalPaymentVolumeParamName).value(totalPaymentVolume).notNull()
                     .zeroOrPositiveAmount();
             if (paymentStrategy != null && paymentStrategy.isAnnualEir()) {
@@ -711,8 +672,8 @@ public class WorkingCapitalLoanApplicationDataValidator {
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.annualEirParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
-            final BigDecimal annualEir = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.annualEirParamName,
-                    element, new HashSet<>());
+            final BigDecimal annualEir = this.fromApiJsonHelper
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.annualEirParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.annualEirParamName).value(annualEir).notNull().positiveAmount()
                     .notGreaterThanMax(ProjectedAmortizationScheduleModel.MAX_CALCULABLE_ANNUAL_EIR);
             if (paymentStrategy != null && paymentStrategy.isTpv()) {
@@ -729,7 +690,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.paymentAmountParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
             final BigDecimal paymentAmount = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanProductConstants.paymentAmountParamName, element, new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.paymentAmountParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.paymentAmountParamName).value(paymentAmount).notNull()
                     .positiveAmount();
             WorkingCapitalAmountScaleValidator.validateNotFinerThanCurrency(baseDataValidator,
@@ -744,8 +705,8 @@ public class WorkingCapitalLoanApplicationDataValidator {
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.discountParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
-            final BigDecimal discount = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanProductConstants.discountParamName,
-                    element, new HashSet<>());
+            final BigDecimal discount = this.fromApiJsonHelper
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.discountParamName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.discountParamName).value(discount).ignoreIfNull()
                     .zeroOrPositiveAmount();
         }
@@ -811,52 +772,16 @@ public class WorkingCapitalLoanApplicationDataValidator {
                     product.getNearBreach());
         }
 
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element)) {
+        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element)
+                || this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
-            final Integer delinquencyGraceDays = this.fromApiJsonHelper
-                    .extractIntegerWithLocaleNamed(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName)
-                    .value(delinquencyGraceDays).ignoreIfNull().integerZeroOrGreater();
+            validateDelinquencyGraceAndStartTypeFields(element, baseDataValidator,
+                    resolveEffectiveDelinquencyBucketId(element, product, existingLoan));
         }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element)) {
+        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element)
+                || this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element)) {
             atLeastOneParameterPassedForUpdate = true;
-            final Integer breachGraceDays = this.fromApiJsonHelper
-                    .extractIntegerWithLocaleNamed(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachGraceDaysParamName).value(breachGraceDays)
-                    .ignoreIfNull().integerZeroOrGreater();
-        }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element)) {
-            final String delinquencyStartTypeValue = this.fromApiJsonHelper
-                    .extractStringNamed(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName)
-                    .value(delinquencyStartTypeValue).ignoreIfNull().notBlank();
-            if (delinquencyStartTypeValue != null && !delinquencyStartTypeValue.isBlank()) {
-                atLeastOneParameterPassedForUpdate = true;
-                final WorkingCapitalLoanDelinquencyStartType delinquencyStartType = WorkingCapitalLoanDelinquencyStartType
-                        .fromString(delinquencyStartTypeValue);
-                if (delinquencyStartType == null) {
-                    baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName)
-                            .failWithCode("invalid.delinquency.start.type");
-                }
-            }
-        }
-
-        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element)) {
-            final String breachStartTypeValue = this.fromApiJsonHelper
-                    .extractStringNamed(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element);
-            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachStartTypeParamName).value(breachStartTypeValue)
-                    .ignoreIfNull().notBlank();
-            if (breachStartTypeValue != null && !breachStartTypeValue.isBlank()) {
-                atLeastOneParameterPassedForUpdate = true;
-                final WorkingCapitalLoanBreachStartType breachStartType = WorkingCapitalLoanBreachStartType
-                        .fromString(breachStartTypeValue);
-                if (breachStartType == null) {
-                    baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachStartTypeParamName)
-                            .failWithCode("invalid.breach.start.type");
-                }
-            }
+            validateBreachGraceAndStartTypeFields(element, baseDataValidator, resolveEffectiveBreachId(element, product, existingLoan));
         }
 
         if (!atLeastOneParameterPassedForUpdate) {
@@ -953,6 +878,101 @@ public class WorkingCapitalLoanApplicationDataValidator {
         }
     }
 
+    private void validateDelinquencyGraceAndStartTypeFields(final JsonElement element, final DataValidatorBuilder baseDataValidator,
+            final Long effectiveDelinquencyBucketId) {
+        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element)) {
+            final Integer delinquencyGraceDays = this.fromApiJsonHelper
+                    .extractIntegerWithLocaleNamed(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName, element);
+            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName)
+                    .value(delinquencyGraceDays).ignoreIfNull().integerZeroOrGreater();
+            WorkingCapitalDependentSettingsValidator.rejectIfSetWithoutParent(baseDataValidator,
+                    WorkingCapitalLoanProductConstants.delinquencyGraceDaysParamName,
+                    WorkingCapitalDependentSettingsValidator.isSet(delinquencyGraceDays), effectiveDelinquencyBucketId,
+                    WorkingCapitalLoanProductConstants.cannotEnableDelinquencyGraceDaysWithoutBucket);
+        }
+
+        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element)) {
+            final String delinquencyStartTypeValue = this.fromApiJsonHelper
+                    .extractStringNamed(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName, element);
+            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName)
+                    .value(delinquencyStartTypeValue).ignoreIfNull().notBlank();
+            if (delinquencyStartTypeValue != null) {
+                final WorkingCapitalLoanDelinquencyStartType delinquencyStartType = WorkingCapitalLoanDelinquencyStartType
+                        .fromString(delinquencyStartTypeValue);
+                if (delinquencyStartType == null) {
+                    baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName)
+                            .failWithCode("invalid.delinquency.start.type");
+                }
+                WorkingCapitalDependentSettingsValidator.rejectIfSetWithoutParent(baseDataValidator,
+                        WorkingCapitalLoanProductConstants.delinquencyStartTypeParamName,
+                        WorkingCapitalDependentSettingsValidator.isSet(delinquencyStartTypeValue), effectiveDelinquencyBucketId,
+                        WorkingCapitalLoanProductConstants.cannotEnableDelinquencyStartTypeWithoutBucket);
+            }
+        }
+    }
+
+    private void validateBreachGraceAndStartTypeFields(final JsonElement element, final DataValidatorBuilder baseDataValidator,
+            final Long effectiveBreachId) {
+        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element)) {
+            final Integer breachGraceDays = this.fromApiJsonHelper
+                    .extractIntegerWithLocaleNamed(WorkingCapitalLoanProductConstants.breachGraceDaysParamName, element);
+            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachGraceDaysParamName).value(breachGraceDays)
+                    .ignoreIfNull().integerZeroOrGreater();
+            WorkingCapitalDependentSettingsValidator.rejectIfSetWithoutParent(baseDataValidator,
+                    WorkingCapitalLoanProductConstants.breachGraceDaysParamName,
+                    WorkingCapitalDependentSettingsValidator.isSet(breachGraceDays), effectiveBreachId,
+                    WorkingCapitalLoanProductConstants.cannotEnableBreachGraceDaysWithoutBreach);
+        }
+
+        if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element)) {
+            final String breachStartTypeValue = this.fromApiJsonHelper
+                    .extractStringNamed(WorkingCapitalLoanProductConstants.breachStartTypeParamName, element);
+            baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachStartTypeParamName).value(breachStartTypeValue)
+                    .ignoreIfNull().notBlank();
+            if (breachStartTypeValue != null) {
+                final WorkingCapitalLoanBreachStartType breachStartType = WorkingCapitalLoanBreachStartType
+                        .fromString(breachStartTypeValue);
+                if (breachStartType == null) {
+                    baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.breachStartTypeParamName)
+                            .failWithCode("invalid.breach.start.type");
+                }
+                WorkingCapitalDependentSettingsValidator.rejectIfSetWithoutParent(baseDataValidator,
+                        WorkingCapitalLoanProductConstants.breachStartTypeParamName,
+                        WorkingCapitalDependentSettingsValidator.isSet(breachStartTypeValue), effectiveBreachId,
+                        WorkingCapitalLoanProductConstants.cannotEnableBreachStartTypeWithoutBreach);
+            }
+        }
+    }
+
+    // On create the loan inherits the product's bucket; on update only the loan's own bucket counts (it is copied at
+    // creation and never re-inherited, so a cleared loan bucket must not fall back to the product's).
+    private Long resolveEffectiveDelinquencyBucketId(final JsonElement element, final WorkingCapitalLoanProduct product,
+            final WorkingCapitalLoan existingLoan) {
+        final Long currentBucketId;
+        if (existingLoan != null) {
+            final WorkingCapitalLoanProductRelatedDetails loanDetails = existingLoan.getLoanProductRelatedDetails();
+            currentBucketId = loanDetails != null && loanDetails.getDelinquencyBucket() != null ? loanDetails.getDelinquencyBucket().getId()
+                    : null;
+        } else {
+            currentBucketId = product != null && product.getDelinquencyBucket() != null ? product.getDelinquencyBucket().getId() : null;
+        }
+        return WorkingCapitalDependentSettingsValidator.resolveEffectiveDelinquencyBucketId(this.fromApiJsonHelper, element,
+                currentBucketId);
+    }
+
+    // Same inheritance rule as resolveEffectiveDelinquencyBucketId.
+    private Long resolveEffectiveBreachId(final JsonElement element, final WorkingCapitalLoanProduct product,
+            final WorkingCapitalLoan existingLoan) {
+        final Long currentBreachId;
+        if (existingLoan != null) {
+            final WorkingCapitalLoanProductRelatedDetails loanDetails = existingLoan.getLoanProductRelatedDetails();
+            currentBreachId = loanDetails != null && loanDetails.getBreach() != null ? loanDetails.getBreach().getId() : null;
+        } else {
+            currentBreachId = product != null && product.getBreach() != null ? product.getBreach().getId() : null;
+        }
+        return WorkingCapitalDependentSettingsValidator.resolveEffectiveBreachId(this.fromApiJsonHelper, element, currentBreachId);
+    }
+
     private void validateOverridables(final JsonElement element, final DataValidatorBuilder baseDataValidator,
             final WorkingCapitalLoanProductConfigurableAttributes config, final WorkingCapitalBreach currentBreach,
             final WorkingCapitalNearBreach currentNearBreach) {
@@ -1001,7 +1021,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.discountParamName, element)) {
             if (config.isDiscountDefaultOverridable()) {
                 final BigDecimal discount = this.fromApiJsonHelper
-                        .extractBigDecimalNamed(WorkingCapitalLoanProductConstants.discountParamName, element, new java.util.HashSet<>());
+                        .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanProductConstants.discountParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.discountParamName).value(discount).ignoreIfNull()
                         .zeroOrPositiveAmount();
             } else {
@@ -1210,13 +1230,17 @@ public class WorkingCapitalLoanApplicationDataValidator {
     }
 
     public void handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {
+        handleDataIntegrityIssues(command, command.stringValueOfParameterNamed("accountNo"), realCause, dve);
+    }
+
+    public void handleDataIntegrityIssues(final JsonCommand command, final String accountNo, final Throwable realCause,
+            final Exception dve) {
         if (realCause != null) {
             final String message = realCause.getMessage();
             final Throwable cause = realCause.getCause();
             final String causeMessage = cause != null ? cause.getMessage() : null;
             if ((message != null && message.contains("wc_loan_account_no_UNIQUE"))
                     || (causeMessage != null && causeMessage.contains("wc_loan_account_no_UNIQUE"))) {
-                final String accountNo = command.stringValueOfParameterNamed("accountNo");
                 throw new PlatformDataIntegrityException("error.msg.wc.loan.duplicate.accountNo",
                         "Working Capital Loan with accountNo `" + accountNo + "` already exists", "accountNo", accountNo);
             }

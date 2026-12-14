@@ -23,7 +23,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -161,7 +160,7 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         // Principal amount (optional, defaults to proposed)
         if (command.parameterExists(WorkingCapitalLoanConstants.approvedLoanAmountParamName)) {
             final BigDecimal approvedAmount = this.fromApiJsonHelper
-                    .extractBigDecimalNamed(WorkingCapitalLoanConstants.approvedLoanAmountParamName, command.parsedJson(), new HashSet<>());
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.approvedLoanAmountParamName, command.parsedJson());
             if (approvedAmount != null) {
                 loan.setApprovedPrincipal(approvedAmount);
             }
@@ -179,8 +178,8 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
 
         // Discount amount (optional, can only be reduced per requirement)
         if (command.parameterExists(WorkingCapitalLoanConstants.discountAmountParamName)) {
-            final BigDecimal discount = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName,
-                    command.parsedJson(), new HashSet<>());
+            final BigDecimal discount = this.fromApiJsonHelper
+                    .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName, command.parsedJson());
             loan.getLoanProductRelatedDetails().setDiscountApproved(discount);
         } else if (!loan.getLoanProduct().getConfigurableAttributes().isDiscountDefaultOverridable()) {
             loan.getLoanProductRelatedDetails().setDiscountApproved(loan.getLoanProductRelatedDetails().getDiscountProposed());
@@ -339,7 +338,7 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         final LocalDate actualDisbursementDate = command
                 .localDateValueOfParameterNamed(WorkingCapitalLoanConstants.actualDisbursementDateParamName);
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson(), new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson());
         final Long classificationId = this.fromApiJsonHelper.extractLongNamed(WorkingCapitalLoanConstants.classificationIdParamName,
                 command.parsedJson());
         final CodeValue classification = classificationId != null
@@ -373,8 +372,8 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
                 discount = loan.getLoanProductRelatedDetails().getDiscountApproved();
             }
         } else if (command.parameterExists(WorkingCapitalLoanConstants.discountAmountParamName)) {
-            discount = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.discountAmountParamName,
-                    command.parsedJson(), new HashSet<>());
+            discount = this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.discountAmountParamName,
+                    command.parsedJson());
             if (discount != null) {
                 loan.getLoanProductRelatedDetails().setDiscount(discount);
                 changes.put(WorkingCapitalLoanConstants.discountAmountParamName, discount);
@@ -559,8 +558,8 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
             final JsonCommand command) {
         final Long loanId = loan.getId();
 
-        BigDecimal amount = fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName,
-                command.parsedJson(), new HashSet<>());
+        BigDecimal amount = fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName,
+                command.parsedJson());
         if (amount == null) {
             amount = loan.getLoanProductRelatedDetails().getDiscount();
         }
@@ -701,8 +700,8 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
             throw new PlatformApiDataValidationException("validation.msg.wc.loan.discount.transaction.invalid",
                     "Related transaction must be an active discount fee transaction", reference.paramName());
         }
-        final BigDecimal amount = fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName,
-                command.parsedJson(), new HashSet<>());
+        final BigDecimal amount = fromApiJsonHelper.extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName,
+                command.parsedJson());
         final BigDecimal totalAdjusted = relationRepository
                 .findAllByToTransactionAndFromTransactionReversedAndFromTransactionTransactionType(relatedDiscountTransaction, false,
                         LoanTransactionType.DISCOUNT_FEE_ADJUSTMENT)
@@ -819,6 +818,37 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         };
     }
 
+    @Override
+    public CommandProcessingResult adjustByDeltaTransaction(final Long loanId, final Long transactionId, final JsonCommand command) {
+        final WorkingCapitalLoan loan = loanRepository.findById(loanId).orElseThrow(() -> new WorkingCapitalLoanNotFoundException(loanId));
+        final WorkingCapitalLoanTransaction transaction = transactionRepository.findByIdAndWcLoan_Id(transactionId, loanId)
+                .orElseThrow(() -> new PlatformApiDataValidationException("validation.msg.wc.loan.transaction.not.found",
+                        "Working capital loan transaction not found", WorkingCapitalLoanConstants.transactionIdParamName));
+
+        return switch (transaction.getTypeOf()) {
+            case REPAYMENT, GOODWILL_CREDIT, CHARGE_ADJUSTMENT, PAYOUT_REFUND ->
+                adjustByDeltaRepaymentLikeTransaction(loan, transaction, command);
+            default -> throw new PlatformApiDataValidationException("validation.msg.wc.loan.transaction.adjust.not.supported",
+                    "Adjust is not supported for transaction type " + transaction.getTypeOf(),
+                    WorkingCapitalLoanConstants.transactionTypeParamName);
+        };
+    }
+
+    private CommandProcessingResult adjustByDeltaRepaymentLikeTransaction(final WorkingCapitalLoan loan,
+            final WorkingCapitalLoanTransaction transactionToAdjust, final JsonCommand command) {
+        this.validator.validateAdjustByDelta(command, loan, transactionToAdjust);
+
+        final BigDecimal deltaAmount = this.fromApiJsonHelper
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson());
+        final BigDecimal newTransactionAmount = transactionToAdjust.getTransactionAmount().add(deltaAmount);
+
+        final Map<String, Object> changes = new LinkedHashMap<>();
+        changes.put("adjustByDelta", true);
+
+        return adjustRepaymentLikeTransaction(loan, transactionToAdjust, newTransactionAmount, command, changes,
+                LoanTransactionRelationTypeEnum.ADJUSTMENT);
+    }
+
     /**
      * Deliberately not routed through the generic {@code undoTransaction}: none of its branches gives the waived bucket
      * back, and the two that rewind a balance reach {@code updateBalanceAfterUndo}, which throws on any type outside
@@ -907,12 +937,13 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         final Map<String, Object> changes = new LinkedHashMap<>();
         changes.put(WorkingCapitalLoanConstants.transactionAmountParamName, newTransactionAmount);
 
-        return adjustRepaymentLikeTransaction(loan, transactionToAdjust, newTransactionAmount, command, changes);
+        return adjustRepaymentLikeTransaction(loan, transactionToAdjust, newTransactionAmount, command, changes,
+                LoanTransactionRelationTypeEnum.REPLAYED);
     }
 
     private CommandProcessingResult adjustRepaymentLikeTransaction(WorkingCapitalLoan loan,
             WorkingCapitalLoanTransaction transactionToAdjust, BigDecimal newTransactionAmount, JsonCommand command,
-            final Map<String, Object> changes) {
+            final Map<String, Object> changes, final LoanTransactionRelationTypeEnum replacementRelationType) {
         final LocalDate businessLocalDate = DateUtils.getBusinessLocalDate();
         final LoanStatus oldStatus = loan.getStatus();
         final LocalDate originalTransactionDate = transactionToAdjust.getTransactionDate();
@@ -930,25 +961,38 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
             changes.put("reversed", true);
             changes.put("reversalExternalId", reversalExternalId);
             changes.put("reversedOnDate", businessLocalDate);
+            propagateChangesByTransaction(transactionToAdjust, changes);
         }
 
         transactionToAdjust.setReversed(true);
         transactionToAdjust.setReversalExternalId(reversalExternalId);
         transactionToAdjust.setReversedOnDate(businessLocalDate);
 
-        processUndoTransaction(loan, transactionToAdjust);
+        final boolean replacementReplayed = processUndoTransaction(loan, transactionToAdjust, newTransaction);
 
         if (!isReverseOnly) {
 
-            saveNewTransactionRelation(newTransaction, transactionToAdjust, LoanTransactionRelationTypeEnum.REPLAYED);
+            saveNewTransactionRelation(newTransaction, transactionToAdjust, replacementRelationType);
 
-            transactionProcessor.processRepaymentLikeTransaction(loan, newTransaction, newTransaction.getTransactionDate(),
-                    newTransactionAmount);
+            if (replacementReplayed) {
+                transactionProcessor.completeReplayedRepaymentLikeTransaction(loan, newTransaction, newTransaction.getTransactionDate(),
+                        newTransactionAmount);
+                // The undo capped the last breach period before the replacement's repayment was applied to it, so the
+                // cap and the past due amount are re-derived on the final balance.
+                breachScheduleService.recalculatePastDueAmount(loan);
+                breachScheduleService.rederiveNearBreachIfReopened(loan, oldStatus);
+            } else {
+                transactionProcessor.processRepaymentLikeTransaction(loan, newTransaction, newTransaction.getTransactionDate(),
+                        newTransactionAmount);
+            }
 
             final WorkingCapitalLoanTransaction overpaidOnDateProbe = DateUtils.isBefore(originalTransactionDate,
                     newTransaction.getTransactionDate()) ? transactionToAdjust : newTransaction;
             transactionProcessor.recalculateOverpaidOnDate(loan, overpaidOnDateProbe);
             transactionProcessor.recalculateSettlementDates(loan);
+
+            propagateChangesByTransaction(newTransaction, changes);
+            changes.put("adjustedTransaction", propagateChangesByTransaction(transactionToAdjust, new HashMap<>()));
         }
 
         changes.put("status", loan.getLoanStatus());
@@ -984,6 +1028,21 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
                 .build();
     }
 
+    private Map<String, Object> propagateChangesByTransaction(final WorkingCapitalLoanTransaction transaction,
+            final Map<String, Object> changes) {
+        if (transaction.getExternalId() != null) {
+            changes.put(WorkingCapitalLoanConstants.externalIdParameterName, transaction.getExternalId().getValue());
+        }
+        if (transaction.getReversalExternalId() != null) {
+            changes.put(WorkingCapitalLoanConstants.reversalExternalIdParamName, transaction.getReversalExternalId().getValue());
+        }
+        changes.put(WorkingCapitalLoanConstants.transactionAmountParamName, transaction.getTransactionAmount());
+        if (transaction.getClassification() != null) {
+            changes.put(WorkingCapitalLoanConstants.classificationIdParamName, transaction.getClassification().getId());
+        }
+        return changes;
+    }
+
     private WorkingCapitalLoanTransaction resolveNewTransaction(WorkingCapitalLoan loan, WorkingCapitalLoanTransaction transactionToAdjust,
             BigDecimal adjustedTransactionAmount, JsonCommand command, Map<String, Object> changes) {
         final ExternalId txnExternalId = this.externalIdFactory.createFromCommand(command,
@@ -991,7 +1050,6 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
 
         PaymentDetail paymentDetail = createAndPersistPaymentDetailFromCommand(command, changes);
         final PaymentDetail newPaymentDetail = paymentDetail == null ? transactionToAdjust.getPaymentDetail() : paymentDetail;
-        changes.put("paymentDetail", paymentDetail);
 
         final Long classificationId = command.longValueOfParameterNamed(WorkingCapitalLoanConstants.classificationIdParamName);
         final CodeValue newClassification = classificationId != null
@@ -1106,7 +1164,7 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         final LoanStatus oldStatus = loan.getLoanStatus();
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(WorkingCapitalLoanConstants.transactionDateParamName);
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson(), new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson());
         final Map<String, Object> changes = new LinkedHashMap<>();
         changes.put(WorkingCapitalLoanConstants.transactionDateParamName, transactionDate);
         changes.put(WorkingCapitalLoanConstants.transactionAmountParamName, transactionAmount);
@@ -1217,7 +1275,7 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
 
         final LocalDate transactionDate = command.localDateValueOfParameterNamed(WorkingCapitalLoanConstants.transactionDateParamName);
         final BigDecimal transactionAmount = this.fromApiJsonHelper
-                .extractBigDecimalNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson(), new HashSet<>());
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.transactionAmountParamName, command.parsedJson());
         if (transactionAmount.compareTo(availableOverpayment) > 0) {
             throw new PlatformApiDataValidationException("validation.msg.wc.loan.credit.balance.refund.amount.invalid",
                     "Credit balance refund amount cannot exceed overpayment amount",
@@ -1302,8 +1360,8 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
                 .orElseThrow(() -> new WorkingCapitalLoanNotFoundException(loanId));
         this.validator.validateUpdatePeriodPaymentRate(command.json(), loan);
 
-        final BigDecimal newRate = this.fromApiJsonHelper.extractBigDecimalNamed(WorkingCapitalLoanConstants.periodPaymentRateParamName,
-                command.parsedJson(), new HashSet<>());
+        final BigDecimal newRate = this.fromApiJsonHelper
+                .extractBigDecimalWithLocaleNamed(WorkingCapitalLoanConstants.periodPaymentRateParamName, command.parsedJson());
 
         final LocalDate businessDate = DateUtils.getBusinessLocalDate();
         // Mandatory, so the validator has already rejected a request without it.
@@ -1421,10 +1479,29 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
     }
 
     private void processUndoTransaction(final WorkingCapitalLoan loan, final WorkingCapitalLoanTransaction transaction) {
+        processUndoTransaction(loan, transaction, null);
+    }
+
+    /**
+     * Unwinds a reversed transaction. When an adjustment passes the replacement and the undo replays the history
+     * anyway, the replacement is booked before that replay so the replay allocates it at its own date: the loan is
+     * replayed once with both changes rather than once per change, so later transactions are restated (and reported)
+     * once.
+     *
+     * @return whether the replay already allocated the replacement, leaving its non-replay effects and the evaluation
+     *         of the final state - status, near breach, settlement dates - to the caller
+     */
+    private boolean processUndoTransaction(final WorkingCapitalLoan loan, final WorkingCapitalLoanTransaction transaction,
+            final WorkingCapitalLoanTransaction replacement) {
         final LoanStatus statusBeforeUndo = loan.getLoanStatus();
         final boolean lastMonetaryAction = transactionProcessor.isLastMonetaryAction(transaction);
         final boolean isAccountingOnly = isAccountingOnlyTransaction(transaction);
         final boolean isChargesInvolved = isChargesInvolved(loan);
+        // Decided before the replacement is persisted, so the branch selection below is the plain undo's.
+        final boolean replacementReplayed = replacement != null && !isAccountingOnly && !(lastMonetaryAction && !isChargesInvolved);
+        if (replacementReplayed) {
+            transactionRepository.saveAndFlush(replacement);
+        }
         if (lastMonetaryAction && !isChargesInvolved) {
             // Nothing monetary sorts after this transaction and no charge competes for it, so its whole effect is its
             // own stored allocation: unwinding that in place is exact and no replay is needed.
@@ -1439,8 +1516,13 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         } else if (!isChargesInvolved) {
             // Later transactions depend on the order, but the loan is charge-free, so only the suffix on/after the
             // reversed transaction's date can have shifted; the prefix is never read. The reversed transaction is still
-            // counted in the balance at this point, so it is passed in to be rewound (but not replayed).
-            transactionReprocessingService.reprocessChargeFreeSuffix(loan, transaction.getTransactionDate(), transaction);
+            // counted in the balance at this point, so it is passed in to be rewound (but not replayed). A replacement
+            // dated earlier than the reversed transaction moves the boundary back to its own date.
+            final LocalDate boundaryDate = replacementReplayed
+                    && DateUtils.isBefore(replacement.getTransactionDate(), transaction.getTransactionDate())
+                            ? replacement.getTransactionDate()
+                            : transaction.getTransactionDate();
+            transactionReprocessingService.reprocessChargeFreeSuffix(loan, boundaryDate, transaction);
         } else {
             // Charges reshuffle across the whole history: only a full reset+replay is correct.
             transactionReprocessingService.reprocessTransactions(loan);
@@ -1453,6 +1535,13 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
 
         accountingProcessor.postReversalJournalEntries(loan, transaction);
 
+        if (replacementReplayed) {
+            // The balance already carries the replacement, so evaluating the status here would close or reopen the loan
+            // as of the business date instead of the replacement's own date. The caller evaluates status, near breach
+            // and settlement dates once, on the final state.
+            return true;
+        }
+
         stateMachine.determineAndTransition(loan, DateUtils.getBusinessLocalDate());
         if (!isAccountingOnly) {
             // The breach undo above ran while the loan was still closed, which the near breach evaluation skips.
@@ -1460,6 +1549,7 @@ public class WorkingCapitalLoanWritePlatformServiceImpl implements WorkingCapita
         }
         transactionProcessor.recalculateOverpaidOnDate(loan, transaction);
         transactionProcessor.recalculateSettlementDates(loan);
+        return false;
     }
 
     private boolean isChargesInvolved(WorkingCapitalLoan loan) {

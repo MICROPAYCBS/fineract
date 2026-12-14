@@ -74,7 +74,7 @@ public class WorkingCapitalLoan extends AbstractAuditableWithUTCDateTimeCustom<L
     private LocalDate lastClosedBusinessDate;
 
     @Setter
-    @Column(name = "account_no", length = 34, unique = true, nullable = false)
+    @Column(name = "account_no", length = 34)
     private String accountNumber;
 
     @Setter
