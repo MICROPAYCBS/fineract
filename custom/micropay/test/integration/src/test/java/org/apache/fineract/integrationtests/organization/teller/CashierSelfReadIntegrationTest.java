@@ -125,10 +125,18 @@ public class CashierSelfReadIntegrationTest extends FeignIntegrationTest {
 
         final FineractFeignClient restrictedClient = createUserClient(fixture.ownStaffId(), Map.of("READ_CLIENT", true));
 
-        final CallFailedRuntimeException failure = fail(
-                () -> restrictedClient.tellerCashManagement().retrieveOneCashierForTeller(fixture.tellerId(), fixture.ownCashierId()));
-
-        assertThat(failure.getStatus()).isEqualTo(403);
+        // The URL rules (ApiAuthorizationRules) now refuse this before the service runs. That 403 has no Fineract JSON
+        // body, so the Feign client raises a plain feign.FeignException that FeignCalls.fail does not wrap.
+        final int status;
+        try {
+            status = fail(
+                    () -> restrictedClient.tellerCashManagement().retrieveOneCashierForTeller(fixture.tellerId(), fixture.ownCashierId()))
+                    .getStatus();
+        } catch (final feign.FeignException e) {
+            assertThat(e.status()).isEqualTo(403);
+            return;
+        }
+        assertThat(status).isEqualTo(403);
     }
 
     private CashierFixture createCashierFixture() {

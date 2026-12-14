@@ -14,10 +14,10 @@ import com.micropay.fineract.integrationtests.MicropayFeignClientHelper;
 import java.math.BigDecimal;
 import java.util.List;
 import org.apache.fineract.client.feign.FineractFeignClient;
-import org.apache.fineract.client.models.ChargeRequest;
+import org.apache.fineract.client.models.ChargeCreateRequest;
+import org.apache.fineract.client.models.ChargeData;
+import org.apache.fineract.client.models.ChargeTierData;
 import org.apache.fineract.client.models.ChargeTierRequest;
-import org.apache.fineract.client.models.GetChargeTier;
-import org.apache.fineract.client.models.GetChargesResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesRequest;
 import org.apache.fineract.integrationtests.client.feign.FeignLoanTestBase;
@@ -57,9 +57,9 @@ public class TieredChargesTest extends FeignLoanTestBase {
         final Long chargeId = chargesHelper.createCharge(loanDisbursementTieredCharge("USD")).getResourceId();
         Assertions.assertNotNull(chargeId);
 
-        final GetChargesResponse charge = chargesHelper.getCharge(chargeId);
+        final ChargeData charge = chargesHelper.getCharge(chargeId);
         Assertions.assertEquals(Boolean.TRUE, charge.getUseChargeTiers());
-        final List<GetChargeTier> tiers = charge.getChargeTiers();
+        final List<ChargeTierData> tiers = charge.getChargeTiers();
         Assertions.assertNotNull(tiers);
         Assertions.assertEquals(2, tiers.size());
         Assertions.assertEquals(0, tiers.get(0).getAmountRangeFrom().compareTo(BigDecimal.ZERO));
@@ -72,7 +72,7 @@ public class TieredChargesTest extends FeignLoanTestBase {
         final Long chargeId = chargesHelper.createCharge(savingsWithdrawalTieredCharge()).getResourceId();
         Assertions.assertNotNull(chargeId);
 
-        final GetChargesResponse charge = chargesHelper.getCharge(chargeId);
+        final ChargeData charge = chargesHelper.getCharge(chargeId);
         Assertions.assertNotNull(charge.getChargeTiers());
         Assertions.assertEquals(2, charge.getChargeTiers().size());
     }
@@ -129,18 +129,19 @@ public class TieredChargesTest extends FeignLoanTestBase {
         Assertions.assertEquals(0, new BigDecimal("49900").compareTo(balance), "Verifying balance after tiered withdrawal fee");
     }
 
-    private static ChargeRequest loanDisbursementTieredCharge(final String currencyCode) {
+    private static ChargeCreateRequest loanDisbursementTieredCharge(final String currencyCode) {
         return tieredCharge(CHARGE_APPLIES_TO_LOAN, CHARGE_TIME_DISBURSEMENT, currencyCode, "Charge_Loans_")
                 .chargePaymentMode(CHARGE_PAYMENT_MODE_REGULAR);
     }
 
-    private static ChargeRequest savingsWithdrawalTieredCharge() {
+    private static ChargeCreateRequest savingsWithdrawalTieredCharge() {
         return tieredCharge(CHARGE_APPLIES_TO_SAVINGS, CHARGE_TIME_WITHDRAWAL_FEE, "USD", "Charge_Savings_");
     }
 
     /** Flat charge with lookup tiers: [0–100000 → 50], [100000–∞ → 100]. */
-    private static ChargeRequest tieredCharge(final int appliesTo, final int timeType, final String currencyCode, final String namePrefix) {
-        return new ChargeRequest().name(Utils.uniqueRandomStringGenerator(namePrefix, 6)).active(true).amount(0.0)
+    private static ChargeCreateRequest tieredCharge(final int appliesTo, final int timeType, final String currencyCode,
+            final String namePrefix) {
+        return new ChargeCreateRequest().name(Utils.uniqueRandomStringGenerator(namePrefix, 6)).active(true).amount(0.0)
                 .chargeAppliesTo(appliesTo).chargeTimeType(timeType).chargeCalculationType(CHARGE_CALCULATION_FLAT)
                 .currencyCode(currencyCode).locale("en").monthDayFormat("dd MMM").useChargeTiers(true)
                 .chargeTiers(List.of(

@@ -30,7 +30,7 @@ import org.apache.fineract.infrastructure.interbranch.api.CrossBranchServicingCo
 import org.apache.fineract.integrationtests.ConfigProperties;
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignOfficeHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.junit.jupiter.api.BeforeAll;
@@ -100,7 +100,7 @@ public class CrossBranchClientVisibilityIntegrationTest extends FeignIntegration
     }
 
     private PostClientsResponse createClientAtOffice(final Long officeId) {
-        final PostClientsRequest clientRequest = ClientHelper.defaultClientCreationRequest();
+        final PostClientsRequest clientRequest = ClientRequestBuilders.defaultClient();
         clientRequest.setOfficeId(officeId);
         return clientHelper.createClient(clientRequest);
     }

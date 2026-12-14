@@ -27,7 +27,7 @@ import org.apache.fineract.client.models.PutGlobalConfigurationsRequest;
 import org.apache.fineract.client.models.PutRolesRoleIdPermissionsRequest;
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignOfficeHelper;
-import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.MicropayConfigurationNames;
 import org.apache.fineract.integrationtests.common.Utils;
@@ -92,7 +92,7 @@ public class OrganizationWideAuditViewIntegrationTest extends FeignIntegrationTe
     }
 
     private PostClientsResponse createClientAtOffice(final Long officeId) {
-        final PostClientsRequest clientRequest = ClientHelper.defaultClientCreationRequest();
+        final PostClientsRequest clientRequest = ClientRequestBuilders.defaultClient();
         clientRequest.setOfficeId(officeId);
         return clientHelper.createClient(clientRequest);
     }

@@ -330,6 +330,12 @@ public final class ApiAuthorizationRules {
             rule(HttpMethod.PUT, "/api/*/surveys/*", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "UPDATE_SURVEY"),
             rule(HttpMethod.POST, "/api/*/surveys/*", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "UPDATE_SURVEY"),
             // teller
+            // Micropay: READ_MY_CASHIER opens the teller and cashier reads; the service then limits the user to the
+            // cashier linked to their staff record (CashierAccessReadService). The template stays READ_TELLER in code.
+            rule(HttpMethod.GET, "/api/*/tellers", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_TELLER", "READ_MY_CASHIER"),
+            rule(HttpMethod.GET, "/api/*/tellers/*", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_TELLER", "READ_MY_CASHIER"),
+            rule(HttpMethod.GET, "/api/*/tellers/*/cashiers", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_TELLER", "READ_MY_CASHIER"),
+            rule(HttpMethod.GET, "/api/*/tellers/*/cashiers/*", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_TELLER", "READ_MY_CASHIER"),
             rule(HttpMethod.GET, "/api/*/tellers/**", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_TELLER"),
             // working capital loan
             rule(HttpMethod.GET, "/api/*/working-capital-loans/*/amortization-schedule", ALL_FUNCTIONS, ALL_FUNCTIONS_READ,

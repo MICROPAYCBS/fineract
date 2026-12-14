@@ -221,3 +221,56 @@ The merge of `upstream/develop` (`7b90ff0d09`) is committed on `merge/upstream`.
 pass and the joint review is done (decisions in `merge-step2/progress-twins.md`). Still to do before `micropay` is
 fast-forwarded: client JSON against the web app, `fork-patch-set.md`, the §6 server smoke tests and staff UI end-to-end,
 and the database upgrade on a copy of a production-like database.
+
+## Server start and API smoke test (2026-12-14)
+
+Boot jar `micropay-fineract-boot-1.17.0-SNAPSHOT.jar` (`-Dspring.profiles.active=test`), run on **copies** of the dev
+databases so `fineract_default` stays usable from `micropay`: `fineract_tenants_merge` (its connection row points at
+`fineract_merge_default`) and `fineract_merge_default`, made with `pg_dump | pg_restore`. Start with
+`FINERACT_HIKARI_JDBC_URL=jdbc:postgresql://localhost:5432/fineract_tenants_merge`.
+
+- Started in 73 s, no ERROR lines. Liquibase ran 155 changesets (2944 -> 3099); upstream `0275` was `MARK_RAN` by the
+  new precondition, as intended.
+- `MicropayReplacementReport`: 15 Micropay auto-configurations, 44 upstream interfaces replaced, none missing.
+- `Invoke-ApiSmoke.ps1 -Baseline`: 308 endpoints, **PASS 238 / WARN 1 / FAIL 0 / SKIP 69**. No 5xx, no 404.
+  - The SKIPs are data, not code: the dev tenant now has 0 loans, 0 charges, 0 loan products and no treasury
+    records (checked in both `fineract_default` and the copy), so their `{id}` paths cannot be resolved. The
+    Oct baseline was taken when that data existed.
+  - Two 200 -> 403, both domain rules on this data: `/accountnumberformats/preview` (office 1 has no office code;
+    allow-listed) and `/treasury/trust/asset-breakdown?asOfDate=2026-10-16` (no trust reconciliation of that date).
+  - NEW: the four `/transactionbatches` endpoints (200).
+- Still to do: the smoke test on a tenant with loans, charges and treasury data (or after the fork ITs, which
+  create some), the fork ITs, the web-app e2e, and the upgrade on a copy of a production-like database.
+
+## Fork integration tests (2026-12-14)
+
+Run against the merged server on the database copies (`:custom:micropay:test:integration:test`, 17 classes).
+
+To compile, the module had to follow upstream FINERACT-2967 (REST Assured and the old helpers removed):
+REST Assured dependency dropped; `ClientHelper` -> `ClientRequestBuilders` / `ClientTestData`, `AccountHelper` ->
+`FeignAccountHelper`, `GlobalConfigurationHelper` -> `FeignGlobalConfigurationHelper`; charge models
+`ChargeRequest` / `GetChargesResponse` / `GetChargeTier` -> `ChargeCreateRequest` / `ChargeData` / `ChargeTierData`.
+
+First run: 118 tests, 59 failed, 2 skipped.
+
+**Merge regression, fixed:** upstream FINERACT-2968 added `GET /api/*/tellers/** -> READ_TELLER` to
+`ApiAuthorizationRules`, which refused users who only hold Micropay's `READ_MY_CASHIER` before the service's own
+self-read check ran. Added rules for `/tellers`, `/tellers/*`, `/tellers/*/cashiers`, `/tellers/*/cashiers/*` that
+accept `READ_TELLER` or `READ_MY_CASHIER` (the cashier template keeps its in-code `READ_TELLER` check).
+`CashierSelfReadIntegrationTest.userWithoutCashierReadPermissionGets403` now also accepts the URL-level 403, which
+has no Fineract JSON body. After the fix: `CashierSelfReadIntegrationTest` 5/5. Checked the other Micropay read
+permissions (`VIEW_ORGANIZATION_AUDIT`, cross-branch, treasury, cash pay-in/out/variance): none is blocked by a URL
+rule.
+
+**Not caused by the merge** (same on `micropay`):
+- 49 failures: client creation rejected by Micropay's onboarding rules. Upstream's `FeignLoanTestBase` /
+  `FeignClientHelper` send no identifier (Micropay requires one for a person), and the tenant has had mandatory
+  MOBILE and EMAIL contact types since 2026-10-29, which no test helper sends. Affects `BatchApiTest`,
+  `FeignClientLifecycleTest`, `TieredChargesTest`, `OrganizationWideAuditViewIntegrationTest`,
+  `CrossBranchClientVisibilityIntegrationTest`, `ReportsTest`.
+- Deleting a client fails on `fk_client_risk_score_client`: the fraud module scores every client and nothing
+  removes the score on delete (**product bug**, `FeignClientLifecycleTest` delete tests).
+- `ReportsTest.listReports` expects exactly 82 reports; the dev tenant had 88 before the upgrade (91 after: the
+  upgrade adds 3).
+- `TreasuryTransferIntegrationTest`: the test receives with the sending user, which the product forbids.
+- `TreasuryHoldingIntegrationTest`: an earlier test left business dates enabled at 2026-03-02.

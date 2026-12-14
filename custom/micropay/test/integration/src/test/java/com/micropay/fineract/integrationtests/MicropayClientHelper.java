@@ -21,13 +21,13 @@ import org.apache.fineract.client.models.IdentityTypeData;
 import org.apache.fineract.client.models.PostClientsIdentifier;
 import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.client.models.PostClientsResponse;
-import org.apache.fineract.integrationtests.common.ClientHelper;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientTestData;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 
 /**
- * Identifier-aware wrappers around upstream {@link ClientHelper}. Micropay rejects a person client without at least one
- * identifier, so fork tests attach one that matches an active identity type.
+ * Identifier-aware client creation. Micropay rejects a person client without at least one identifier, so fork tests
+ * attach one that matches an active identity type.
  */
 @Slf4j
 public final class MicropayClientHelper {
@@ -39,7 +39,7 @@ public final class MicropayClientHelper {
     private MicropayClientHelper() {}
 
     public static PostClientsResponse createClient(final PostClientsRequest request) {
-        return ClientHelper.createClient(withDefaultIdentifierIfPerson(request));
+        return ok(() -> FineractFeignClientHelper.getFineractFeignClient().clients().createClient(withDefaultIdentifierIfPerson(request)));
     }
 
     public static Long defaultIdentifierDocumentTypeId() {
@@ -73,7 +73,7 @@ public final class MicropayClientHelper {
     }
 
     public static PostClientsRequest withDefaultIdentifierIfPerson(final PostClientsRequest request) {
-        if (request != null && ClientHelper.LEGALFORM_ID_PERSON.equals(request.getLegalFormId())
+        if (request != null && ClientTestData.LEGAL_FORM_PERSON.equals(request.getLegalFormId())
                 && (request.getClientIdentifiers() == null || request.getClientIdentifiers().isEmpty())) {
             request.clientIdentifiers(new ArrayList<>(List.of(defaultClientIdentifier())));
         }
