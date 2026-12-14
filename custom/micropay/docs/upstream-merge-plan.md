@@ -312,3 +312,21 @@ on `CREATE_LOAN` set on the copy: **7 passed** (`auth.setup`, 6 approval-workflo
 `node node_modules/@playwright/test/cli.js test --project=chromium`: the `test:e2e` script looks for Playwright in the
 repo root's `node_modules`, where pnpm does not put it here. Playwright 1.65.2 needed its Chromium build 1255
 (`playwright install chromium`).
+
+## Database upgrade on a production-like copy (2026-12-14)
+
+Source: `D:\projects\micropay\fineract-existing-proof.dump` (tenant `fineract_default`, dumped 2026-10-09, before the
+JDK 25 merge: 2141 changesets; 3 clients, 5 loans, 5 savings accounts, 2447 journal entries). Restored into
+`fineract_upgrade_proof`, with `fineract_tenants_upgrade_proof` (copy of the dev tenant store) pointing at it. Server:
+the merged boot jar, default profile (no `test`).
+
+- Started in 72 s, no ERROR lines; `MicropayReplacementReport` 44 replacements, none missing.
+- Liquibase: **953 changesets executed, 7 `MARK_RAN`**, 3101 in total. The `MARK_RAN` ones are upstream's own
+  preconditions (0242 report parameters x2, 0287 API-authorization permissions, two `0002_permissions`,
+  `0054_wc_loan_delinquency_reset`) and our `0275` guard (columns already added by `micropay_3000_02`). The fraud
+  cascade changesets ran.
+- Data unchanged by the upgrade: GL totals and entry counts per account and entry type, every loan's principal and
+  outstanding amounts, every savings balance, every client's status and account number are identical before and
+  after.
+- `Invoke-ApiSmoke.ps1`: 308 endpoints, **PASS 252 / WARN 1 / FAIL 0 / SKIP 55** (the WARN is the trust reconciliation
+  403). Every loan (with associations and the repayment template), savings account and client also reads back 200.
