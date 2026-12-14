@@ -185,6 +185,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             }
 
             validateBusinessRulesForJournalEntries(journalEntryCommand);
+            checkDebitAndCreditAccountsDiffer(journalEntryCommand.getCredits(), journalEntryCommand.getDebits(), officeId);
 
             /* Capture payment details */
             final Map<String, Object> changes = new LinkedHashMap<>();
@@ -306,7 +307,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         int validCreditsNo = 0;
         int validDebitsNo = 0;
 
-        if (credits != null && credits.length > 0) {
+        if (accountingRule.getAccountToCredit() == null && credits != null && credits.length > 0) {
             allowedCreditGLAccounts = this.glAccountReadPlatformService.retrieveAccountsByTagId(accountingRule.getId(),
                     JournalEntryType.CREDIT.getValue());
             for (final GLAccountDataForLookup accountDataForLookup : allowedCreditGLAccounts) {
@@ -321,7 +322,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             }
         }
 
-        if (debits != null && debits.length > 0) {
+        if (accountingRule.getAccountToDebit() == null && debits != null && debits.length > 0) {
             allowedDebitGLAccounts = this.glAccountReadPlatformService.retrieveAccountsByTagId(accountingRule.getId(),
                     JournalEntryType.DEBIT.getValue());
             for (final GLAccountDataForLookup accountDataForLookup : allowedDebitGLAccounts) {
@@ -357,6 +358,25 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         if (creditsSum.compareTo(debitsSum) != 0) {
             throw new JournalEntryInvalidException(GlJournalEntryInvalidReason.DEBIT_CREDIT_SUM_MISMATCH, null, null, null);
         }
+    }
+
+    // Upstream (FINERACT-3300 era) rejects a manual entry that debits and credits the same GL account. Micropay: an
+    // inter-branch entry may use one GL account in two offices, so only the same account in the same office is
+    // rejected.
+    private void checkDebitAndCreditAccountsDiffer(final SingleDebitOrCreditEntryCommand[] credits,
+            final SingleDebitOrCreditEntryCommand[] debits, final Long headerOfficeId) {
+        for (final SingleDebitOrCreditEntryCommand credit : credits) {
+            for (final SingleDebitOrCreditEntryCommand debit : debits) {
+                if (Objects.equals(credit.getGlAccountId(), debit.getGlAccountId())
+                        && Objects.equals(lineOfficeId(credit, headerOfficeId), lineOfficeId(debit, headerOfficeId))) {
+                    throw new JournalEntryInvalidException(GlJournalEntryInvalidReason.DEBIT_CREDIT_SAME_ACCOUNT, null, null, null);
+                }
+            }
+        }
+    }
+
+    private static Long lineOfficeId(final SingleDebitOrCreditEntryCommand line, final Long headerOfficeId) {
+        return line.getOfficeId() != null ? line.getOfficeId() : headerOfficeId;
     }
 
     private void validateGLAccountForTransaction(final GLAccount creditOrDebitAccountHead) {
@@ -768,6 +788,9 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             final AccountingProcessorForSavings accountingProcessorForSavings = this.accountingProcessorForSavingsFactory
                     .determineProcessor(savingsDTO);
             accountingProcessorForSavings.createJournalEntriesForSavings(savingsDTO);
+            // the processors persist savings entries without flushing each one; flush them together, so they are in
+            // the database when this returns, as they were when every entry was flushed on its own
+            this.glJournalEntryRepository.flush();
         }
     }
 
@@ -789,7 +812,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     }
 
     @Override
-    public void revertShareAccountJournalEntries(final ArrayList<Long> transactionIds, final LocalDate transactionDate) {
+    public void revertShareAccountJournalEntries(final List<Long> transactionIds, final LocalDate transactionDate) {
         for (Long shareTransactionId : transactionIds) {
             String transactionId = AccountingProcessorHelper.SHARE_TRANSACTION_IDENTIFIER + shareTransactionId;
             List<JournalEntry> journalEntries = this.glJournalEntryRepository.findJournalEntries(transactionId,
@@ -1062,7 +1085,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     public CommandProcessingResult defineOpeningBalance(final JsonCommand command) {
         try {
             final JournalEntryCommand journalEntryCommand = this.fromApiJsonDeserializer.commandFromApiJson(command.json());
-            journalEntryCommand.validateForCreate();
+            journalEntryCommand.validateForOpeningBalance();
 
             final FinancialActivityAccount financialActivityAccountId = this.financialActivityAccountRepositoryWrapper
                     .findByFinancialActivityTypeWithNotFoundDetection(300);

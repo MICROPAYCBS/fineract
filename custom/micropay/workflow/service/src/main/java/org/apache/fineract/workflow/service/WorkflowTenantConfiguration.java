@@ -14,7 +14,7 @@ import static org.apache.fineract.workflow.api.WorkflowApiConstants.MODULE_ENABL
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationProperty;
+import org.apache.fineract.infrastructure.configuration.data.GlobalConfigurationPropertyData;
 import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationRepositoryWrapper;
 import org.apache.fineract.infrastructure.configuration.exception.GlobalConfigurationPropertyNotFoundException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -36,7 +36,7 @@ public class WorkflowTenantConfiguration {
 
     public boolean isApprovalWorkflowsEnabled() {
         try {
-            final GlobalConfigurationProperty config = globalConfigurationRepository
+            final GlobalConfigurationPropertyData config = globalConfigurationRepository
                     .findOneByNameWithNotFoundDetection(ENABLE_APPROVAL_WORKFLOWS);
             return config.isEnabled();
         } catch (final GlobalConfigurationPropertyNotFoundException e) {

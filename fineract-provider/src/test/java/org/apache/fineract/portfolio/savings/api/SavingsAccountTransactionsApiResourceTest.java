@@ -112,7 +112,12 @@ class SavingsAccountTransactionsApiResourceTest {
         when(savingsAccountReadPlatformService.retrieveSavingsTransaction(savingsId, transactionId, DepositAccountType.SAVINGS_DEPOSIT))
                 .thenReturn(transactionData);
         when(transactionData.getTransactionTime()).thenReturn(transactionTime);
-        when(paymentTypeReadPlatformService.retrieveAllPaymentTypes()).thenReturn(List.of());
+        // Micropay: the template offers only active payment types, filtered by the account's channel allow-list
+        SavingsAccountData accountData = org.mockito.Mockito.mock(SavingsAccountData.class);
+        when(paymentTypeReadPlatformService.retrieveActivePaymentTypes()).thenReturn(List.of());
+        when(savingsAccountReadPlatformService.retrieveOne(savingsId)).thenReturn(accountData);
+        when(accountData.getSavingsProductId()).thenReturn(7L);
+        when(paymentChannelAllowListService.filterPaymentTypeOptions(eq(savingsId), eq(7L), any())).thenReturn(List.of());
         when(apiRequestParameterHelper.process(any())).thenReturn(settings);
         when(settings.isTemplate()).thenReturn(true);
         when(toApiJsonSerializer.serialize(eq(settings), any(SavingsAccountTransactionData.class),

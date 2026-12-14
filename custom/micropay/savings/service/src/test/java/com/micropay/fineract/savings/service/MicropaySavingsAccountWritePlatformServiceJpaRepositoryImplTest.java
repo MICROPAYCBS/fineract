@@ -93,6 +93,7 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransactionRep
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountTransactionNotFoundException;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountActivationService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountDomainService;
+import org.apache.fineract.portfolio.savings.service.SavingsAccountInterestCalculationService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountInterestPostingService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountPostInterestService;
 import org.apache.fineract.useradministration.domain.AppUser;
@@ -166,6 +167,8 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
     private SavingsAccountInterestPostingService savingsAccountInterestPostingService;
     @Mock
     private SavingsAccountPostInterestService savingsAccountPostInterestService;
+    @Mock
+    private SavingsAccountInterestCalculationService savingsAccountInterestCalculationService;
     @Mock
     private SavingsAccountActivationService savingsAccountActivationService;
     @Mock
@@ -504,13 +507,14 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
     }
 
     @Test
-    void selectAccountId_allMapped_setsDebitAndCreditFromTheAccountingTable() {
+    void selectAccountId_allMapped_setsDebitAndCreditForOverdraftInterestOnly() {
+        // ordinary interest postings are booked from SavingsInterestPostingLegs, so selectAccountId leaves them unset
         final SavingsAccountData cash = interestPostingAccount(21L, 71L, AccountingRuleType.CASH_BASED);
         mapAllGlAccounts(cash);
         final SavingsAccountTransactionData cashInterest = interestPosting(cash, BigDecimal.TEN);
         service.selectAccountId(cashInterest, cash);
-        assertThat(cashInterest.getAccountDebit()).isEqualTo(3L);
-        assertThat(cashInterest.getAccountCredit()).isEqualTo(2L);
+        assertThat(cashInterest.getAccountDebit()).isNull();
+        assertThat(cashInterest.getAccountCredit()).isNull();
 
         final SavingsAccountTransactionData cashOverdraft = overdraftInterest(cash, new BigDecimal("-5"));
         service.selectAccountId(cashOverdraft, cash);
@@ -521,8 +525,8 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
         mapAllGlAccounts(accrual);
         final SavingsAccountTransactionData accrualInterest = interestPosting(accrual, BigDecimal.TEN);
         service.selectAccountId(accrualInterest, accrual);
-        assertThat(accrualInterest.getAccountDebit()).isEqualTo(17L);
-        assertThat(accrualInterest.getAccountCredit()).isEqualTo(2L);
+        assertThat(accrualInterest.getAccountDebit()).isNull();
+        assertThat(accrualInterest.getAccountCredit()).isNull();
 
         final SavingsAccountTransactionData accrualOverdraftPositive = overdraftInterest(accrual, BigDecimal.ONE);
         service.selectAccountId(accrualOverdraftPositive, accrual);

@@ -26,13 +26,14 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
@@ -40,6 +41,7 @@ import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.DefaultPlatformPasswordEncoder;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
+import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.security.service.PlatformPasswordEncoder;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -53,6 +55,7 @@ import org.apache.fineract.useradministration.domain.AppUserPreviousPasswordRepo
 import org.apache.fineract.useradministration.domain.AppUserRepository;
 import org.apache.fineract.useradministration.domain.RoleRepository;
 import org.apache.fineract.useradministration.domain.UserDomainService;
+import org.apache.fineract.useradministration.exception.PasswordMustBeDifferentException;
 import org.apache.fineract.useradministration.exception.PasswordPreviouslyUsedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +66,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -111,7 +115,7 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
         user = mock(AppUser.class);
         authenticatedUser = mock(AppUser.class);
 
-        when(command.json()).thenReturn("{}");
+        lenient().when(command.json()).thenReturn("{}");
         when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(context.authenticatedUser(any(CommandWrapper.class))).thenReturn(authenticatedUser);
         doNothing().when(fromApiJsonDeserializer).validateForChangePassword(anyString(), nullable(AppUser.class));
@@ -125,7 +129,7 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
     @Test
     void changeUserPasswordThrowsWhenPasswordPreviouslyUsed() {
         when(user.getId()).thenReturn(USER_ID);
-        when(user.getEncodedPassword(command, platformPasswordEncoder)).thenReturn("encoded");
+        stubEncodedPassword("encoded");
         when(configurationDomainService.getPasswordReuseRestrictionCount()).thenReturn(2);
 
         AppUserPreviousPassword previousPassword = mock(AppUserPreviousPassword.class);
@@ -145,8 +149,7 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
         when(user.getOffice()).thenReturn(office);
         when(user.getId()).thenReturn(USER_ID);
         when(user.getPassword()).thenReturn("currentEncoded");
-        when(user.getEncodedPassword(command, platformPasswordEncoder)).thenReturn("newEncoded");
-        when(user.changePassword(command, platformPasswordEncoder)).thenReturn(Map.of("password", "new"));
+        stubEncodedPassword("newEncoded");
         when(configurationDomainService.getPasswordReuseRestrictionCount()).thenReturn(2);
         when(appUserPreviewPasswordRepository.findByUserId(eq(USER_ID), any(PageRequest.class))).thenReturn(List.of());
 
@@ -179,7 +182,6 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
         stubRawPasswordCommand(RAW_PASSWORD);
         when(user.getId()).thenReturn(USER_ID);
         when(user.getPassword()).thenReturn(PASSWORD_ENCODER.encode(OTHER_RAW_PASSWORD));
-        when(user.changePassword(command, platformPasswordEncoder)).thenReturn(Map.of("password", true));
         when(configurationDomainService.getPasswordReuseRestrictionCount()).thenReturn(3);
 
         AppUserPreviousPassword previousPassword = mock(AppUserPreviousPassword.class);
@@ -199,7 +201,6 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
         stubRawPasswordCommand(RAW_PASSWORD);
         when(user.getId()).thenReturn(USER_ID);
         when(user.getPassword()).thenReturn(PASSWORD_ENCODER.encode(OTHER_RAW_PASSWORD));
-        when(user.changePassword(command, platformPasswordEncoder)).thenReturn(Map.of("password", true));
         when(configurationDomainService.getPasswordReuseRestrictionCount()).thenReturn(3);
 
         String legacyHashWithoutPrefix = "5787039480429368bf94732aacc771cd0a3ea02bcf504ffe1185ab94213bc63a";
@@ -215,12 +216,51 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
     }
 
     @Test
+    void changeUserPasswordThrowsWhenPasswordIsTheCurrentOne() {
+        when(command.hasParameter(AppUserConstants.PASSWORD)).thenReturn(true);
+
+        assertThrows(PasswordMustBeDifferentException.class, () -> underTest.changeUserPassword(USER_ID, command));
+
+        verify(user, never()).updatePasswordResetRequired(false);
+        verify(appUserRepository, never()).saveAndFlush(user);
+        verify(appUserPreviewPasswordRepository, never()).save(any(AppUserPreviousPassword.class));
+    }
+
+    @Test
+    void changeUserPasswordThrowsWhenRealUserSubmitsCurrentPassword() {
+        String currentPassword = PASSWORD_ENCODER.encode(RAW_PASSWORD);
+        AppUser realUser = new AppUser(mock(Office.class), new User("user", currentPassword, List.of()), new HashSet<>(),
+                "user@example.com", "First", "Last", null, false, false);
+        when(appUserRepository.findById(USER_ID)).thenReturn(Optional.of(realUser));
+        FromJsonHelper fromJsonHelper = new FromJsonHelper();
+        JsonCommand realCommand = new JsonCommand(USER_ID,
+                fromJsonHelper.parse("{\"password\": \"" + RAW_PASSWORD + "\", \"repeatPassword\": \"" + RAW_PASSWORD + "\"}"),
+                fromJsonHelper);
+
+        assertThrows(PasswordMustBeDifferentException.class, () -> underTest.changeUserPassword(USER_ID, realCommand));
+
+        assertEquals(currentPassword, realUser.getPassword());
+        verify(appUserRepository, never()).saveAndFlush(realUser);
+        verify(appUserPreviewPasswordRepository, never()).save(any(AppUserPreviousPassword.class));
+    }
+
+    @Test
+    void changeUserPasswordChangesNothingWhenPasswordIsMissing() {
+        stubOffice();
+
+        CommandProcessingResult result = underTest.changeUserPassword(USER_ID, command);
+
+        assertEquals(USER_ID, result.getResourceId());
+        verify(appUserRepository, never()).saveAndFlush(user);
+        verify(appUserPreviewPasswordRepository, never()).save(any(AppUserPreviousPassword.class));
+    }
+
+    @Test
     void changeUserPasswordAllowsReuseWhenReuseCheckDisabled() {
         stubOffice();
         String currentPassword = PASSWORD_ENCODER.encode(RAW_PASSWORD);
-        when(user.getEncodedPassword(command, platformPasswordEncoder)).thenReturn(PASSWORD_ENCODER.encode(RAW_PASSWORD));
+        stubEncodedPassword(PASSWORD_ENCODER.encode(RAW_PASSWORD));
         when(user.getPassword()).thenReturn(currentPassword);
-        when(user.changePassword(command, platformPasswordEncoder)).thenReturn(Map.of("password", true));
         when(configurationDomainService.getPasswordReuseRestrictionCount()).thenReturn(null);
 
         CommandProcessingResult result = underTest.changeUserPassword(USER_ID, command);
@@ -235,7 +275,18 @@ public class AppUserWritePlatformServiceJpaRepositoryImplTest {
     private void stubRawPasswordCommand(String rawPassword) {
         String encodedPassword = PASSWORD_ENCODER.encode(rawPassword);
         when(command.stringValueOfParameterNamedAllowingNull(AppUserConstants.PASSWORD)).thenReturn(rawPassword);
-        when(user.getEncodedPassword(command, platformPasswordEncoder)).thenReturn(encodedPassword);
+        stubEncodedPassword(encodedPassword);
+    }
+
+    /**
+     * Stubs the request so that it holds a password that differs from the current one, encoded as {@code encoded}.
+     */
+    private void stubEncodedPassword(String encoded) {
+        when(command.hasParameter(AppUserConstants.PASSWORD)).thenReturn(true);
+        when(command.isChangeInPasswordParameterNamed(eq(AppUserConstants.PASSWORD), nullable(String.class), eq(platformPasswordEncoder)))
+                .thenReturn(true);
+        when(command.passwordValueOfParameterNamed(eq(AppUserConstants.PASSWORD), eq(platformPasswordEncoder), nullable(Long.class)))
+                .thenReturn(encoded);
     }
 
     private void stubOffice() {

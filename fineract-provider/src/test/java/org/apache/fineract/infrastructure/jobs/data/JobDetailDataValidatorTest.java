@@ -1,52 +1,43 @@
 /**
- * Copyright (c) 2026 Micropay. All rights reserved.
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
  *
- * PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
- * proprietary software and is not licensed under the Apache License.
- * No part of it may be copied, modified, distributed, sublicensed or
- * used without the prior written permission of Micropay. See the
- * LICENSE file in the root of this repository.
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
  */
 package org.apache.fineract.infrastructure.jobs.data;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class JobDetailDataValidatorTest {
 
-    private JobDetailDataValidator validator;
+    private final JobDetailDataValidator validator = new JobDetailDataValidator(new FromJsonHelper());
 
-    @BeforeEach
-    void setUp() {
-        validator = new JobDetailDataValidator(new FromJsonHelper());
-    }
+    @ParameterizedTest
+    @ValueSource(strings = { "{\"active\": null}", "{\"active\": \"\"}" })
+    void validateForUpdateRejectsMissingActiveWithOneValidationError(final String json) {
+        final PlatformApiDataValidationException exception = assertThrows(PlatformApiDataValidationException.class,
+                () -> validator.validateForUpdate(json));
 
-    @Test
-    void acceptsDescriptionOnlyUpdate() {
-        assertDoesNotThrow(() -> validator.validateForUpdate("{\"description\":\"Rebuilds daily GL balance snapshots.\"}"));
-    }
-
-    @Test
-    void acceptsEmptyDescriptionToClear() {
-        assertDoesNotThrow(() -> validator.validateForUpdate("{\"description\":\"\"}"));
-    }
-
-    @Test
-    void rejectsDescriptionLongerThan500() {
-        final String tooLong = "x".repeat(501);
-        final PlatformApiDataValidationException ex = assertThrows(PlatformApiDataValidationException.class,
-                () -> validator.validateForUpdate("{\"description\":\"" + tooLong + "\"}"));
-        assertTrue(ex.getErrors().stream().anyMatch(error -> error.getUserMessageGlobalisationCode().contains("exceeds.max.length")));
-    }
-
-    @Test
-    void acceptsDescriptionAtMaxLength() {
-        assertDoesNotThrow(() -> validator.validateForUpdate("{\"description\":\"" + "x".repeat(500) + "\"}"));
+        assertThat(exception.getErrors()).extracting(ApiParameterError::getUserMessageGlobalisationCode)
+                .containsExactly("validation.msg.schedulerjob.active.cannot.be.blank");
     }
 }

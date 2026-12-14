@@ -47,7 +47,6 @@ import lombok.Setter;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
-import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.domain.AbstractAuditableWithUTCDateTimeCustom;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
@@ -340,32 +339,6 @@ public class Client extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         this.isStaff = Boolean.TRUE.equals(isStaff);
 
         deriveDisplayName();
-        validate();
-    }
-
-    private void validate() {
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        validateNameParts(dataValidationErrors);
-        validateActivationDate(dataValidationErrors);
-
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-
-    }
-
-    public void validateUpdate() {
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        // Not validating name parts while update request as firstname/lastname
-        // can be along with fullname
-        // when we change clientType from Individual to Organisation or
-        // vice-cersa
-        validateActivationDate(dataValidationErrors);
-
-        if (!dataValidationErrors.isEmpty()) {
-            throw new PlatformApiDataValidationException(dataValidationErrors);
-        }
-
     }
 
     public boolean identifiedBy(final Long clientId) {
@@ -376,18 +349,17 @@ public class Client extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         this.accountNumber = accountIdentifier;
     }
 
-    public void activate(final AppUser currentUser, final DateTimeFormatter formatter, final LocalDate activationLocalDate) {
-
+    public void requireNotActive(final DateTimeFormatter formatter, final LocalDate activationDate) {
         if (isActive()) {
-            final String defaultUserMessage = "Cannot activate client. Client is already active.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.already.active", defaultUserMessage,
-                    ClientApiConstants.activationDateParamName, activationLocalDate.format(formatter));
-
-            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-            dataValidationErrors.add(error);
-
-            throw new PlatformApiDataValidationException(dataValidationErrors);
+            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.already.active",
+                    "Cannot activate client. Client is already active.", ClientApiConstants.activationDateParamName,
+                    activationDate.format(formatter));
+            throw new PlatformApiDataValidationException(List.of(error));
         }
+    }
+
+    public void activate(final AppUser currentUser, final DateTimeFormatter formatter, final LocalDate activationLocalDate) {
+        requireNotActive(formatter, activationLocalDate);
 
         if (isNotPending()) {
             final String defaultUserMessage = "Cannot activate client. Client must be in Pending status.";
@@ -409,8 +381,6 @@ public class Client extends AbstractAuditableWithUTCDateTimeCustom<Long> {
         this.closureDate = null;
         this.closureReason = null;
         this.closedBy = null;
-
-        validate();
     }
 
     public void submit() {
@@ -476,70 +446,6 @@ public class Client extends AbstractAuditableWithUTCDateTimeCustom<Long> {
 
     public boolean isWithdrawn() {
         return ClientStatus.fromInt(this.status).isWithdrawn();
-    }
-
-    private void validateNameParts(final List<ApiParameterError> dataValidationErrors) {
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors).resource("client");
-
-        if (StringUtils.isNotBlank(this.fullname)) {
-
-            baseDataValidator.reset().parameter(ClientApiConstants.firstnameParamName).value(this.firstname)
-                    .mustBeBlankWhenParameterProvided(ClientApiConstants.fullnameParamName, this.fullname);
-
-            baseDataValidator.reset().parameter(ClientApiConstants.middlenameParamName).value(this.middlename)
-                    .mustBeBlankWhenParameterProvided(ClientApiConstants.fullnameParamName, this.fullname);
-
-            baseDataValidator.reset().parameter(ClientApiConstants.lastnameParamName).value(this.lastname)
-                    .mustBeBlankWhenParameterProvided(ClientApiConstants.fullnameParamName, this.fullname);
-        } else {
-
-            baseDataValidator.reset().parameter(ClientApiConstants.firstnameParamName).value(this.firstname).notBlank()
-                    .notExceedingLengthOf(50);
-            baseDataValidator.reset().parameter(ClientApiConstants.middlenameParamName).value(this.middlename).ignoreIfNull()
-                    .notExceedingLengthOf(50);
-            baseDataValidator.reset().parameter(ClientApiConstants.lastnameParamName).value(this.lastname).notBlank()
-                    .notExceedingLengthOf(50);
-        }
-    }
-
-    private void validateActivationDate(final List<ApiParameterError> dataValidationErrors) {
-        if (getSubmittedOnDate() != null && DateUtils.isDateInTheFuture(getSubmittedOnDate())) {
-            final String defaultUserMessage = "submitted date cannot be in the future.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.submittedOnDate.in.the.future",
-                    defaultUserMessage, ClientApiConstants.submittedOnDateParamName, this.submittedOnDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (getActivationDate() != null && DateUtils.isAfter(getSubmittedOnDate(), getActivationDate())) {
-            final String defaultUserMessage = "submitted date cannot be after the activation date";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.submittedOnDate.after.activation.date",
-                    defaultUserMessage, ClientApiConstants.submittedOnDateParamName, this.submittedOnDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (getActivationDate() != null && DateUtils.isAfter(getReopenedDate(), getActivationDate())) {
-            final String defaultUserMessage = "reopened date cannot be after the submittedon date";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.submittedOnDate.after.reopened.date",
-                    defaultUserMessage, ClientApiConstants.reopenedDateParamName, this.reopenedDate);
-
-            dataValidationErrors.add(error);
-        }
-        if (DateUtils.isDateInTheFuture(getActivationDate())) {
-            final String defaultUserMessage = "Activation date cannot be in the future.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.clients.activationDate.in.the.future",
-                    defaultUserMessage, ClientApiConstants.activationDateParamName, getActivationDate());
-
-            dataValidationErrors.add(error);
-        }
-        if (getActivationDate() != null) {
-            if (this.office.isOpeningDateAfter(getActivationDate())) {
-                final String defaultUserMessage = "Client activation date cannot be a date before the office opening date.";
-                final ApiParameterError error = ApiParameterError.parameterError(
-                        "error.msg.clients.activationDate.cannot.be.before.office.activation.date", defaultUserMessage,
-                        ClientApiConstants.activationDateParamName, getActivationDate());
-                dataValidationErrors.add(error);
-            }
-        }
     }
 
     public void deriveDisplayName() {

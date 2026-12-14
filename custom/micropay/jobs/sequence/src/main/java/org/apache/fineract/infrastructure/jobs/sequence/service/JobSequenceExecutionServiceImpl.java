@@ -10,9 +10,10 @@
 package org.apache.fineract.infrastructure.jobs.sequence.service;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
-import java.util.Date;
+
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
@@ -280,16 +281,16 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
         if (jobDetail == null || !jobDetail.isActiveSchedular()) {
             throw new JobSequenceDomainRuleException("job.inactive", "Scheduler job " + shortName + " is missing or inactive", shortName);
         }
-        final Date previousStart = jobDetail.getPreviousRunStartTime();
+        final Instant previousStart = jobDetail.getPreviousRunStartTime();
         this.jobRegisterService.executeJobWithParameters(jobId, null);
-        final Date runStart = awaitJobCompletion(runId, jobId, previousStart, shortName);
+        final Instant runStart = awaitJobCompletion(runId, jobId, previousStart, shortName);
         verifyJobSucceeded(jobId, runStart, shortName);
     }
 
-    private void verifyJobSucceeded(final Long jobId, final Date runStart, final String shortName) {
+    private void verifyJobSucceeded(final Long jobId, final Instant runStart, final String shortName) {
         final ScheduledJobRunHistory last = this.scheduledJobRunHistoryRepository.findLatestByJobId(jobId, PageRequest.of(0, 1)).stream()
                 .findFirst().orElse(null);
-        if (last == null || (runStart != null && last.getStartTime() != null && last.getStartTime().before(runStart))) {
+        if (last == null || (runStart != null && last.getStartTime() != null && last.getStartTime().isBefore(runStart))) {
             throw new JobSequenceDomainRuleException("job.result.missing",
                     "Scheduler job " + shortName + " finished but recorded no result", shortName);
         }
@@ -299,7 +300,7 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
         }
     }
 
-    private Date awaitJobCompletion(final Long runId, final Long jobId, final Date previousStart, final String shortName) {
+    private Instant awaitJobCompletion(final Long runId, final Long jobId, final Instant previousStart, final String shortName) {
         final long deadline = System.currentTimeMillis() + JOB_WAIT_TIMEOUT_MS;
         boolean started = false;
         long nextHeartbeat = 0L;
@@ -316,9 +317,9 @@ public class JobSequenceExecutionServiceImpl implements JobSequenceExecutionServ
                 throw new JobSequenceDomainRuleException("job.missing", "Scheduler job " + shortName + " disappeared during execution",
                         shortName);
             }
-            final Date currentStart = current.getPreviousRunStartTime();
+            final Instant currentStart = current.getPreviousRunStartTime();
             final boolean startChanged = previousStart == null ? currentStart != null
-                    : currentStart != null && currentStart.after(previousStart);
+                    : currentStart != null && currentStart.isAfter(previousStart);
             if (current.isCurrentlyRunning()) {
                 started = true;
             }

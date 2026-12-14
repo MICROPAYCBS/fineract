@@ -150,6 +150,6 @@ public class MicropayConfigurationServiceImpl implements MicropayConfigurationSe
     }
 
     private GlobalConfigurationPropertyData getGlobalConfigurationPropertyData(final String propertyName) {
-        return globalConfigurationRepository.findOneByNameWithNotFoundDetection(propertyName).toData();
+        return globalConfigurationRepository.findOneByNameWithNotFoundDetection(propertyName);
     }
 }

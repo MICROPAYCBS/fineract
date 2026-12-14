@@ -24,7 +24,6 @@ import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.MonthDay;
 import java.time.OffsetTime;
@@ -332,15 +331,6 @@ public final class JsonCommand {
         return isChanged;
     }
 
-    public boolean isChangeInLocalDateTimeParameterNamed(final String parameterName, final LocalDateTime existingValue) {
-        boolean isChanged = false;
-        if (parameterExists(parameterName)) {
-            final LocalTime workingValue = localTimeValueOfParameterNamed(parameterName);
-            isChanged = differenceExists(existingValue, workingValue);
-        }
-        return isChanged;
-    }
-
     public boolean isChangeInLocalDateParameterNamed(final String parameterName, final LocalDate existingValue) {
         boolean isChanged = false;
         if (parameterExists(parameterName)) {
@@ -579,11 +569,11 @@ public final class JsonCommand {
     }
 
     public boolean isChangeInPasswordParameterNamed(final String parameterName, final String existingValue,
-            final PlatformPasswordEncoder platformPasswordEncoder, final Long saltValue) {
+            final PlatformPasswordEncoder platformPasswordEncoder) {
         boolean isChanged = false;
         if (parameterExists(parameterName)) {
-            final String workingValue = passwordValueOfParameterNamed(parameterName, platformPasswordEncoder, saltValue);
-            isChanged = differenceExists(existingValue, workingValue);
+            final String workingValue = stringValueOfParameterNamed(parameterName);
+            isChanged = !platformPasswordEncoder.matches(workingValue, existingValue);
         }
         return isChanged;
     }

@@ -169,8 +169,8 @@ public class MicropayDepositAccountActivationFundingService implements DepositAc
         final boolean isExceptionForBalanceCheck = false;
         final AccountTransferDTO transfer = new AccountTransferDTO(account.getActivationDate(), amount.getAmount(),
                 PortfolioAccountType.SAVINGS, PortfolioAccountType.SAVINGS, fromSavingsAccountId, account.getId(), TRANSFER_DESCRIPTION,
-                locale, fmt, null, null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, null, ExternalId.empty(),
-                null, account, null, isRegularTransaction, isExceptionForBalanceCheck);
+                locale, fmt, null, null, null, null, null, AccountTransferType.ACCOUNT_TRANSFER.getValue(), null, ExternalId.empty(), null,
+                account, null, isRegularTransaction, isExceptionForBalanceCheck);
         this.accountTransfersWritePlatformService.transferFunds(transfer);
     }
 

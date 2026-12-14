@@ -29,6 +29,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.apache.fineract.accounting.glaccount.data.GLAccountData;
 import org.apache.fineract.infrastructure.codes.api.CodeValuesApiResourceSwagger.GetCodeValuesDataResponse;
@@ -125,6 +126,11 @@ public final class LoanProductsApiResourceSwagger {
         public Double maxInterestRatePerPeriod;
         @Schema(example = "1")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly product, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly product, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         @Schema(example = "5.5")
         public BigDecimal fixedPrincipalPercentagePerInstallment;
         @Schema(example = "true")
@@ -153,6 +159,18 @@ public final class LoanProductsApiResourceSwagger {
         public List<CreditAllocationData> creditAllocation;
         @Schema(example = "false")
         public Boolean isLinkedToFloatingInterestRates;
+        @Schema(example = "1", description = "The floating rate the product follows, when isLinkedToFloatingInterestRates is true")
+        public Long floatingRatesId;
+        @Schema(example = "0.0")
+        public BigDecimal interestRateDifferential;
+        @Schema(example = "true")
+        public Boolean isFloatingInterestRateCalculationAllowed;
+        @Schema(example = "0.0")
+        public BigDecimal minDifferentialLendingRate;
+        @Schema(example = "0.0")
+        public BigDecimal defaultDifferentialLendingRate;
+        @Schema(example = "50.0")
+        public BigDecimal maxDifferentialLendingRate;
         @Schema(example = "false")
         public Boolean allowVariableInstallments;
         @Schema(example = "0", description = "Minimum days between two installments of a variable installment loan")
@@ -241,6 +259,8 @@ public final class LoanProductsApiResourceSwagger {
         public String buyDownFeeIncomeType;
         @Schema(example = "false")
         public Boolean merchantBuyDownFee;
+        @Schema(example = "false")
+        public Boolean enableChargeAmortization;
 
         // Interest Recalculation
         @Schema(example = "false")
@@ -403,6 +423,7 @@ public final class LoanProductsApiResourceSwagger {
         }
 
         public List<String> supportedInterestRefundTypes;
+        public List<String> supportedFeeRefundTypes;
         @Schema(example = "REGULAR")
         public String chargeOffBehaviour;
 
@@ -700,6 +721,11 @@ public final class LoanProductsApiResourceSwagger {
         public Integer maxNumberOfRepayments;
         @Schema(example = "7")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly product, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly product, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         public GetLoanProductsRepaymentFrequencyType repaymentFrequencyType;
         @Schema(example = "10")
         public Integer fixedLength;
@@ -735,6 +761,7 @@ public final class LoanProductsApiResourceSwagger {
         public Integer principalThresholdForLastInstalment;
         public GetLoanProductsResponse.GetLoanProductsRepaymentStartDateType repaymentStartDateType;
         public List<StringEnumOptionData> supportedInterestRefundTypes;
+        public List<StringEnumOptionData> supportedFeeRefundTypes;
         public StringEnumOptionData chargeOffBehaviour;
         @Schema(example = "false")
         public Boolean interestRecognitionOnDisbursementDate;
@@ -756,6 +783,8 @@ public final class LoanProductsApiResourceSwagger {
         public StringEnumOptionData buyDownFeeIncomeType;
         @Schema(example = "false")
         public Boolean merchantBuyDownFee;
+        @Schema(example = "false")
+        public Boolean enableChargeAmortization;
     }
 
     @Schema(description = "GetLoanProductsTemplateResponse")
@@ -1128,6 +1157,7 @@ public final class LoanProductsApiResourceSwagger {
             }
 
             public Set<GetLoanProductsLiabilityAccountOptions> liabilityAccountOptions;
+            public List<GLAccountData> equityAccountOptions;
             public Set<GetLoanProductsAssetAccountOptions> assetAccountOptions;
             public Set<GetLoanProductsExpenseAccountOptions> expenseAccountOptions;
             public Set<GetLoanProductsIncomeAccountOptions> incomeAccountOptions;
@@ -1185,7 +1215,10 @@ public final class LoanProductsApiResourceSwagger {
         public Set<GetLoanProductsValueConditionTypeOptions> valueConditionTypeOptions;
         public Set<StringEnumOptionData> daysInMonthTypeOptions;
         public Set<GetLoanProductsInterestTemplateType> daysInYearTypeOptions;
+        @Deprecated
+        @Schema(deprecated = true, description = "Never returned by the API; use daysInYearCustomStrategyOptions")
         public Set<StringEnumOptionData> daysInYearTypeCustomStrategyOptions;
+        public Set<StringEnumOptionData> daysInYearCustomStrategyOptions;
         public Set<GetLoanProductsResponse.GetLoanProductsInterestRecalculationData.GetLoanProductsInterestRecalculationCompoundingType> interestRecalculationCompoundingTypeOptions;
         public Set<GetLoanProductsResponse.GetLoanProductsInterestRecalculationData.GetLoanProductsRescheduleStrategyType> rescheduleStrategyTypeOptions;
         public Set<GetLoanProductsResponse.GetLoanProductsInterestRecalculationData.GetLoanProductsInterestRecalculationCompoundingFrequencyType> interestRecalculationFrequencyTypeOptions;
@@ -1197,10 +1230,13 @@ public final class LoanProductsApiResourceSwagger {
         public List<EnumOptionData> loanScheduleProcessingTypeOptions;
 
         public List<EnumOptionData> creditAllocationAllocationTypes;
+        public List<EnumOptionData> creditAllocationStrategyOptions;
         public List<EnumOptionData> creditAllocationTransactionTypes;
 
         public List<StringEnumOptionData> supportedInterestRefundTypes;
+        public List<StringEnumOptionData> supportedFeeRefundTypes;
         public List<StringEnumOptionData> supportedInterestRefundTypesOptions;
+        public List<StringEnumOptionData> supportedFeeRefundTypesOptions;
         public List<GetLoanProductsChargeOffReasonOptions> chargeOffReasonOptions;
         public List<GetLoanProductsWriteOffReasonOptions> writeOffReasonOptions;
         public StringEnumOptionData chargeOffBehaviour;
@@ -1225,6 +1261,8 @@ public final class LoanProductsApiResourceSwagger {
         public StringEnumOptionData buyDownFeeStrategy;
         @Schema(example = "false")
         public Boolean merchantBuyDownFee;
+        @Schema(example = "false")
+        public Boolean enableChargeAmortization;
         @Schema(example = "FEE")
         public StringEnumOptionData buyDownFeeIncomeType;
         public List<StringEnumOptionData> buyDownFeeCalculationTypeOptions;
@@ -1455,6 +1493,11 @@ public final class LoanProductsApiResourceSwagger {
         public Integer maxNumberOfRepayments;
         @Schema(example = "7")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly product, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly product, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         public GetLoanProductsResponse.GetLoanProductsRepaymentFrequencyType repaymentFrequencyType;
         @Schema(example = "10")
         public Integer fixedLength;
@@ -1512,6 +1555,7 @@ public final class LoanProductsApiResourceSwagger {
         @Schema(example = "false")
         public Boolean canUseForTopup;
         public GetLoanAccountingMappings accountingMappings;
+        public Map<String, List<GLAccountData>> accountingMappingOptions;
         public Set<GetLoanPaymentChannelToFundSourceMappings> paymentChannelToFundSourceMappings;
         public Set<GetLoanFeeToIncomeAccountMappings> feeToIncomeAccountMappings;
         public List<GetChargeOffReasonToExpenseAccountMappings> chargeOffReasonToExpenseAccountMappings;
@@ -1566,6 +1610,7 @@ public final class LoanProductsApiResourceSwagger {
         @Schema(example = "false")
         public Boolean enableAccrualActivityPosting;
         public List<StringEnumOptionData> supportedInterestRefundTypes;
+        public List<StringEnumOptionData> supportedFeeRefundTypes;
         public List<GetLoanProductsChargeOffReasonOptions> chargeOffReasonOptions;
         public List<GetLoanProductsWriteOffReasonOptions> writeOffReasonOptions;
         public StringEnumOptionData chargeOffBehaviour;
@@ -1593,6 +1638,8 @@ public final class LoanProductsApiResourceSwagger {
         public StringEnumOptionData buyDownFeeIncomeType;
         @Schema(example = "false")
         public Boolean merchantBuyDownFee;
+        @Schema(example = "false")
+        public Boolean enableChargeAmortization;
         public List<StringEnumOptionData> buyDownFeeCalculationTypeOptions;
         public List<StringEnumOptionData> buyDownFeeStrategyOptions;
         public List<StringEnumOptionData> buyDownFeeIncomeTypeOptions;
@@ -1658,6 +1705,11 @@ public final class LoanProductsApiResourceSwagger {
         public Double maxInterestRatePerPeriod;
         @Schema(example = "1")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly product, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly product, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         @Schema(example = "5.5")
         public BigDecimal fixedPrincipalPercentagePerInstallment;
         @Schema(example = "true")
@@ -1869,6 +1921,7 @@ public final class LoanProductsApiResourceSwagger {
         public List<PostLoanProductsRequest.RateData> rates;
 
         public List<String> supportedInterestRefundTypes;
+        public List<String> supportedFeeRefundTypes;
         @Schema(example = "REGULAR")
         public String chargeOffBehaviour;
         @Schema(example = "false")
@@ -1889,6 +1942,8 @@ public final class LoanProductsApiResourceSwagger {
         public String buyDownFeeIncomeType;
         @Schema(example = "false")
         public Boolean merchantBuyDownFee;
+        @Schema(example = "false")
+        public Boolean enableChargeAmortization;
     }
 
     public static final class AdvancedPaymentData {
@@ -1915,6 +1970,8 @@ public final class LoanProductsApiResourceSwagger {
 
         @Schema(example = "Chargeback")
         public String transactionType;
+        @Schema(example = "RULE_BASED", description = "RULE_BASED (default) requires creditAllocationOrder, PRINCIPAL_ONLY must not have it")
+        public String creditAllocationStrategy;
         @Schema(example = "[]")
         public List<CreditAllocationOrder> creditAllocationOrder;
     }

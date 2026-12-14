@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -312,7 +313,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.fundIdParameterName, element)) {
             final Long fundId = this.fromApiJsonHelper.extractLongNamed(WorkingCapitalLoanConstants.fundIdParameterName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.fundIdParameterName).value(fundId).ignoreIfNull()
-                    .integerGreaterThanZero();
+                    .longGreaterThanZero();
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanConstants.datatablesParameterName, element)) {
@@ -758,7 +759,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
             atLeastOneParameterPassedForUpdate = true;
             final Long fundId = this.fromApiJsonHelper.extractLongNamed(WorkingCapitalLoanConstants.fundIdParameterName, element);
             baseDataValidator.reset().parameter(WorkingCapitalLoanConstants.fundIdParameterName).value(fundId).ignoreIfNull()
-                    .integerGreaterThanZero();
+                    .longGreaterThanZero();
         }
 
         if (this.fromApiJsonHelper.parameterExists(WorkingCapitalLoanProductConstants.paymentAllocationParamName, element)) {
@@ -981,7 +982,7 @@ public class WorkingCapitalLoanApplicationDataValidator {
                 final Long bucketId = this.fromApiJsonHelper
                         .extractLongNamed(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName, element);
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName).value(bucketId)
-                        .ignoreIfNull().integerGreaterThanZero();
+                        .ignoreIfNull().longGreaterThanZero();
             } else {
                 baseDataValidator.reset().parameter(WorkingCapitalLoanProductConstants.delinquencyBucketIdParamName)
                         .failWithCode("override.not.allowed.by.product");
@@ -1244,9 +1245,10 @@ public class WorkingCapitalLoanApplicationDataValidator {
                 throw new PlatformDataIntegrityException("error.msg.wc.loan.duplicate.accountNo",
                         "Working Capital Loan with accountNo `" + accountNo + "` already exists", "accountNo", accountNo);
             }
-            if ((message != null && (message.contains("wc_loan_externalid_UNIQUE") || message.toLowerCase().contains("external_id_unique")))
+            if ((message != null
+                    && (message.contains("wc_loan_externalid_UNIQUE") || message.toLowerCase(Locale.ROOT).contains("external_id_unique")))
                     || (causeMessage != null && (causeMessage.contains("wc_loan_externalid_UNIQUE")
-                            || causeMessage.toLowerCase().contains("external_id_unique")))) {
+                            || causeMessage.toLowerCase(Locale.ROOT).contains("external_id_unique")))) {
                 final String externalId = command.stringValueOfParameterNamed("externalId");
                 throw new PlatformDataIntegrityException("error.msg.wc.loan.duplicate.externalId",
                         "Working Capital Loan with externalId `" + externalId + "` already exists", "externalId", externalId);

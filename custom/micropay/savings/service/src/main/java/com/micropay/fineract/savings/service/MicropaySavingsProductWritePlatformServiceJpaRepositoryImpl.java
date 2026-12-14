@@ -28,6 +28,7 @@ package com.micropay.fineract.savings.service;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.SAVINGS_PRODUCT_RESOURCE_NAME;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.accountingRuleParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.chargesParamName;
+import static org.apache.fineract.portfolio.savings.SavingsApiConstants.currencyCodeParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.paymentChannelsParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.taxGroupIdParamName;
 
@@ -59,6 +60,7 @@ import org.apache.fineract.portfolio.savings.DepositAccountType;
 import org.apache.fineract.portfolio.savings.SavingsApiConstants;
 import org.apache.fineract.portfolio.savings.data.SavingsProductDataValidator;
 import org.apache.fineract.portfolio.savings.data.SavingsProductPaymentChannelLink;
+import org.apache.fineract.portfolio.savings.data.SavingsProductValidator;
 import org.apache.fineract.portfolio.savings.domain.SavingsProduct;
 import org.apache.fineract.portfolio.savings.domain.SavingsProductAssembler;
 import org.apache.fineract.portfolio.savings.domain.SavingsProductRepository;
@@ -157,7 +159,7 @@ public class MicropaySavingsProductWritePlatformServiceJpaRepositoryImpl impleme
             // check if the office specific products are enabled. If yes, then
             // save this savings product against a specific office
             // i.e. this savings product is specific for this office.
-            fineractEntityAccessUtil.checkConfigurationAndAddProductResrictionsForUserOffice(
+            fineractEntityAccessUtil.checkConfigurationAndAddProductRestrictionsForUserOffice(
                     FineractEntityAccessType.OFFICE_ACCESS_TO_SAVINGS_PRODUCTS, product.getId());
 
             return new CommandProcessingResultBuilder() //
@@ -185,12 +187,19 @@ public class MicropaySavingsProductWritePlatformServiceJpaRepositoryImpl impleme
             validateInputDates(command);
 
             final Map<String, Object> changes = product.update(command);
+            SavingsProductValidator.validateLockinDetails(product);
 
             List<ProductChargeLink> productChargeLinks = null;
             if (command.parameterExists(chargesParamName)) {
                 productChargeLinks = this.productChargeLinkAssembler.assembleSavingsProductCharges(command, product.currency().getCode());
                 product.update(new HashSet<>(ProductChargeLinkAssembler.toCharges(productChargeLinks)));
                 changes.put(chargesParamName, command.arrayOfParameterNamed(chargesParamName));
+            }
+
+            if (changes.containsKey(currencyCodeParamName)) {
+                // A request can change the currency without charges. Thus, the attached charges must also have the new
+                // currency.
+                this.savingsProductAssembler.validateChargesCurrency(product.charges(), product.currency().getCode());
             }
 
             if (changes.containsKey(taxGroupIdParamName)) {

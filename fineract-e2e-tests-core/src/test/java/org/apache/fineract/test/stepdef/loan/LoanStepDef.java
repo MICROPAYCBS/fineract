@@ -35,8 +35,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.cucumber.datatable.DataTable;
+import io.cucumber.java.After;
 import io.cucumber.java.ParameterType;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Given;
@@ -54,6 +59,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,6 +67,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -79,6 +88,8 @@ import org.apache.fineract.client.models.ApiResponse;
 import org.apache.fineract.client.models.BusinessDateResponse;
 import org.apache.fineract.client.models.BuyDownFeeAmortizationDetails;
 import org.apache.fineract.client.models.CommandProcessingResult;
+import org.apache.fineract.client.models.CreditAllocationData;
+import org.apache.fineract.client.models.CreditAllocationOrder;
 import org.apache.fineract.client.models.DeleteLoansLoanIdResponse;
 import org.apache.fineract.client.models.DelinquencyBucketData;
 import org.apache.fineract.client.models.DisbursementDetail;
@@ -98,6 +109,7 @@ import org.apache.fineract.client.models.GetLoansLoanIdRepaymentPeriod;
 import org.apache.fineract.client.models.GetLoansLoanIdRepaymentSchedule;
 import org.apache.fineract.client.models.GetLoansLoanIdResponse;
 import org.apache.fineract.client.models.GetLoansLoanIdSubStatus;
+import org.apache.fineract.client.models.GetLoansLoanIdSummary;
 import org.apache.fineract.client.models.GetLoansLoanIdTimeline;
 import org.apache.fineract.client.models.GetLoansLoanIdTransactions;
 import org.apache.fineract.client.models.GetLoansLoanIdTransactionsResponse;
@@ -126,6 +138,7 @@ import org.apache.fineract.client.models.PutLoanProductsProductIdRequest;
 import org.apache.fineract.client.models.PutLoansApprovedAmountRequest;
 import org.apache.fineract.client.models.PutLoansAvailableDisbursementAmountRequest;
 import org.apache.fineract.client.models.PutLoansLoanIdChargeData;
+import org.apache.fineract.client.models.PutLoansLoanIdDisbursementData;
 import org.apache.fineract.client.models.PutLoansLoanIdRequest;
 import org.apache.fineract.client.models.PutLoansLoanIdResponse;
 import org.apache.fineract.test.data.AmortizationType;
@@ -180,12 +193,14 @@ import org.apache.fineract.test.messaging.event.loan.transaction.LoanChargeOffUn
 import org.apache.fineract.test.messaging.event.loan.transaction.LoanDisbursalTransactionEvent;
 import org.apache.fineract.test.messaging.event.loan.transaction.LoanTransactionAccrualActivityPostEvent;
 import org.apache.fineract.test.messaging.event.loan.transaction.LoanTransactionContractTerminationPostBusinessEvent;
+import org.apache.fineract.test.messaging.event.loan.transaction.LoanTransactionFeeRefundPostEvent;
 import org.apache.fineract.test.messaging.event.loan.transaction.LoanTransactionLoanWithdrawalPostBusinessEvent;
 import org.apache.fineract.test.messaging.store.EventStore;
 import org.apache.fineract.test.stepdef.AbstractStepDef;
 import org.apache.fineract.test.support.TestContextKey;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Assertions;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -206,6 +221,8 @@ public class LoanStepDef extends AbstractStepDef {
     private static final String LOAN_WITHDRAWAL_COMMAND = "loanWithdrawal";
     private static final String UNDO_CONTRACT_TERMINATION_COMMAND = "undoContractTermination";
     private static final String UNDO_LOAN_WITHDRAWAL_COMMAND = "undoLoanWithdrawal";
+    private static final String REMEMBERED_LOAN_PREFIX = "rememberedLoan:";
+    private static final String SAVED_INTEREST_MODEL_PREFIX = "savedInterestModel:";
 
     private final BusinessDateHelper businessDateHelper;
     private final FineractFeignClient fineractClient;
@@ -223,10 +240,188 @@ public class LoanStepDef extends AbstractStepDef {
     private final EventProperties eventProperties;
     private final JobPollingProperties jobPollingProperties;
     private final ChargeProductResolver chargeProductResolver;
+    private final JdbcTemplate testJdbcTemplate;
 
     private void storePaymentTransactionResponse(ApiResponse<PostLoansLoanIdTransactionsResponse> apiResponse) {
         testContext().set(TestContextKey.LOAN_PAYMENT_TRANSACTION_RESPONSE, apiResponse.getData());
         testContext().set(TestContextKey.LOAN_PAYMENT_TRANSACTION_HEADERS, apiResponse.getHeaders());
+    }
+
+    @When("Admin remembers the current loan as {string}")
+    public void rememberCurrentLoan(final String name) {
+        assertThat(name).isNotBlank();
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        assertThat(loanResponse).as("Current loan").isNotNull();
+        assertThat(loanResponse.getLoanId()).as("Current loan ID").isNotNull();
+        assertThat(testContext().get().containsKey(REMEMBERED_LOAN_PREFIX + name)).as("Loan reference '%s' already exists", name).isFalse();
+        testContext().set(REMEMBERED_LOAN_PREFIX + name, loanResponse);
+    }
+
+    @When("Admin selects the loan named {string}")
+    public void selectRememberedLoan(final String name) {
+        final PostLoansResponse loanResponse = testContext().get(REMEMBERED_LOAN_PREFIX + name);
+        assertThat(loanResponse).as("Remembered loan '%s'", name).isNotNull();
+        testContext().set(TestContextKey.LOAN_CREATE_RESPONSE, loanResponse);
+    }
+
+    @Then("Loan principal outstanding is {string}")
+    public void checkPrincipalOutstanding(final String expectedAmount) {
+        final long loanId = currentLoanId();
+        final GetLoansLoanIdResponse loanDetails = ok(() -> fineractClient.loans().retrieveOneLoan(loanId, Map.of()));
+        assertThat(loanDetails.getSummary().getPrincipalOutstanding()).as("Loan %s principal outstanding", loanId)
+                .isEqualByComparingTo(new BigDecimal(expectedAmount));
+    }
+
+    @Then("Loan interest is accrued through {string}")
+    public void checkAccruedTill(final String expectedDate) {
+        final long loanId = currentLoanId();
+        final LocalDate accruedTill = testJdbcTemplate.queryForObject("SELECT accrued_till FROM m_loan WHERE id = ?", LocalDate.class,
+                loanId);
+        assertThat(accruedTill).as("Loan %s accrued till", loanId).isEqualTo(LocalDate.parse(expectedDate, FORMATTER));
+    }
+
+    @When("Admin remembers the loan saved interest model")
+    public void rememberSavedInterestModel() {
+        testContext().set(SAVED_INTEREST_MODEL_PREFIX + currentLoanId(), savedInterestModel());
+    }
+
+    @When("Admin regenerates the saved progressive loan interest model")
+    public void regenerateSavedInterestModel() {
+        final long loanId = currentLoanId();
+        final Map<String, Object> model = ok(() -> fineractClient.progressiveLoan().updateInternalProgressiveLoan(loanId));
+        checkInternalInterestModelResponse(model);
+    }
+
+    @Then("Loan retrieved progressive interest model matches the saved model")
+    public void checkRetrievedInterestModel() {
+        final long loanId = currentLoanId();
+        final Map<String, Object> model = ok(() -> fineractClient.progressiveLoan().retrieveOneInternalProgressiveLoan(loanId));
+        checkInternalInterestModelResponse(model);
+    }
+
+    private void checkInternalInterestModelResponse(final Map<String, Object> model) {
+        final long loanId = currentLoanId();
+        assertThat(model).as("Loan %s internal interest model response", loanId).isNotNull().containsKeys("repaymentPeriods",
+                "interestRates", "modifiers", "overdueCorrections");
+        assertThat(new Gson().toJsonTree(model)).as("Loan %s internal interest model response matches persisted model", loanId)
+                .isEqualTo(savedInterestModel());
+    }
+
+    @Then("Loan saved interest model is unchanged")
+    public void checkSavedInterestModelIsUnchanged() {
+        final long loanId = currentLoanId();
+        final JsonObject expectedModel = testContext().get(SAVED_INTEREST_MODEL_PREFIX + loanId);
+        assertThat(expectedModel).as("Remembered saved interest model for loan %s", loanId).isNotNull();
+        assertThat(savedInterestModel()).as("Loan %s saved interest model after accrual", loanId).isEqualTo(expectedModel);
+    }
+
+    @Then("Loan saved interest model has {int} complete repayment periods")
+    public void checkSavedInterestModelPeriods(final int expectedPeriods) {
+        final long loanId = currentLoanId();
+        final List<JsonElement> repaymentPeriods = savedInterestModel().getAsJsonArray("repaymentPeriods").asList();
+        assertThat(repaymentPeriods).as("Loan %s saved repayment periods", loanId).hasSize(expectedPeriods);
+        repaymentPeriods.forEach((final JsonElement repaymentPeriodElement) -> {
+            final JsonObject repaymentPeriod = repaymentPeriodElement.getAsJsonObject();
+            final List<JsonElement> interestPeriods = repaymentPeriod.getAsJsonArray("interestPeriods").asList();
+            final String fromDate = repaymentPeriod.get("fromDate").getAsString();
+            final String dueDate = repaymentPeriod.get("dueDate").getAsString();
+            assertThat(interestPeriods).as("Loan %s interest periods for %s to %s", loanId, fromDate, dueDate).isNotEmpty();
+            assertThat(interestPeriods.getFirst().getAsJsonObject().get("fromDate").getAsString()).isEqualTo(fromDate);
+            assertThat(interestPeriods.getLast().getAsJsonObject().get("dueDate").getAsString()).isEqualTo(dueDate);
+            interestPeriods.forEach((final JsonElement interestPeriodElement) -> {
+                final JsonObject interestPeriod = interestPeriodElement.getAsJsonObject();
+                final LocalDate interestFromDate = LocalDate.parse(interestPeriod.get("fromDate").getAsString());
+                final LocalDate interestDueDate = LocalDate.parse(interestPeriod.get("dueDate").getAsString());
+                assertThat(interestFromDate).isBetween(LocalDate.parse(fromDate), LocalDate.parse(dueDate));
+                assertThat(interestDueDate).isBetween(interestFromDate, LocalDate.parse(dueDate));
+            });
+        });
+    }
+
+    @Then("Loan saved interest model has overdue corrections through {string}")
+    public void checkSavedInterestModelOverdueCorrections(final String maturityDate) {
+        final List<JsonObject> corrections = savedInterestModel().getAsJsonArray("overdueCorrections").asList().stream()
+                .map(JsonElement::getAsJsonObject).toList();
+        checkOverdueCorrectionsThrough(corrections, LocalDate.parse(maturityDate, FORMATTER));
+    }
+
+    @Then("Loan saved interest model has a credited boundary from {string} to {string} with overdue corrections through {string}")
+    public void checkCreditedBoundaryWithOverdueCorrections(final String fromDate, final String dueDate, final String maturityDate) {
+        final long loanId = currentLoanId();
+        final String expectedFromDate = LocalDate.parse(fromDate, FORMATTER).toString();
+        final String expectedDueDate = LocalDate.parse(dueDate, FORMATTER).toString();
+        final LocalDate maturity = LocalDate.parse(maturityDate, FORMATTER);
+        final JsonObject model = savedInterestModel();
+        final JsonObject repaymentPeriod = model.getAsJsonArray("repaymentPeriods").asList().stream().map(JsonElement::getAsJsonObject)
+                .filter((final JsonObject period) -> expectedFromDate.equals(period.get("fromDate").getAsString())
+                        && expectedDueDate.equals(period.get("dueDate").getAsString()))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Missing credited repayment period for loan " + loanId));
+        final List<JsonElement> interestPeriods = repaymentPeriod.getAsJsonArray("interestPeriods").asList();
+        assertThat(interestPeriods).as("Loan %s credited repayment period interest periods", loanId).isNotEmpty();
+        final JsonObject firstInterestPeriod = interestPeriods.getFirst().getAsJsonObject();
+        assertThat(firstInterestPeriod.get("fromDate").getAsString()).isEqualTo(expectedFromDate);
+        assertThat(firstInterestPeriod.get("dueDate").getAsString()).isEqualTo(expectedDueDate);
+        assertThat(firstInterestPeriod.get("creditedPrincipal").getAsBigDecimal()
+                .add(firstInterestPeriod.get("creditedInterest").getAsBigDecimal())).as("Loan %s credited boundary amounts", loanId)
+                .isPositive();
+        final List<JsonObject> corrections = model.getAsJsonArray("overdueCorrections").asList().stream().map(JsonElement::getAsJsonObject)
+                .toList();
+        assertThat(corrections).as("Loan %s overdue corrections on credited period due date", loanId)
+                .anySatisfy((final JsonObject correction) -> {
+                    assertThat(correction.get("correctionDate").getAsString()).isEqualTo(expectedDueDate);
+                    assertThat(correction.get("affectedRpDueDate").getAsString()).isEqualTo(expectedDueDate);
+                    assertThat(correction.get("amount").getAsBigDecimal()).isPositive();
+                });
+        checkOverdueCorrectionsThrough(corrections, maturity);
+    }
+
+    private void checkOverdueCorrectionsThrough(final List<JsonObject> corrections, final LocalDate maturity) {
+        final long loanId = currentLoanId();
+        assertThat(corrections).as("Loan %s overdue correction at maturity", loanId).anySatisfy((final JsonObject correction) -> {
+            assertThat(correction.get("correctionDate").getAsString()).isEqualTo(maturity.toString());
+            assertThat(correction.get("affectedRpDueDate").getAsString()).isEqualTo(maturity.toString());
+            assertThat(correction.get("amount").getAsBigDecimal()).isNotZero();
+        }).allSatisfy((final JsonObject correction) -> {
+            assertThat(LocalDate.parse(correction.get("correctionDate").getAsString())).isBeforeOrEqualTo(maturity);
+            assertThat(LocalDate.parse(correction.get("affectedRpDueDate").getAsString())).isBeforeOrEqualTo(maturity);
+        });
+    }
+
+    private long currentLoanId() {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        return loanResponse.getLoanId();
+    }
+
+    private JsonObject savedInterestModel() {
+        final long loanId = currentLoanId();
+        final String jsonModel = testJdbcTemplate.queryForObject("SELECT json_model FROM m_loan_progressive_model WHERE loan_id = ?",
+                String.class, loanId);
+        assertThat(jsonModel).as("Loan %s persisted interest model", loanId).isNotBlank();
+        return JsonParser.parseString(jsonModel).getAsJsonObject();
+    }
+
+    @After(value = "@ProgressiveLoanBackdatedPeriodicAccrual", order = Integer.MAX_VALUE)
+    public void undoRememberedLoanDisbursements() {
+        final List<Long> loanIds = testContext().get().entrySet().stream()
+                .filter(entry -> entry.getKey().startsWith(REMEMBERED_LOAN_PREFIX))
+                .map(entry -> ((PostLoansResponse) entry.getValue()).getLoanId()).distinct().toList();
+        final IllegalStateException cleanupFailure = new IllegalStateException("Unable to undo disbursements of remembered loans");
+        loanIds.forEach((final Long loanId) -> {
+            try {
+                final GetLoansLoanIdResponse loanDetails = ok(
+                        () -> fineractClient.loans().retrieveOneLoan(loanId, Map.of("staffInSelectedOfficeOnly", "false")));
+                if (loanDetails.getStatus().getId().intValue() == LoanStatus.ACTIVE.getValue()) {
+                    final PostLoansLoanIdRequest undoDisbursalRequest = new PostLoansLoanIdRequest().note("");
+                    ok(() -> fineractClient.loans().handleCommandsLoan(loanId, undoDisbursalRequest, Map.of("command", "undodisbursal")));
+                }
+            } catch (final RuntimeException | AssertionError exception) {
+                log.error("Failed to clean up remembered loan {}", loanId, exception);
+                cleanupFailure.addSuppressed(new IllegalStateException("Loan " + loanId, exception));
+            }
+        });
+        if (cleanupFailure.getSuppressed().length > 0) {
+            throw cleanupFailure;
+        }
     }
 
     @When("Admin creates a new Loan")
@@ -401,6 +596,21 @@ public class LoanStepDef extends AbstractStepDef {
     public void createTransactionWithAutoIdempotencyKeyAndWithInterestRefundCalculationFlagProvided(final String transactionTypeInput,
             final String transactionPaymentType, final String transactionDate, final double transactionAmount,
             final boolean interestRefundCalculation) throws IOException {
+        createTransactionWithAutoIdempotencyKeyAndRefundCalculationFlag(transactionTypeInput, transactionPaymentType, transactionDate,
+                transactionAmount, request -> request.interestRefundCalculation(interestRefundCalculation));
+    }
+
+    @When("Customer makes {string} transaction with {string} payment type on {string} with {double} EUR transaction amount and system-generated Idempotency key and feeRefundCalculation {booleanValue}")
+    public void createTransactionWithAutoIdempotencyKeyAndWithFeeRefundCalculationFlagProvided(final String transactionTypeInput,
+            final String transactionPaymentType, final String transactionDate, final double transactionAmount,
+            final boolean feeRefundCalculation) throws IOException {
+        createTransactionWithAutoIdempotencyKeyAndRefundCalculationFlag(transactionTypeInput, transactionPaymentType, transactionDate,
+                transactionAmount, request -> request.feeRefundCalculation(feeRefundCalculation));
+    }
+
+    private void createTransactionWithAutoIdempotencyKeyAndRefundCalculationFlag(final String transactionTypeInput,
+            final String transactionPaymentType, final String transactionDate, final double transactionAmount,
+            final UnaryOperator<PostLoansLoanIdTransactionsRequest> refundCalculationFlag) throws IOException {
         eventStore.reset();
         final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
         assert loanResponse != null;
@@ -411,9 +621,9 @@ public class LoanStepDef extends AbstractStepDef {
         final DefaultPaymentType paymentType = DefaultPaymentType.valueOf(transactionPaymentType);
         final Long paymentTypeValue = paymentTypeResolver.resolve(paymentType);
 
-        final PostLoansLoanIdTransactionsRequest paymentTransactionRequest = loanRequestFactory.defaultPaymentTransactionRequest()
-                .transactionDate(transactionDate).transactionAmount(transactionAmount).paymentTypeId(paymentTypeValue)
-                .interestRefundCalculation(interestRefundCalculation);
+        final PostLoansLoanIdTransactionsRequest paymentTransactionRequest = refundCalculationFlag
+                .apply(loanRequestFactory.defaultPaymentTransactionRequest().transactionDate(transactionDate)
+                        .transactionAmount(transactionAmount).paymentTypeId(paymentTypeValue));
 
         final ApiResponse<PostLoansLoanIdTransactionsResponse> paymentTransactionApiResponse = ok(() -> fineractClient.loanTransactions()
                 .handleCommandsLoanTransactionWithHttpInfo(loanId, paymentTransactionRequest, transactionTypeValue, Map.of()));
@@ -1509,6 +1719,19 @@ public class LoanStepDef extends AbstractStepDef {
         testContext().set(TestContextKey.LOAN_MODIFY_RESPONSE, responseMod);
     }
 
+    @When("Admin modifies the loan resending its existing charges")
+    public void modifyLoanResendingExistingCharges() {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final Long loanId = loanResponse.getLoanId();
+        final GetLoansLoanIdResponse loanDetails = ok(() -> fineractClient.loans().retrieveOneLoan(loanId,
+                Map.of("staffInSelectedOfficeOnly", "false", "associations", "charges")));
+        assertThat(loanDetails.getCharges()).as("loan charges").isNotEmpty();
+
+        final PutLoansLoanIdResponse responseMod = ok(
+                () -> fineractClient.loans().updateLoanApplication(loanId, modifyLoanRequestWithExistingCharges(loanDetails), Map.of()));
+        testContext().set(TestContextKey.LOAN_MODIFY_RESPONSE, responseMod);
+    }
+
     private PutLoansLoanIdRequest modifyLoanRequestWithExistingCharges(final GetLoansLoanIdResponse loanDetails) {
         final PutLoansLoanIdRequest putLoansLoanIdRequest = new PutLoansLoanIdRequest()//
                 .productId(loanDetails.getLoanProductId())//
@@ -1533,10 +1756,14 @@ public class LoanStepDef extends AbstractStepDef {
         final List<GetLoansLoanIdLoanChargeData> existingCharges = loanDetails.getCharges();
         if (existingCharges != null && !existingCharges.isEmpty()) {
             for (final GetLoansLoanIdLoanChargeData charge : existingCharges) {
-                putLoansLoanIdRequest.addChargesItem(new PutLoansLoanIdChargeData()//
+                final PutLoansLoanIdChargeData chargeData = new PutLoansLoanIdChargeData()//
                         .id(charge.getId())//
                         .chargeId(charge.getChargeId())//
-                        .dueDate(charge.getDueDate().format(FORMATTER)).amount(charge.getAmountOrPercentage()));
+                        .amount(charge.getAmountOrPercentage());
+                if (charge.getDueDate() != null) {
+                    chargeData.dueDate(FORMATTER.format(charge.getDueDate()));
+                }
+                putLoansLoanIdRequest.addChargesItem(chargeData);
             }
         }
         return putLoansLoanIdRequest;
@@ -1831,6 +2058,130 @@ public class LoanStepDef extends AbstractStepDef {
         eventCheckHelper.loanDisbursalTransactionEventCheck(loanDisburseResponse);
     }
 
+    @And("Admin successfully disburse the loan on {string} with {string} EUR transaction amount skipping down payment fee")
+    public void disburseLoanSkippingDownPaymentFee(String actualDisbursementDate, String transactionAmount) throws IOException {
+        PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        long loanId = loanResponse.getLoanId();
+
+        PostLoansLoanIdRequest disburseRequest = loanRequestFactory.defaultLoanDisburseRequest()
+                .actualDisbursementDate(actualDisbursementDate).transactionAmount(new BigDecimal(transactionAmount))
+                .skipDownPaymentFee(true);
+
+        performLoanDisbursementAndVerifyStatus(loanId, disburseRequest);
+    }
+
+    @And("Admin successfully disburse the loan on {string} with {string} EUR transaction amount and {string} EUR down payment fee amount")
+    public void disburseLoanWithDownPaymentFeeAmount(final String actualDisbursementDate, final String transactionAmount,
+            final String downPaymentFeeAmount) throws IOException {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanResponse.getLoanId();
+
+        final PostLoansLoanIdRequest disburseRequest = loanRequestFactory.defaultLoanDisburseRequest()
+                .actualDisbursementDate(actualDisbursementDate).transactionAmount(new BigDecimal(transactionAmount))
+                .downPaymentFeeAmount(new BigDecimal(downPaymentFeeAmount));
+
+        performLoanDisbursementAndVerifyStatus(loanId, disburseRequest);
+    }
+
+    @Then("Admin fails to disburse the loan on {string} with {string} EUR transaction amount and {string} EUR down payment fee amount and got an error {string}")
+    public void disburseLoanWithDownPaymentFeeAmountFailure(final String actualDisbursementDate, final String transactionAmount,
+            final String downPaymentFeeAmount, final String errorMessage) {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final PostLoansLoanIdRequest disburseRequest = loanRequestFactory.defaultLoanDisburseRequest()
+                .actualDisbursementDate(actualDisbursementDate).transactionAmount(new BigDecimal(transactionAmount))
+                .downPaymentFeeAmount(new BigDecimal(downPaymentFeeAmount));
+
+        validateDisburseLoanWithInvalidDataFailure(loanResponse.getLoanId(), disburseRequest, 400, errorMessage);
+    }
+
+    @Then("Admin fails to disburse the loan on {string} with {string} EUR transaction amount and {string} EUR down payment fee amount skipping down payment fee and got an error {string}")
+    public void disburseLoanWithDownPaymentFeeAmountSkippingDownPaymentFeeFailure(final String actualDisbursementDate,
+            final String transactionAmount, final String downPaymentFeeAmount, final String errorMessage) {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final PostLoansLoanIdRequest disburseRequest = loanRequestFactory.defaultLoanDisburseRequest()
+                .actualDisbursementDate(actualDisbursementDate).transactionAmount(new BigDecimal(transactionAmount))
+                .downPaymentFeeAmount(new BigDecimal(downPaymentFeeAmount)).skipDownPaymentFee(true);
+
+        validateDisburseLoanWithInvalidDataFailure(loanResponse.getLoanId(), disburseRequest, 400, errorMessage);
+    }
+
+    @Then("Admin fails to disburse all expected tranches of the loan on {string} with {string} EUR down payment fee amount and got an error {string}")
+    public void disburseAllExpectedTranchesWithDownPaymentFeeAmountFailure(final String actualDisbursementDate,
+            final String downPaymentFeeAmount, final String errorMessage) {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final PostLoansLoanIdRequest disburseRequest = loanRequestFactory.defaultLoanDisburseRequest()
+                .actualDisbursementDate(actualDisbursementDate).transactionAmount(null)
+                .downPaymentFeeAmount(new BigDecimal(downPaymentFeeAmount));
+
+        validateDisburseLoanWithInvalidDataFailure(loanResponse.getLoanId(), disburseRequest, 400, errorMessage);
+    }
+
+    @When("Admin modifies the loan resending its expected disbursement details and charges")
+    public void modifyLoanResendingExpectedDisbursementDetailsAndCharges() throws IOException {
+        modifyLoanResendingExpectedDisbursementDetails(null);
+    }
+
+    @When("Admin modifies the loan resending its charges and moving the expected disbursement date of its last tranche to {string}")
+    public void modifyLoanMovingLastTrancheExpectedDisbursementDate(final String newExpectedDisbursementDate) throws IOException {
+        modifyLoanResendingExpectedDisbursementDetails(newExpectedDisbursementDate);
+    }
+
+    private void modifyLoanResendingExpectedDisbursementDetails(final String lastTrancheNewExpectedDisbursementDate) throws IOException {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        assertNotNull(loanResponse);
+        final long loanId = loanResponse.getLoanId();
+        // "all" is needed: disbursementDetails are only returned with the multiDisburseDetails/all association
+        final GetLoansLoanIdResponse loanDetails = ok(() -> fineractClient.loans().retrieveOneLoan(loanId,
+                Map.of("staffInSelectedOfficeOnly", "false", "associations", "all", "exclude", "guarantors,futureSchedule")));
+        assertNotNull(loanDetails.getDisbursementDetails());
+
+        // Mirrors the UI "modify loan application" request: every existing expected tranche is resent with its id.
+        final List<GetLoansLoanIdDisbursementDetails> details = loanDetails.getDisbursementDetails().stream()
+                .sorted(Comparator.comparing(GetLoansLoanIdDisbursementDetails::getExpectedDisbursementDate)).toList();
+        final List<PutLoansLoanIdDisbursementData> disbursementData = new ArrayList<>();
+        for (int i = 0; i < details.size(); i++) {
+            final GetLoansLoanIdDisbursementDetails detail = details.get(i);
+            final boolean moveThisTranche = lastTrancheNewExpectedDisbursementDate != null && i == details.size() - 1;
+            disbursementData.add(new PutLoansLoanIdDisbursementData().id(detail.getId()).expectedDisbursementDate(
+                    moveThisTranche ? lastTrancheNewExpectedDisbursementDate : FORMATTER.format(detail.getExpectedDisbursementDate()))
+                    .principal(detail.getPrincipal()));
+        }
+        // The loan GET lists a down payment fee once per tranche; the application carries each charge definition once.
+        final Map<Long, PutLoansLoanIdChargeData> chargesByDefinition = new LinkedHashMap<>();
+        if (loanDetails.getCharges() != null) {
+            loanDetails.getCharges().forEach(charge -> chargesByDefinition.putIfAbsent(charge.getChargeId(),
+                    new PutLoansLoanIdChargeData().chargeId(charge.getChargeId()).amount(charge.getAmountOrPercentage())));
+        }
+        final List<PutLoansLoanIdChargeData> charges = new ArrayList<>(chargesByDefinition.values());
+
+        final PutLoansLoanIdRequest modifyRequest = new PutLoansLoanIdRequest()//
+                .productId(loanDetails.getLoanProductId())//
+                .clientId(loanDetails.getClientId())//
+                .loanType("individual")//
+                .principal(loanDetails.getPrincipal().longValue())//
+                .loanTermFrequency(loanDetails.getTermFrequency())//
+                .loanTermFrequencyType(loanDetails.getTermPeriodFrequencyType().getId().intValue())//
+                .numberOfRepayments(loanDetails.getNumberOfRepayments())//
+                .repaymentEvery(loanDetails.getRepaymentEvery())//
+                .repaymentFrequencyType(loanDetails.getRepaymentFrequencyType().getId().intValue())//
+                .interestRatePerPeriod(loanDetails.getInterestRatePerPeriod())//
+                .amortizationType(loanDetails.getAmortizationType().getId().intValue())//
+                .interestType(loanDetails.getInterestType().getId().intValue())//
+                .interestCalculationPeriodType(loanDetails.getInterestCalculationPeriodType().getId().intValue())//
+                .transactionProcessingStrategyCode(loanDetails.getTransactionProcessingStrategyCode())//
+                .expectedDisbursementDate(FORMATTER.format(loanDetails.getTimeline().getExpectedDisbursementDate()))//
+                .submittedOnDate(FORMATTER.format(loanDetails.getTimeline().getSubmittedOnDate()))//
+                .maxOutstandingLoanBalance(10000L)//
+                .disbursementData(disbursementData)//
+                .charges(charges)//
+                .dateFormat(DATE_FORMAT)//
+                .locale("en");
+
+        final PutLoansLoanIdResponse modifyResponse = ok(
+                () -> fineractClient.loans().updateLoanApplication(loanId, modifyRequest, Map.of()));
+        testContext().set(TestContextKey.LOAN_MODIFY_RESPONSE, modifyResponse);
+    }
+
     @And("Admin successfully disburse the loan on {string} with {string} EUR transaction amount and {string} fixed emi amount")
     public void disburseLoanWithFixedEmiAmount(final String actualDisbursementDate, final String transactionAmount,
             final String fixedEmiAmount) throws IOException {
@@ -2023,6 +2374,15 @@ public class LoanStepDef extends AbstractStepDef {
                 .isEqualTo(loanId).extractingData(LoanTransactionDataV1::getId).isEqualTo(chargeOffResponse.getResourceId());
     }
 
+    @When("Admin forecloses the loan on {string}")
+    public void forecloseLoan(final String transactionDate) {
+        final PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanResponse.getLoanId();
+        final PostLoansLoanIdTransactionsRequest request = new PostLoansLoanIdTransactionsRequest().transactionDate(transactionDate)
+                .dateFormat(DATE_FORMAT).locale(DEFAULT_LOCALE);
+        ok(() -> fineractClient.loanTransactions().handleCommandsLoanTransaction(loanId, request, Map.of("command", "foreclosure")));
+    }
+
     @Then("Backdated charge-off on a date {string} is forbidden")
     public void chargeOffBackdatedForbidden(String transactionDate) {
         PostLoansResponse loanResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
@@ -2196,6 +2556,78 @@ public class LoanStepDef extends AbstractStepDef {
                 .isEqualTo(totalInterestOutstandingExpected);
     }
 
+    @Then("Loan has {double} principal paid and {double} principal adjustments amount")
+    public void loanPrincipalPaidAndAdjustments(double principalPaidExpected, double principalAdjustmentsExpected) {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanCreateResponse.getLoanId();
+
+        final GetLoansLoanIdResponse loanDetailsResponse = ok(
+                () -> fineractClient.loans().retrieveOneLoan(loanId, Map.of("staffInSelectedOfficeOnly", "false")));
+
+        assertThat(loanDetailsResponse.getSummary().getPrincipalPaid().doubleValue()).as("Wrong principal paid in the loan summary")
+                .isEqualTo(principalPaidExpected);
+        assertThat(loanDetailsResponse.getSummary().getPrincipalAdjustments().doubleValue())
+                .as("Wrong principal adjustments in the loan summary").isEqualTo(principalAdjustmentsExpected);
+    }
+
+    private static final Map<String, Function<GetLoansLoanIdSummary, BigDecimal>> LOAN_SUMMARY_FIELDS = Map.ofEntries(
+            Map.entry("Principal disbursed", GetLoansLoanIdSummary::getPrincipalDisbursed),
+            Map.entry("Principal paid", GetLoansLoanIdSummary::getPrincipalPaid),
+            Map.entry("Principal adjustments", GetLoansLoanIdSummary::getPrincipalAdjustments),
+            Map.entry("Principal outstanding", GetLoansLoanIdSummary::getPrincipalOutstanding),
+            Map.entry("Interest charged", GetLoansLoanIdSummary::getInterestCharged),
+            Map.entry("Interest paid", GetLoansLoanIdSummary::getInterestPaid),
+            Map.entry("Interest outstanding", GetLoansLoanIdSummary::getInterestOutstanding),
+            Map.entry("Fees charged", GetLoansLoanIdSummary::getFeeChargesCharged),
+            Map.entry("Fees paid", GetLoansLoanIdSummary::getFeeChargesPaid),
+            Map.entry("Fees waived", GetLoansLoanIdSummary::getFeeChargesWaived),
+            Map.entry("Fees outstanding", GetLoansLoanIdSummary::getFeeChargesOutstanding),
+            Map.entry("Penalties charged", GetLoansLoanIdSummary::getPenaltyChargesCharged),
+            Map.entry("Penalties paid", GetLoansLoanIdSummary::getPenaltyChargesPaid),
+            Map.entry("Penalties outstanding", GetLoansLoanIdSummary::getPenaltyChargesOutstanding),
+            Map.entry("Total repayment", GetLoansLoanIdSummary::getTotalRepayment),
+            Map.entry("Total outstanding", GetLoansLoanIdSummary::getTotalOutstanding));
+
+    @Then("Loan summary has the following data:")
+    public void loanSummaryHasData(final DataTable table) {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanCreateResponse.getLoanId();
+
+        final GetLoansLoanIdResponse loanDetailsResponse = ok(
+                () -> fineractClient.loans().retrieveOneLoan(loanId, Map.of("staffInSelectedOfficeOnly", "false")));
+        final GetLoansLoanIdSummary summary = loanDetailsResponse.getSummary();
+        assertThat(summary).as("Loan %s has no summary", loanId).isNotNull();
+
+        final List<String> header = table.row(0);
+        final List<String> expected = table.row(1);
+        final SoftAssertions softly = new SoftAssertions();
+        for (int i = 0; i < header.size(); i++) {
+            final Function<GetLoansLoanIdSummary, BigDecimal> field = LOAN_SUMMARY_FIELDS.get(header.get(i));
+            assertThat(field).as("Unknown loan summary column: %s", header.get(i)).isNotNull();
+            final BigDecimal actual = field.apply(summary);
+            softly.assertThat(actual == null ? 0.0 : actual.doubleValue()).as("Wrong %s in the summary of loan %s", header.get(i), loanId)
+                    .isEqualTo(Double.parseDouble(expected.get(i)));
+        }
+        softly.assertAll();
+    }
+
+    @Then("Loan Repayment schedule periods do not overlap")
+    public void loanRepaymentSchedulePeriodsDoNotOverlap() {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanCreateResponse.getLoanId();
+
+        final GetLoansLoanIdResponse loanDetailsResponse = ok(() -> fineractClient.loans().retrieveOneLoan(loanId,
+                Map.of("staffInSelectedOfficeOnly", "false", "associations", "repaymentSchedule")));
+        final List<GetLoansLoanIdRepaymentPeriod> periods = loanDetailsResponse.getRepaymentSchedule().getPeriods().stream()
+                .filter(p -> p.getPeriod() != null && !Boolean.TRUE.equals(p.getDownPaymentPeriod())).toList();
+        for (int i = 1; i < periods.size(); i++) {
+            final GetLoansLoanIdRepaymentPeriod previous = periods.get(i - 1);
+            final GetLoansLoanIdRepaymentPeriod current = periods.get(i);
+            assertThat(current.getFromDate()).as("Installment %s of loan %s does not start when installment %s ends", current.getPeriod(),
+                    loanId, previous.getPeriod()).isEqualTo(previous.getDueDate());
+        }
+    }
+
     @Then("Loan has {double} total unpaid payable due interest")
     public void loanTotalUnpaidPayableDueInterest(double totalUnpaidPayableDueInterestExpected) {
         PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
@@ -2239,6 +2671,23 @@ public class LoanStepDef extends AbstractStepDef {
                 .isEqualTo(totalOverpaidExpected);
     }
 
+    @Then("Loan has {double} total overpaid amount")
+    public void loanTotalOverpaid(double totalOverpaidExpected) {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanCreateResponse.getLoanId();
+
+        final GetLoansLoanIdResponse loanDetailsResponse = ok(
+                () -> fineractClient.loans().retrieveOneLoan(loanId, Map.of("staffInSelectedOfficeOnly", "false")));
+        testContext().set(TestContextKey.LOAN_RESPONSE, loanDetailsResponse);
+
+        // Loan API omits `totalOverpaid` when the loan has no overpayment
+        final double totalOverpaidActual = Optional.ofNullable(loanDetailsResponse.getTotalOverpaid()).map(BigDecimal::doubleValue)
+                .orElse(0.0);
+        assertThat(totalOverpaidActual)
+                .as(ErrorMessageHelper.wrongAmountInTransactionsOverpayment(totalOverpaidActual, totalOverpaidExpected))
+                .isEqualTo(totalOverpaidExpected);
+    }
+
     @Then("Loan has {double} total overdue amount")
     public void loanOverdue(double totalOverdueExpected) {
         PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
@@ -2251,6 +2700,138 @@ public class LoanStepDef extends AbstractStepDef {
         Double totalOverdueActual = loanDetailsResponse.getSummary().getTotalOverdue().doubleValue();
         assertThat(totalOverdueActual).as(ErrorMessageHelper.wrongAmountInTotalOverdue(totalOverdueActual, totalOverdueExpected))
                 .isEqualTo(totalOverdueExpected);
+    }
+
+    @Then("Loan has {double} total fee refund amount")
+    public void loanTotalFeeRefund(final double totalFeeRefundExpected) {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        assert loanCreateResponse != null;
+        final long loanId = loanCreateResponse.getLoanId();
+
+        final GetLoansLoanIdResponse loanDetailsResponse = ok(
+                () -> fineractClient.loans().retrieveOneLoan(loanId, Map.of("staffInSelectedOfficeOnly", "false")));
+        testContext().set(TestContextKey.LOAN_RESPONSE, loanDetailsResponse);
+
+        // summary is not returned for a loan that is not disbursed (e.g. after undo disbursal)
+        final GetLoansLoanIdSummary summary = Objects.requireNonNull(loanDetailsResponse).getSummary();
+        final BigDecimal totalFeeRefund = summary == null ? null : summary.getTotalFeeRefund();
+        final double totalFeeRefundActual = totalFeeRefund == null ? 0.0 : totalFeeRefund.doubleValue();
+        assertThat(totalFeeRefundActual)
+                .as("Wrong totalFeeRefund in loan summary. Actual: %s, expected: %s", totalFeeRefundActual, totalFeeRefundExpected)
+                .isEqualTo(totalFeeRefundExpected);
+    }
+
+    @Then("LoanTransactionFeeRefundPostBusinessEvent is raised on {string}")
+    public void checkLoanTransactionFeeRefundPostBusinessEvent(final String date) {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        final long loanId = loanCreateResponse.getLoanId();
+
+        final GetLoansLoanIdResponse loanDetailsResponse = ok(() -> fineractClient.loans().retrieveOneLoan(loanId,
+                Map.of("staffInSelectedOfficeOnly", "false", "associations", "transactions")));
+        final Long feeRefundTransactionId = loanDetailsResponse.getTransactions().stream()
+                .filter(t -> date.equals(FORMATTER.format(t.getDate())) && "loanTransactionType.feeRefund".equals(t.getType().getCode())
+                        && !Boolean.TRUE.equals(t.getManuallyReversed()))
+                .reduce((first, second) -> second)
+                .orElseThrow(() -> new IllegalStateException(String.format("No Fee Refund transaction found on %s", date))).getId();
+
+        eventAssertion.assertEventRaised(LoanTransactionFeeRefundPostEvent.class, feeRefundTransactionId);
+    }
+
+    @When("Admin manually adds Fee Refund for {string} transaction made on {string} with {double} EUR fee refund amount")
+    public void addFeeRefundTransactionManually(final String transactionType, final String transactionDate, final double amount) {
+        final long loanId = createdLoanId();
+        final Long refundId = eventCheckHelper.findNthTransaction("1", transactionType, transactionDate, loanId).getId();
+        addFeeRefundTransaction(loanId, () -> fineractClient.loanTransactions().adjustLoanTransaction(loanId, refundId,
+                manualFeeRefundRequest(amount), Map.of("command", "fee-refund")));
+    }
+
+    @When("Admin manually adds Fee Refund by loan external id for {string} transaction made on {string} with {double} EUR fee refund amount")
+    public void addFeeRefundTransactionManuallyByLoanExternalId(final String transactionType, final String transactionDate,
+            final double amount) {
+        final long loanId = createdLoanId();
+        final Long refundId = eventCheckHelper.findNthTransaction("1", transactionType, transactionDate, loanId).getId();
+        final String loanExternalId = loanExternalId(loanId);
+        addFeeRefundTransaction(loanId, () -> fineractClient.loanTransactions().adjustLoanTransactionByLoanExternalId(loanExternalId,
+                refundId, manualFeeRefundRequest(amount), Map.of("command", "fee-refund")));
+    }
+
+    @Then("Admin fails to add Fee Refund for {string} transaction made on {string} with {double} EUR fee refund amount due to a validation error:")
+    public void addFeeRefundTransactionManuallyFails(final String transactionType, final String transactionDate, final double amount,
+            final DataTable table) {
+        final long loanId = createdLoanId();
+        final Long transactionId = eventCheckHelper.findNthTransaction("1", transactionType, transactionDate, loanId).getId();
+
+        final CallFailedRuntimeException exception = fail(() -> fineractClient.loanTransactions().adjustLoanTransaction(loanId,
+                transactionId, manualFeeRefundRequest(amount), Map.of("command", "fee-refund")));
+
+        final List<List<String>> data = table.asLists();
+        final int httpCodeExpected = Integer.parseInt(data.get(0).get(1));
+        final String errorMessageExpected = data.get(1).get(1);
+        assertThat(exception.getStatus()).as(ErrorMessageHelper.wrongErrorCode(exception.getStatus(), httpCodeExpected))
+                .isEqualTo(httpCodeExpected);
+        assertThat(exception.getDeveloperMessage())
+                .as(ErrorMessageHelper.wrongErrorMessage(exception.getDeveloperMessage(), errorMessageExpected))
+                .contains(errorMessageExpected);
+    }
+
+    @Then("Fee Refund template for {string} transaction made on {string} has {double} EUR amount")
+    public void checkFeeRefundTemplate(final String transactionType, final String transactionDate, final double amountExpected) {
+        final long loanId = createdLoanId();
+        final Long refundId = eventCheckHelper.findNthTransaction("1", transactionType, transactionDate, loanId).getId();
+        assertFeeRefundTemplate(ok(() -> fineractClient.loanTransactions().retrieveTemplateLoanTransaction(loanId,
+                Map.of("command", "fee-refund", "transactionId", refundId))), transactionDate, amountExpected);
+    }
+
+    @Then("Fee Refund template by loan external id for {string} transaction made on {string} has {double} EUR amount")
+    public void checkFeeRefundTemplateByLoanExternalId(final String transactionType, final String transactionDate,
+            final double amountExpected) {
+        final long loanId = createdLoanId();
+        final Long refundId = eventCheckHelper.findNthTransaction("1", transactionType, transactionDate, loanId).getId();
+        final String loanExternalId = loanExternalId(loanId);
+        assertFeeRefundTemplate(ok(() -> fineractClient.loanTransactions().retrieveTemplateLoanTransactionByLoanExternalId(loanExternalId,
+                Map.of("command", "fee-refund", "transactionId", refundId))), transactionDate, amountExpected);
+    }
+
+    @Then("{string} transaction made on {string} has feeRefundCalculation {string}")
+    public void checkFeeRefundCalculation(final String transactionType, final String transactionDate, final String feeRefundCalculation) {
+        final Boolean feeRefundCalculationExpected = "null".equals(feeRefundCalculation) ? null : Boolean.valueOf(feeRefundCalculation);
+        final GetLoansLoanIdTransactions refund = eventCheckHelper.findNthTransaction("1", transactionType, transactionDate,
+                createdLoanId());
+        assertThat(refund.getFeeRefundCalculation()).as("Wrong feeRefundCalculation of %s on %s", transactionType, transactionDate)
+                .isEqualTo(feeRefundCalculationExpected);
+    }
+
+    private long createdLoanId() {
+        final PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        return Objects.requireNonNull(loanCreateResponse).getLoanId();
+    }
+
+    private String loanExternalId(final long loanId) {
+        final String loanExternalId = ok(() -> fineractClient.loans().retrieveOneLoan(loanId, Map.of())).getExternalId();
+        assertThat(loanExternalId).as("Loan %s has no external id", loanId).isNotNull();
+        return loanExternalId;
+    }
+
+    private PostLoansLoanIdTransactionsTransactionIdRequest manualFeeRefundRequest(final double amount) {
+        return new PostLoansLoanIdTransactionsTransactionIdRequest().dateFormat(DATE_FORMAT).locale(LOCALE_EN).transactionAmount(amount)
+                .paymentTypeId(paymentTypeResolver.resolve(DefaultPaymentType.AUTOPAY)).externalId("EXT-FEE-REF-" + UUID.randomUUID())
+                .note("");
+    }
+
+    private void addFeeRefundTransaction(final long loanId, final Supplier<PostLoansLoanIdTransactionsResponse> feeRefundCall) {
+        eventStore.reset();
+        final PostLoansLoanIdTransactionsResponse feeRefundResponse = ok(feeRefundCall);
+        eventCheckHelper.transactionEventCheck(feeRefundResponse, TransactionType.FEE_REFUND, null);
+        eventCheckHelper.loanBalanceChangedEventCheck(loanId);
+    }
+
+    private void assertFeeRefundTemplate(final GetLoansLoanIdTransactionsTemplateResponse template, final String transactionDate,
+            final double amountExpected) {
+        assertThat(template.getType().getCode()).isEqualTo("loanTransactionType.feeRefund");
+        assertThat(FORMATTER.format(template.getDate())).isEqualTo(transactionDate);
+        assertThat(template.getAmount()).isEqualTo(amountExpected);
+        assertThat(template.getCurrency().getCode()).isEqualTo("EUR");
+        assertThat(template.getPaymentTypeOptions()).isNotEmpty();
     }
 
     @Then("Loan has {double} total interest overdue amount")
@@ -2654,11 +3235,20 @@ public class LoanStepDef extends AbstractStepDef {
         final LocalDate latestAllowedDate = LocalDate.parse(dateLimit, FORMATTER);
         final String transactionTypeCode = "loanTransactionType." + StringUtils.uncapitalize(transactionTypeValue.replace(" ", ""));
 
-        final GetLoansLoanIdTransactionsResponse transactionsResponse = ok(() -> fineractClient.loanTransactions()
-                .retrieveTransactionsByLoanId(loanId, Map.<String, Object>of("page", 0, "size", 200), Map.of()));
-        assert transactionsResponse != null && transactionsResponse.getContent() != null;
+        // A page has at most 100 transactions, thus read all the pages.
+        final List<GetLoansLoanIdTransactionsTransactionIdResponse> transactions = new ArrayList<>();
+        List<GetLoansLoanIdTransactionsTransactionIdResponse> pageContent;
+        int page = 0;
+        do {
+            final int pageNumber = page++;
+            final GetLoansLoanIdTransactionsResponse transactionsResponse = ok(() -> fineractClient.loanTransactions()
+                    .retrieveTransactionsByLoanId(loanId, Map.<String, Object>of("page", pageNumber, "size", 100), Map.of()));
+            assert transactionsResponse != null && transactionsResponse.getContent() != null;
+            pageContent = transactionsResponse.getContent();
+            transactions.addAll(pageContent);
+        } while (pageContent.size() == 100);
 
-        final List<String> offendingTransactions = transactionsResponse.getContent().stream()
+        final List<String> offendingTransactions = transactions.stream()
                 .filter(t -> t.getType() != null && transactionTypeCode.equals(t.getType().getCode()))
                 .filter(t -> t.getDate() != null && t.getDate().isAfter(latestAllowedDate))
                 .map(t -> "id=%s, date=%s, submittedOnDate=%s, reversed=%s".formatted(t.getId(), t.getDate(), t.getSubmittedOnDate(),
@@ -2713,6 +3303,24 @@ public class LoanStepDef extends AbstractStepDef {
             assertThat(containsExpectedValues)
                     .as(ErrorMessageHelper.wrongValueInLineInChargesTab(resourceId, i, actualValuesList, expectedValues)).isTrue();
         }
+    }
+
+    @Then("Loan Charges tab has exactly the following data:")
+    public void loanChargesTabCheckExact(DataTable table) {
+        PostLoansResponse loanCreateResponse = testContext().get(TestContextKey.LOAN_CREATE_RESPONSE);
+        long loanId = loanCreateResponse.getLoanId();
+
+        GetLoansLoanIdResponse loanDetailsResponse = ok(() -> fineractClient.loans().retrieveOneLoan(loanId,
+                Map.of("staffInSelectedOfficeOnly", "false", "associations", "charges")));
+        List<GetLoansLoanIdLoanChargeData> charges = loanDetailsResponse.getCharges() == null ? List.of()
+                : loanDetailsResponse.getCharges();
+        int expectedRows = table.asLists().size() - 1;
+        String actualCharges = charges.stream().map(c -> "%s due %s amount %s paid %s outstanding %s".formatted(c.getName(), c.getDueDate(),
+                c.getAmount(), c.getAmountPaid(), c.getAmountOutstanding())).toList().toString();
+        assertThat(charges.size()).as("Loan %s: Charges tab has %s charge(s) but %s expected. Actual: %s".formatted(loanId, charges.size(),
+                expectedRows, actualCharges)).isEqualTo(expectedRows);
+
+        loanChargesTabCheck(table);
     }
 
     private List<List<String>> getActualValuesList(List<GetLoansLoanIdLoanChargeData> charges, String paymentDueAtExpected,
@@ -3140,6 +3748,32 @@ public class LoanStepDef extends AbstractStepDef {
             testContext().set(TestContextKey.LOAN_TRANSACTION_RESPONSE, loanTransaction);
         } else {
             testContext().set(TestContextKey.LOAN_SECOND_TRANSACTION_RESPONSE, loanTransaction);
+        }
+    }
+
+    @Then("The stored {string}th transaction, retrieved by id, has the following data:")
+    public void storedLoanTransactionRetrievedByIdCheck(String nthTrnOrderNumber, DataTable table) {
+        GetLoansLoanIdTransactions storedTransaction = testContext().get(
+                nthTrnOrderNumber.equals("1") ? TestContextKey.LOAN_TRANSACTION_RESPONSE : TestContextKey.LOAN_SECOND_TRANSACTION_RESPONSE);
+        assertNotNull(storedTransaction);
+        // GET /loans/{id}/transactions/{id} also returns rows hidden from the loan transaction list (reversed by
+        // reverse-replay)
+        GetLoansLoanIdTransactionsTransactionIdResponse transaction = getLoanTransactionIdById(storedTransaction.getId());
+        Map<String, Double> actualValues = new LinkedHashMap<>();
+        actualValues.put("Amount", transaction.getAmount());
+        actualValues.put("Principal", transaction.getPrincipalPortion());
+        actualValues.put("Interest", transaction.getInterestPortion());
+        actualValues.put("Fees", transaction.getFeeChargesPortion());
+        String retrieved = "transaction %s (%s on %s) retrieved by id: %s".formatted(transaction.getId(), transaction.getType().getCode(),
+                transaction.getDate(), actualValues);
+
+        List<String> header = table.row(0);
+        List<String> expectedValues = table.row(1);
+        for (int i = 0; i < header.size(); i++) {
+            String column = header.get(i);
+            assertThat(actualValues).as("Unsupported column %s", column).containsKey(column);
+            Double actualValue = actualValues.get(column) == null ? 0.0 : actualValues.get(column);
+            assertThat(actualValue).as("Wrong %s of %s", column, retrieved).isEqualTo(Double.valueOf(expectedValues.get(i)));
         }
     }
 
@@ -3802,6 +4436,136 @@ public class LoanStepDef extends AbstractStepDef {
         assertThat(template.getDelinquencyBucketOptions()).isNotNull();
         final List<String> bucketNames = template.getDelinquencyBucketOptions().stream().map(DelinquencyBucketData::getName).toList();
         assertThat(bucketNames).doesNotContainAnyElementsOf(table.asList());
+    }
+
+    @Then("Loan Product template has creditAllocationStrategyOptions:")
+    public void verifyLoanProductTemplateCreditAllocationStrategyOptions(final DataTable table) {
+        final GetLoanProductsTemplateResponse template = ok(() -> fineractClient.loanProducts().retrieveTemplateLoanProduct(false));
+        assertThat(template.getCreditAllocationStrategyOptions()).isNotNull();
+        final List<List<String>> expectedOptions = table.asMaps().stream().map(row -> List.of(row.get("Code"), row.get("Value"))).toList();
+        final List<List<String>> actualOptions = template.getCreditAllocationStrategyOptions().stream()
+                .map(option -> List.of(option.getCode(), option.getValue())).toList();
+        assertThat(actualOptions).as("creditAllocationStrategyOptions").containsExactlyElementsOf(expectedOptions);
+    }
+
+    @Then("Loan Product {string} has the following credit allocation:")
+    public void verifyLoanProductCreditAllocation(final String loanProductName, final DataTable table) {
+        final Long loanProductId = resolveLoanProductId(loanProductName);
+        final GetLoanProductsProductIdResponse product = ok(
+                () -> fineractClient.loanProducts().retrieveOneLoanProductUniversal(loanProductId, Map.of()));
+        assertThat(product.getCreditAllocation()).as("creditAllocation of loan product %s", loanProductName).isNotNull();
+        final List<List<String>> expected = table.asMaps().stream().map(row -> List.of(row.get("Transaction type"),
+                row.get("Credit allocation strategy"), Objects.requireNonNullElse(row.get("Credit allocation order"), ""))).toList();
+        final List<List<String>> actual = product.getCreditAllocation().stream()
+                .map(creditAllocation -> List.of(creditAllocation.getTransactionType(), creditAllocation.getCreditAllocationStrategy(),
+                        creditAllocationOrderAsString(creditAllocation)))
+                .toList();
+        assertThat(actual).as("creditAllocation of loan product %s", loanProductName).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @Then("Admin failed to create a new Loan Product with {string} payment strategy, credit allocation strategy {string}, credit allocation order {string} and got an error {string}")
+    public void createLoanProductWithInvalidCreditAllocationFailed(final String paymentStrategy, final String creditAllocationStrategy,
+            final String creditAllocationOrder, final String errorMessage) {
+        final PostLoanProductsRequest request = loanProductsRequestFactory.defaultLoanProductsRequestLP2EmiWithCreditAllocation(
+                chargebackCreditAllocation(creditAllocationStrategy, creditAllocationOrder));
+        final TransactionProcessingStrategyCode strategyCode = TransactionProcessingStrategyCode.valueOf(paymentStrategy);
+        if (strategyCode != ADVANCED_PAYMENT_ALLOCATION) {
+            request.transactionProcessingStrategyCode(strategyCode.getValue())//
+                    .loanScheduleType("CUMULATIVE")//
+                    .paymentAllocation(null);
+        }
+        final CallFailedRuntimeException exception = fail(() -> fineractClient.loanProducts().createLoanProduct(request));
+        assertThat(exception.getStatus()).as(ErrorMessageHelper.incorrectExpectedValueInResponse()).isEqualTo(400);
+        assertThat(exception.getResponseBody()).contains(errorMessage);
+    }
+
+    @Given("Loan product {string} dedicated to this scenario exists with chargeback credit allocation strategy {string} and credit allocation order {string}")
+    public void ensureDedicatedCreditAllocationLoanProduct(final String loanProductName, final String creditAllocationStrategy,
+            final String creditAllocationOrder) {
+        ensureCreditAllocationLoanProduct(loanProductName, creditAllocationStrategy, creditAllocationOrder, false);
+    }
+
+    @When("Admin creates a new Loan Product {string} with chargeback credit allocation strategy {string}, credit allocation order {string} and interest recalculation {string}")
+    public void createCreditAllocationLoanProduct(final String loanProductName, final String creditAllocationStrategy,
+            final String creditAllocationOrder, final String interestRecalculation) {
+        ensureCreditAllocationLoanProduct(loanProductName, creditAllocationStrategy, creditAllocationOrder,
+                Boolean.parseBoolean(interestRecalculation));
+    }
+
+    private void ensureCreditAllocationLoanProduct(final String loanProductName, final String creditAllocationStrategy,
+            final String creditAllocationOrder, final boolean interestRecalculation) {
+        if (findLoanProductIdByName(loanProductName).isPresent()) {
+            updateLoanProductChargebackCreditAllocation(loanProductName, creditAllocationStrategy, creditAllocationOrder);
+            return;
+        }
+        final PostLoanProductsRequest request = loanProductsRequestFactory
+                .defaultLoanProductsRequestLP2EmiWithCreditAllocation(
+                        chargebackCreditAllocation(creditAllocationStrategy, creditAllocationOrder))//
+                .name(loanProductName);
+        if (interestRecalculation) {
+            request.isInterestRecalculationEnabled(true)//
+                    .preClosureInterestCalculationStrategy(1)//
+                    .rescheduleStrategyMethod(4)//
+                    .interestRecalculationCompoundingMethod(0)//
+                    .recalculationRestFrequencyType(2)//
+                    .recalculationRestFrequencyInterval(1);
+        }
+        ok(() -> fineractClient.loanProducts().createLoanProduct(request));
+    }
+
+    @Given("Loan product {string} dedicated to this scenario exists with interest recalculation and overdueDaysForNPA {int}")
+    public void ensureDedicatedNpaLoanProduct(final String loanProductName, final Integer overdueDaysForNPA) {
+        final Optional<Long> existingId = findLoanProductIdByName(loanProductName);
+        if (existingId.isPresent()) {
+            final PutLoanProductsProductIdRequest updateRequest = new PutLoanProductsProductIdRequest()//
+                    .locale(LOCALE_EN)//
+                    .overdueDaysForNPA(overdueDaysForNPA);
+            ok(() -> fineractClient.loanProducts().updateLoanProduct(existingId.get(), updateRequest));
+            return;
+        }
+        final PostLoanProductsRequest request = loanProductsRequestFactory
+                .defaultLoanProductsRequestLP2InterestRecalculationDailyTillPreClose()//
+                .name(loanProductName)//
+                .overdueDaysForNPA(overdueDaysForNPA);
+        ok(() -> fineractClient.loanProducts().createLoanProduct(request));
+    }
+
+    @When("Admin updates {string} loan product chargeback credit allocation to strategy {string} and credit allocation order {string}")
+    public void updateLoanProductChargebackCreditAllocation(final String loanProductName, final String creditAllocationStrategy,
+            final String creditAllocationOrder) {
+        final Long loanProductId = resolveLoanProductId(loanProductName);
+        final PutLoanProductsProductIdRequest request = new PutLoanProductsProductIdRequest()//
+                .locale(LOCALE_EN)//
+                .creditAllocation(chargebackCreditAllocation(creditAllocationStrategy, creditAllocationOrder));
+        ok(() -> fineractClient.loanProducts().updateLoanProduct(loanProductId, request));
+    }
+
+    private List<CreditAllocationData> chargebackCreditAllocation(final String creditAllocationStrategy,
+            final String creditAllocationOrder) {
+        return List.of(LoanProductsRequestFactory.createCreditAllocation("CHARGEBACK",
+                parseCreditAllocationStrategy(creditAllocationStrategy), parseCreditAllocationOrder(creditAllocationOrder)));
+    }
+
+    private String parseCreditAllocationStrategy(final String creditAllocationStrategy) {
+        return "NONE".equals(creditAllocationStrategy) ? null : creditAllocationStrategy;
+    }
+
+    private List<String> parseCreditAllocationOrder(final String creditAllocationOrder) {
+        return switch (creditAllocationOrder) {
+            case "NONE" -> null;
+            case "EMPTY" -> List.of();
+            default -> Arrays.stream(creditAllocationOrder.split(",")).map(String::trim).toList();
+        };
+    }
+
+    private String creditAllocationOrderAsString(final CreditAllocationData creditAllocation) {
+        if (creditAllocation.getCreditAllocationOrder() == null) {
+            return "";
+        }
+        return creditAllocation.getCreditAllocationOrder().stream()//
+                .sorted(Comparator.comparing(CreditAllocationOrder::getOrder))//
+                .map(CreditAllocationOrder::getCreditAllocationRule)//
+                .collect(Collectors.joining(","));
     }
 
     @Then("Admin failed to create a new Loan Product with field {string} invalid data {string} and got an error {string}")

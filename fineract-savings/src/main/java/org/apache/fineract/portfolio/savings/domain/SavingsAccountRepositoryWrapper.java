@@ -19,7 +19,11 @@
 package org.apache.fineract.portfolio.savings.domain;
 
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -29,6 +33,7 @@ import org.apache.fineract.portfolio.savings.exception.SavingsAccountNotFoundExc
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.repository.query.Param;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,6 +57,11 @@ public class SavingsAccountRepositoryWrapper {
     private final PlatformSecurityContext context;
 
     @Transactional(readOnly = true)
+    public Integer findCurrencyDigitsById(final Long savingsId) {
+        return this.repository.findCurrencyDigitsById(savingsId);
+    }
+
+    @Transactional(readOnly = true)
     public SavingsAccount findOneWithNotFoundDetection(final Long savingsId) {
         final SavingsAccount account = this.repository.findById(savingsId)
                 .orElseThrow(() -> new SavingsAccountNotFoundException(savingsId));
@@ -64,12 +74,31 @@ public class SavingsAccountRepositoryWrapper {
      * accounts in opposite directions (A to B and B to A) would otherwise each lock one account and wait for the other:
      * a deadlock, which the database resolves by aborting one of them. With a single global lock order they queue up
      * instead.
+     *
+     * <p>
+     * At REPEATABLE READ, MySQL, and MariaDB without innodb_snapshot_isolation, answer the lock with the latest row
+     * even when the transaction already holds an older snapshot, while its plain reads, such as the transactions of the
+     * account, still come from that snapshot. An account changed since the snapshot would then be updated from a stale
+     * view and still pass its version check. The versions are therefore read again with a plain read after the lock,
+     * and a difference fails the transaction, as PostgreSQL does at REPEATABLE READ. A transaction that read nothing
+     * before the lock takes its snapshot with that read, so it sees the locked versions. At READ COMMITTED, the
+     * default, every statement reads a fresh snapshot, so the re-read sees the locked versions and the check passes.
+     * </p>
      */
     @Transactional
     public void lockInIdOrder(final Long... savingsIds) {
-        final List<Long> ids = java.util.Arrays.stream(savingsIds).filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        final List<Long> ids = Arrays.stream(savingsIds).filter(Objects::nonNull).distinct().sorted().toList();
         if (!ids.isEmpty()) {
-            this.repository.findAllLockedOrderedById(ids);
+            final List<SavingsAccount> lockedAccounts = this.repository.findAllLockedOrderedById(ids);
+            final Map<Long, Integer> snapshotVersions = new HashMap<>();
+            for (final Object[] idAndVersion : this.repository.findVersionsById(ids)) {
+                snapshotVersions.put(((Number) idAndVersion[0]).longValue(), ((Number) idAndVersion[1]).intValue());
+            }
+            for (final SavingsAccount lockedAccount : lockedAccounts) {
+                if (!Objects.equals(snapshotVersions.get(lockedAccount.getId()), lockedAccount.getVersion())) {
+                    throw new ObjectOptimisticLockingFailureException(SavingsAccount.class, lockedAccount.getId());
+                }
+            }
         }
     }
 
@@ -193,6 +222,16 @@ public class SavingsAccountRepositoryWrapper {
 
     public Long findIdByExternalId(final ExternalId externalId) {
         return this.repository.findIdByExternalId(externalId);
+    }
+
+    @Transactional(readOnly = true)
+    public Long findClientIdById(final Long savingsAccountId) {
+        return this.repository.findClientIdById(savingsAccountId);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean existsById(final Long savingsAccountId) {
+        return this.repository.existsById(savingsAccountId);
     }
 
     @Transactional(readOnly = true)

@@ -25,6 +25,7 @@
  */
 package org.apache.fineract.infrastructure.dataqueries.data;
 
+import java.util.Locale;
 import org.apache.commons.lang3.StringUtils;
 
 /* used to show list of parameters used by a report and also for getting a list of parameters available (the reportParameterName is left null */
@@ -68,12 +69,13 @@ public final class ReportParameterData {
         if (StringUtils.isBlank(parameterName)) {
             return "";
         }
-        String formatted = parameterName.replaceAll("Select(One|All)$", "").replaceAll("Id$", "");
+        String formatted = parameterName.replaceAll("Select(One|All)?$", "").replaceAll("Id$", "");
         formatted = formatted.replaceAll("([a-z])([A-Z])", "$1 $2");
         formatted = formatted.replace('_', ' ').trim();
         if (formatted.isEmpty()) {
             return parameterName;
         }
-        return StringUtils.capitalize(formatted);
+        // sentence case: "endDateSelect" -> "End date"
+        return StringUtils.capitalize(formatted.toLowerCase(Locale.ROOT));
     }
 }

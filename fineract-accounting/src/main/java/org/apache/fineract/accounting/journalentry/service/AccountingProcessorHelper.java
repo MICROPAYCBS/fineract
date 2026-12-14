@@ -84,6 +84,8 @@ public interface AccountingProcessorHelper {
             Integer accountTypeToBeCredited, Long savingsProductId, Long paymentTypeId, Long loanId, String transactionId,
             LocalDate transactionDate, BigDecimal amount, Boolean isReversal);
 
+    void createJournalEntriesForReversedSavingsTransaction(String transactionId, LocalDate transactionDate);
+
     void createJournalEntriesForLoan(Office office, String currencyCode, Integer accountTypeToBeDebited, Integer accountTypeToBeCredited,
             Long loanProductId, Long paymentTypeId, Long loanId, String transactionId, LocalDate transactionDate, BigDecimal amount);
 
@@ -225,7 +227,7 @@ public interface AccountingProcessorHelper {
             LocalDate transactionDate, Boolean isReversal, List<ClientChargePaymentDTO> clientChargePaymentDTOs);
 
     void createDebitJournalEntryOrReversalForClientChargePayments(Office office, String currencyCode, Long clientId, Long transactionId,
-            LocalDate transactionDate, BigDecimal amount, Boolean isReversal);
+            LocalDate transactionDate, BigDecimal amount, Boolean isReversal, boolean savingsFunded);
 
     Integer getValueForFeeOrPenaltyIncomeAccount(String chargeRefundChargeType);
 

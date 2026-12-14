@@ -37,6 +37,7 @@ import org.apache.fineract.infrastructure.security.service.InputValidator;
 public abstract class AbstractReportingProcessService implements ReportingProcessService {
 
     private static final String NUMERIC_FORMAT_TYPE = "number";
+    private static final String INTEGER_FORMAT_TYPE = "integer";
     private static final String DATE_FORMAT_TYPE = "date";
     /**
      * Stretchy currency filters use {@code m_organisation_currency.code} (e.g. {@code USD}), not numeric ids.
@@ -85,7 +86,7 @@ public abstract class AbstractReportingProcessService implements ReportingProces
         if (CURRENCY_CODE_PARAM_VARIABLE.equals(paramName)) {
             return;
         }
-        if (NUMERIC_FORMAT_TYPE.equalsIgnoreCase(formatType)) {
+        if (NUMERIC_FORMAT_TYPE.equalsIgnoreCase(formatType) || INTEGER_FORMAT_TYPE.equalsIgnoreCase(formatType)) {
             inputValidator.validate(NUMERIC_FORMAT_TYPE, value);
         } else if (DATE_FORMAT_TYPE.equalsIgnoreCase(formatType)) {
             inputValidator.validate(DATE_FORMAT_TYPE, value);

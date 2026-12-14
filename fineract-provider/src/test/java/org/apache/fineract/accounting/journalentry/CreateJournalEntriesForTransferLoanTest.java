@@ -36,6 +36,7 @@ import org.apache.fineract.accounting.journalentry.data.LoanDTO;
 import org.apache.fineract.accounting.journalentry.data.LoanTransactionDTO;
 import org.apache.fineract.accounting.journalentry.service.AccountingProcessorHelperImpl;
 import org.apache.fineract.accounting.journalentry.service.AccrualBasedAccountingProcessorForLoan;
+import org.apache.fineract.infrastructure.interbranch.service.InterBranchAccountingHelper;
 import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.portfolio.loanaccount.data.LoanTransactionEnumData;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +61,9 @@ class CreateJournalEntriesForTransferLoanTest {
 
     @Mock
     private AccountingProcessorHelperImpl helper;
+    // Micropay: the processors check for cross-branch postings; the mock reports same-branch
+    @Mock
+    private InterBranchAccountingHelper interBranchAccountingHelper;
     @InjectMocks
     private AccrualBasedAccountingProcessorForLoan processor;
     private Office office;
@@ -127,7 +131,7 @@ class CreateJournalEntriesForTransferLoanTest {
     private LoanDTO createLoanDTO(final LoanTransactionEnumData transactionType, final BigDecimal principalAmount) {
         LoanTransactionDTO loanTransactionDTO = new LoanTransactionDTO(TRANSACTION_OFFICE_ID, null, TRANSACTION_ID, TRANSACTION_DATE,
                 transactionType, TRANSACTION_AMOUNT, principalAmount, null, null, null, null, false, Collections.emptyList(),
-                Collections.emptyList(), false, "", null, null, null, null);
+                Collections.emptyList(), false, "", null, null, null, null, null);
 
         return new LoanDTO(LOAN_ID, LOAN_PRODUCT_ID, LOAN_OFFICE_ID, CURRENCY_CODE, false, true, true, List.of(loanTransactionDTO), false,
                 false, null, false, false, null, null, null);

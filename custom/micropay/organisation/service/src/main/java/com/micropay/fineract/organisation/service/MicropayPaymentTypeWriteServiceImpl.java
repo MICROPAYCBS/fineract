@@ -79,7 +79,6 @@ public class MicropayPaymentTypeWriteServiceImpl implements PaymentTypeWriteServ
 
     @Override
     @CacheEvict(value = "payment_types", key = "T(org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil).getTenant().getTenantIdentifier().concat('payment_types')")
-    @SuppressWarnings("AvoidHidingCauseException")
     public PaymentTypeUpdateResponse updatePaymentType(@Valid PaymentTypeUpdateRequest request) {
         try {
             final var paymentType = repository.findById(request.getId())
@@ -88,19 +87,20 @@ public class MicropayPaymentTypeWriteServiceImpl implements PaymentTypeWriteServ
             if (!Strings.CS.equals(request.getName(), paymentType.getName())) {
                 paymentType.setName(request.getName());
             }
-            if (!Strings.CS.equals(request.getDescription(), paymentType.getDescription())) {
+            // A field the request leaves out (null) keeps the stored value
+            if (request.getDescription() != null && !Strings.CS.equals(request.getDescription(), paymentType.getDescription())) {
                 paymentType.setDescription(request.getDescription());
             }
-            if (!Strings.CS.equals(request.getCodeName(), paymentType.getCodeName())) {
+            if (request.getCodeName() != null && !Strings.CS.equals(request.getCodeName(), paymentType.getCodeName())) {
                 paymentType.setCodeName(request.getCodeName());
             }
-            if (!Objects.equals(request.getPosition(), paymentType.getPosition())) {
+            if (request.getPosition() != null && !Objects.equals(request.getPosition(), paymentType.getPosition())) {
                 paymentType.setPosition(request.getPosition());
             }
-            if (!Objects.equals(request.getIsCashPayment(), paymentType.getIsCashPayment())) {
+            if (request.getIsCashPayment() != null && !Objects.equals(request.getIsCashPayment(), paymentType.getIsCashPayment())) {
                 paymentType.setIsCashPayment(request.getIsCashPayment());
             }
-            if (!Objects.equals(request.getIsSystemDefined(), paymentType.getIsSystemDefined())) {
+            if (request.getIsSystemDefined() != null && !Objects.equals(request.getIsSystemDefined(), paymentType.getIsSystemDefined())) {
                 paymentType.setIsSystemDefined(request.getIsSystemDefined());
             }
             final boolean wasActive = !Boolean.FALSE.equals(paymentType.getIsActive());
@@ -116,7 +116,8 @@ public class MicropayPaymentTypeWriteServiceImpl implements PaymentTypeWriteServ
                 closeHold(paymentType);
             }
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
-            throw new PaymentTypeNotFoundException(request.getId());
+            throw ErrorHandler.getMappable(e, "error.msg.paymenttypes.unknown.data.integrity.issue",
+                    "Unknown data integrity issue with resource.");
         }
 
         return PaymentTypeUpdateResponse.builder().resourceId(request.getId()).build();

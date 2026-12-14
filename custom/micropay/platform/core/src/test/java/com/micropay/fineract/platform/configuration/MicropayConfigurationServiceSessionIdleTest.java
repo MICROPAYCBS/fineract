@@ -14,7 +14,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.apache.fineract.infrastructure.configuration.data.GlobalConfigurationPropertyData;
-import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationProperty;
 import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationRepositoryWrapper;
 import org.junit.jupiter.api.Test;
 
@@ -60,9 +59,8 @@ class MicropayConfigurationServiceSessionIdleTest {
 
     private static MicropayConfigurationServiceImpl domain(final String name, final boolean enabled, final Long value) {
         final GlobalConfigurationRepositoryWrapper repository = mock(GlobalConfigurationRepositoryWrapper.class);
-        final GlobalConfigurationProperty property = mock(GlobalConfigurationProperty.class);
-        when(repository.findOneByNameWithNotFoundDetection(name)).thenReturn(property);
-        when(property.toData()).thenReturn(new GlobalConfigurationPropertyData().setEnabled(enabled).setValue(value));
+        when(repository.findOneByNameWithNotFoundDetection(name))
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(enabled).setValue(value));
         return new MicropayConfigurationServiceImpl(repository);
     }
 }

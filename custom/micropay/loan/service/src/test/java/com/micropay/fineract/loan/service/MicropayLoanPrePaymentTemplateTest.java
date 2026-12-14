@@ -38,6 +38,7 @@ import org.apache.fineract.portfolio.loanaccount.domain.LoanRepositoryWrapper;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionType;
 import org.apache.fineract.portfolio.loanaccount.service.CumulativeLoanSummaryDataProvider;
 import org.apache.fineract.portfolio.loanaccount.service.LoanSummaryProviderDelegate;
+import org.apache.fineract.portfolio.loanaccount.service.LoanTemplateReadPlatformServiceImpl;
 import org.apache.fineract.portfolio.loanaccount.service.LoanTransactionProcessingService;
 import org.apache.fineract.portfolio.loanaccount.service.LoanUtilService;
 import org.apache.fineract.portfolio.paymenttype.service.PaymentTypeReadService;
@@ -80,9 +81,13 @@ class MicropayLoanPrePaymentTemplateTest {
         when(applicationCurrency.toData()).thenReturn(USD.toData());
         when(currencies.findOneWithNotFoundDetection(any(MonetaryCurrency.class))).thenReturn(applicationCurrency);
         final PlatformSecurityContext context = mock(PlatformSecurityContext.class);
-        service = new MicropayLoanReadPlatformServiceImpl(null, context, loanRepository, currencies, null, null, null, null, null, null,
-                null, null, null, null, paymentTypes, null, loanUtilService, null, null, null, null, null, null, null, null, null, null,
-                transactionProcessing, null, null, null, null, null, null, null,
+        // Upstream moved the template into LoanTemplateReadPlatformServiceImpl; the Micropay read service adds the
+        // payoff.
+        final LoanTemplateReadPlatformServiceImpl templates = new LoanTemplateReadPlatformServiceImpl(null, context, loanRepository,
+                currencies, null, null, null, null, null, paymentTypes, loanUtilService, null, null, null, null, transactionProcessing,
+                null, null, null, null, null, null);
+        service = new MicropayLoanReadPlatformServiceImpl(null, context, loanRepository, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, templates, null, null, null, null,
                 new PeriodicAccrualPayoffAssembler(new LoanSummaryProviderDelegate(List.of(new CumulativeLoanSummaryDataProvider()))));
     }
 

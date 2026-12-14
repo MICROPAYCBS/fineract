@@ -20,8 +20,8 @@ import org.apache.fineract.infrastructure.configuration.service.ConfigurationRea
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.validator.PhoneNumberValidationService;
-import org.apache.fineract.infrastructure.dataqueries.domain.EntityDatatableChecksRepository;
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
+import org.apache.fineract.portfolio.client.contract.ClientDatatableChecksReadService;
 import org.apache.fineract.portfolio.client.data.ClientDataValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,7 +38,7 @@ class MicropayClientDataValidatorTest {
     @Mock
     private ConfigurationReadPlatformService configurationReadPlatformService;
     @Mock
-    private EntityDatatableChecksRepository entityDatatableChecksRepository;
+    private ClientDatatableChecksReadService clientDatatableChecksReadService;
     @Mock
     private PhoneNumberValidationService phoneNumberValidationService;
 
@@ -50,7 +50,7 @@ class MicropayClientDataValidatorTest {
                 .thenReturn(new GlobalConfigurationPropertyData().setEnabled(false));
         when(phoneNumberValidationService.getRegex()).thenReturn("^\\+?[0-9]{7,15}$");
         validator = new ClientDataValidator(new FromJsonHelper(), configurationReadPlatformService,
-                new MicropayClientIdentifierValidationServiceImpl(null, null, new FromJsonHelper()), entityDatatableChecksRepository,
+                new MicropayClientIdentifierValidationServiceImpl(null, null, new FromJsonHelper()), clientDatatableChecksReadService,
                 phoneNumberValidationService);
     }
 

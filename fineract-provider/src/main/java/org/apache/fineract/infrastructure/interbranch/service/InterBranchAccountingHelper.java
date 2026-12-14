@@ -110,9 +110,9 @@ public class InterBranchAccountingHelper {
 
     public void createCrossBranchClientChargePaymentFundSourceDebit(final Office servicingOffice, final String currencyCode,
             final Long clientId, final Long transactionId, final LocalDate transactionDate, final BigDecimal amount,
-            final boolean isReversal) {
+            final boolean isReversal, final boolean savingsFunded) {
         this.accountingProcessorHelper.createDebitJournalEntryOrReversalForClientChargePayments(servicingOffice, currencyCode, clientId,
-                transactionId, transactionDate, amount, isReversal);
+                transactionId, transactionDate, amount, isReversal, savingsFunded);
     }
 
     /**

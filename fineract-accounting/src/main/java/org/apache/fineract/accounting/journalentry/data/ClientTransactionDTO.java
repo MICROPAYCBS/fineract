@@ -53,6 +53,9 @@ public class ClientTransactionDTO {
 
     private final boolean accountingEnabled;
 
+    @Setter
+    private boolean savingsFunded;
+
     /** Breakdowns of fees this Transaction pays **/
     private final List<ClientChargePaymentDTO> chargePayments;
 

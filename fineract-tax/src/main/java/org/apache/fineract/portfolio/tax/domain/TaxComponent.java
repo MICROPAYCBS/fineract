@@ -26,6 +26,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -48,7 +49,7 @@ import org.apache.fineract.portfolio.tax.api.TaxApiConstants;
 
 @Entity
 @Getter
-@Table(name = "m_tax_component")
+@Table(name = "m_tax_component", uniqueConstraints = { @UniqueConstraint(columnNames = { "name" }, name = "uq_m_tax_component_name") })
 public class TaxComponent extends AbstractAuditableCustom {
 
     @Column(name = "name", length = 100)
@@ -187,14 +188,6 @@ public class TaxComponent extends AbstractAuditableCustom {
 
     }
 
-    public BigDecimal getPercentage() {
-        return this.percentage;
-    }
-
-    public LocalDate startDate() {
-        return this.startDate;
-    }
-
     public BigDecimal getApplicablePercentage(final LocalDate date) {
         BigDecimal percentage = null;
         if (occursOnDayFrom(date)) {
@@ -211,40 +204,16 @@ public class TaxComponent extends AbstractAuditableCustom {
     }
 
     private boolean occursOnDayFrom(final LocalDate target) {
-        return DateUtils.isAfter(target, startDate());
-    }
-
-    public Set<TaxComponentHistory> getTaxComponentHistories() {
-        return this.taxComponentHistories;
-    }
-
-    public Set<TaxGroupMappings> getTaxGroupMappings() {
-        return this.taxGroupMappings;
+        return DateUtils.isAfter(target, getStartDate());
     }
 
     public Collection<LocalDate> allStartDates() {
         List<LocalDate> dates = new ArrayList<>();
-        dates.add(startDate());
+        dates.add(getStartDate());
         for (TaxComponentHistory componentHistory : taxComponentHistories) {
             dates.add(componentHistory.startDate());
         }
 
         return dates;
-    }
-
-    public Integer getDebitAccountType() {
-        return this.debitAccountType;
-    }
-
-    public GLAccount getDebitAccount() {
-        return this.debitAccount;
-    }
-
-    public Integer getCreditAccountType() {
-        return this.creditAccountType;
-    }
-
-    public GLAccount getCreditAccount() {
-        return this.creditAccount;
     }
 }

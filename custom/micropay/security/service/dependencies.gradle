@@ -10,6 +10,7 @@
 
 dependencies {
     implementation(project(':fineract-core'))
+    implementation(project(':fineract-querydsl'))
     implementation(project(':fineract-provider'))
     implementation(project(':fineract-accounting'))
     implementation(project(':fineract-savings'))
@@ -42,6 +43,7 @@ dependencies {
     implementation('org.apache.commons:commons-lang3')
     implementation('io.swagger.core.v3:swagger-annotations-jakarta')
     implementation('org.mapstruct:mapstruct')
+    implementation('io.github.openfeign.querydsl:querydsl-sql-spring')
     implementation('io.github.resilience4j:resilience4j-spring-boot4')
     implementation('jakarta.validation:jakarta.validation-api')
     implementation('org.springframework.boot:spring-boot-starter-validation')

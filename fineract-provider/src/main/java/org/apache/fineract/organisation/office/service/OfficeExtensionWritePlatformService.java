@@ -10,9 +10,12 @@
 package org.apache.fineract.organisation.office.service;
 
 import java.util.Map;
-import org.apache.fineract.infrastructure.core.api.JsonCommand;
 
 public interface OfficeExtensionWritePlatformService {
 
-    Map<String, Object> saveOrUpdate(Long officeId, JsonCommand command);
+    /**
+     * Saves the office's branch profile: the "branchProfile" object of an office create or update request. Returns the
+     * changed fields; does nothing when it is null. A field the object leaves out keeps its value.
+     */
+    Map<String, Object> saveOrUpdate(Long officeId, Map<String, Object> branchProfile);
 }

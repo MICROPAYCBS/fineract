@@ -168,3 +168,56 @@ All 18 Micropay test modules and the touched upstream tests pass after two test 
   FINERACT-2705. **Accounting change to note:** the interest-posting job, for a cash-based savings product, now debits
   interest on savings (expense), not interest payable, which cash products do not map; cash overdraft interest now
   credits income from interest, not interest receivable. Accrual products are unchanged.
+
+## Where we stopped (2026-12-14, end of day)
+
+Worktree `D:\projects\micropay\fineract-merge`, branch `merge/upstream`.
+
+- Step 1 is committed: `42624d4073` (merge to b19d1fbf46) and `72e5405534` (test fixes). The unit tests pass.
+- Step 2 (`git merge upstream/develop`, 7b90ff0d09, 1,135 commits) is **in progress and not committed**. All 96
+  conflicts are resolved and staged. Do not run `git merge --abort`, which would throw this work away.
+- The working notes are in `custom/micropay/docs/merge-step2/` (these are not part of the merge; delete them before
+  the final commit or keep them as docs):
+  - `notes-money.md`, `notes-loancharge.md`, `notes-client.md` and `notes-infra.md` hold each area's decisions and
+    the joint-review items.
+  - `twin-drift-step2.txt` is the drift report for the Micropay service copies.
+  - `deleted-micropay/` holds the Micropay versions of the files that upstream deleted.
+- Security fix applied: upstream FINERACT-2240 and 2298 dropped the read-permission checks from `ChargesApiResource`
+  and `StandingInstructionApiResource`. Both checks were put back.
+- A main-code compile was started after `spotlessApply`. Its log is in the scratchpad (`c2-1.log`); rerun it if
+  that file is gone.
+
+### Next, in order
+
+1. Compile with `./gradlew compileJava --continue --max-workers=2` and list the broken twins.
+2. Rework the twins to upstream's new architecture (decision 2):
+   - user write (keep password history, TOTP and lockout);
+   - charge read and write (`ChargeReadService` and `ChargeWriteService`; keep tiers; allow amount 0 for tiered;
+     put back the office-scoped reads);
+   - client identifier (`ClientIdentifierWriteService`) and address (`AddressDomainService`);
+   - office (save the branch profile through `OfficeWriteService`);
+   - family members and client write;
+   - journal entry read and write (`createdDate`, entry source, `validateForOpeningBalance`);
+   - savings read and write (`SavingsAccountCharge.createNew`, FINERACT-3047, 3195, 2797, 2908);
+   - savings, FD and RD product write (lock-in validation and charge currency check);
+   - payment type write (an omitted field keeps its value).
+3. Fix the tests:
+   - delete or move `ChargeDefinitionCommandFromApiJsonDeserializerUpdateTest`;
+   - `JobDetailDataJsonFormatTest`;
+   - `MicropayClientDataValidatorTest`;
+   - `ClientTest` (postal code length).
+4. Joint review of the items in the `notes-*.md` files:
+   - savings reversals now mirror the stored entries;
+   - a client charge paid from savings now debits liability transfer, including cross-branch;
+   - withhold tax is now posted;
+   - zero-amount journal lines are now rejected;
+   - the repayment and cashier checks are restored in `LoanTransactionWritePlatformServiceImpl`;
+   - shares bought from savings versus the payment-type GL route.
+5. Commit step 2, run the unit tests, check the client JSON shape against the web app, and update `fork-patch-set.md`.
+
+## Step 2 committed (2026-12-14)
+
+The merge of `upstream/develop` (`7b90ff0d09`) is committed on `merge/upstream`. Twins are reworked, all unit tests
+pass and the joint review is done (decisions in `merge-step2/progress-twins.md`). Still to do before `micropay` is
+fast-forwarded: client JSON against the web app, `fork-patch-set.md`, the §6 server smoke tests and staff UI end-to-end,
+and the database upgrade on a copy of a production-like database.

@@ -107,7 +107,7 @@ public interface LoanTransactionValidator {
 
     void validateReversalExternalId(DataValidatorBuilder baseDataValidator, JsonElement element);
 
-    void validateManualInterestRefundTransaction(String json);
+    void validateManualRefundTransaction(String json);
 
     void validateClassificationCodeValue(String codeName, Long transactionClassificationId, DataValidatorBuilder baseDataValidator);
 

@@ -25,6 +25,7 @@
  */
 package org.apache.fineract.portfolio.client.data;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.Serializable;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -40,6 +41,7 @@ import org.apache.commons.lang3.builder.HashCodeBuilder;
 import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
+import org.apache.fineract.infrastructure.core.jersey.serializer.legacy.JsonLocalDateArrayFormat;
 import org.apache.fineract.infrastructure.dataqueries.data.DatatableData;
 import org.apache.fineract.organisation.office.data.OfficeData;
 import org.apache.fineract.organisation.staff.data.StaffData;
@@ -55,6 +57,7 @@ import org.apache.fineract.portfolio.savings.data.SavingsProductData;
 @NoArgsConstructor
 @Getter
 @Setter
+@JsonLocalDateArrayFormat
 public final class ClientData implements Comparable<ClientData>, Serializable {
 
     private Long id;
@@ -682,6 +685,8 @@ public final class ClientData implements Comparable<ClientData>, Serializable {
         this.clientCollateralManagements = clientCollateralManagements;
     }
 
+    // Never returns null, so NON_EMPTY keeps a missing external id out of the response, as the Gson serializer did
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public ExternalId getExternalId() {
         if (this.externalId == null) {
             return ExternalId.empty();

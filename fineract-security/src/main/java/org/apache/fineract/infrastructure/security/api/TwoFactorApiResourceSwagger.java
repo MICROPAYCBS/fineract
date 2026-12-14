@@ -1,11 +1,27 @@
 /**
- * Copyright (c) 2026 Micropay. All rights reserved.
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
  *
- * PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
- * proprietary software and is not licensed under the Apache License.
- * No part of it may be copied, modified, distributed, sublicensed or
- * used without the prior written permission of Micropay. See the
- * LICENSE file in the root of this repository.
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
  */
 package org.apache.fineract.infrastructure.security.api;
 
@@ -20,9 +36,9 @@ final class TwoFactorApiResourceSwagger {
     private TwoFactorApiResourceSwagger() {}
 
     @Schema(description = "One way this user can receive a one-time password")
-    public static final class GetTwoFactorDeliveryMethodResponse {
+    public static final class GetTwoFactorDeliveryMethodsResponse {
 
-        private GetTwoFactorDeliveryMethodResponse() {}
+        private GetTwoFactorDeliveryMethodsResponse() {}
 
         @Schema(description = "Delivery method name", example = "email", allowableValues = { "email", "sms", "totp" })
         public String name;
@@ -31,9 +47,9 @@ final class TwoFactorApiResourceSwagger {
     }
 
     @Schema(description = "Metadata for a newly requested one-time password. The password itself is not returned.")
-    public static final class PostTwoFactorResponse {
+    public static final class PostTwoFactorRequestTokenResponse {
 
-        private PostTwoFactorResponse() {}
+        private PostTwoFactorRequestTokenResponse() {}
 
         @Schema(description = "When the one-time password was created, as epoch milliseconds", example = "1710000000000")
         public Long requestTime;
@@ -41,7 +57,7 @@ final class TwoFactorApiResourceSwagger {
         public Integer tokenLiveTimeInSec;
         @Schema(description = "True when the caller asked for an extended access-token lifetime", example = "false")
         public Boolean extendedAccessToken;
-        public GetTwoFactorDeliveryMethodResponse deliveryMethod;
+        public GetTwoFactorDeliveryMethodsResponse deliveryMethod;
     }
 
     @Schema(description = "Access token returned by POST /v1/twofactor/validate")

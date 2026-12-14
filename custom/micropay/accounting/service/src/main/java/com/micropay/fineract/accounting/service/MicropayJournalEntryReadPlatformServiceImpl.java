@@ -31,6 +31,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +47,7 @@ import org.apache.fineract.accounting.glaccount.domain.GLAccountType;
 import org.apache.fineract.accounting.glaccount.service.GLAccountReadPlatformService;
 import org.apache.fineract.accounting.journalentry.data.JournalEntryAssociationParametersData;
 import org.apache.fineract.accounting.journalentry.data.JournalEntryData;
+import org.apache.fineract.accounting.journalentry.data.JournalEntrySource;
 import org.apache.fineract.accounting.journalentry.data.OfficeOpeningBalancesData;
 import org.apache.fineract.accounting.journalentry.data.TransactionDetailData;
 import org.apache.fineract.accounting.journalentry.data.TransactionTypeEnumData;
@@ -75,6 +77,7 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 @RequiredArgsConstructor
@@ -109,7 +112,7 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
                     .append(" journalEntry.entity_type_enum as entityType, journalEntry.entity_id as entityId, creatingUser.id as createdByUserId, ")
                     .append(" creatingUser.username as createdByUserName, journalEntry.description as comments, ")
                     .append(" journalEntry.transaction_comment as transactionComments, ")
-                    .append(" journalEntry.submitted_on_date as submittedOnDate, journalEntry.reversed as reversed, ")
+                    .append(" journalEntry.submitted_on_date as submittedOnDate, journalEntry.created_on_utc as createdDate, journalEntry.reversed as reversed, ")
                     .append(" journalEntry.currency_code as currencyCode, curr.name as currencyName, curr.internationalized_name_code as currencyNameCode, ")
                     .append(" curr.display_symbol as currencyDisplaySymbol, curr.decimal_places as currencyDigits, curr.currency_multiplesof as inMultiplesOf, ")
                     .append(" journalEntry.department_id as departmentId, dept.department_name as departmentName, ")
@@ -172,6 +175,7 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
             final Long entityId = JdbcSupport.getLong(rs, "entityId");
             final Long createdByUserId = rs.getLong("createdByUserId");
             final LocalDate submittedOnDate = JdbcSupport.getLocalDate(rs, "submittedOnDate");
+            final OffsetDateTime createdDate = JdbcSupport.getOffsetDateTime(rs, "createdDate");
             final String createdByUserName = rs.getString("createdByUserName");
             final String comments = rs.getString("comments");
             final String transactionComments = rs.getString("transactionComments");
@@ -247,7 +251,7 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
 
             final JournalEntryData data = new JournalEntryData(id, officeId, officeName, glAccountName, glAccountId, glCode, accountType,
                     transactionDate, entryType, amount, transactionId, manualEntry, entityType, entityId, createdByUserId, submittedOnDate,
-                    createdByUserName, comments, reversed, referenceNumber, officeRunningBalance, organizationRunningBalance,
+                    createdDate, createdByUserName, comments, reversed, referenceNumber, officeRunningBalance, organizationRunningBalance,
                     runningBalanceComputed, transactionDetailData, currency, departmentId, departmentName, externalAssetOwner);
             data.setTransactionComments(transactionComments);
             return data;
@@ -256,24 +260,24 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
 
     @Override
     public Page<JournalEntryData> retrieveAll(final SearchParameters searchParameters, final Long glAccountId,
-            final Boolean onlyManualEntries, final LocalDate fromDate, final LocalDate toDate, final LocalDate submittedOnDateFrom,
-            final LocalDate submittedOnDateTo, final String transactionId, final Integer entityType,
+            final Boolean onlyManualEntries, final JournalEntrySource entrySource, final LocalDate fromDate, final LocalDate toDate,
+            final LocalDate submittedOnDateFrom, final LocalDate submittedOnDateTo, final String transactionId, final Integer entityType,
             final JournalEntryAssociationParametersData associationParametersData) {
-        return retrieveAll(searchParameters, glAccountId, onlyManualEntries, fromDate, toDate, submittedOnDateFrom, submittedOnDateTo,
-                transactionId, entityType, null, associationParametersData);
+        return retrieveAll(searchParameters, glAccountId, onlyManualEntries, entrySource, fromDate, toDate, submittedOnDateFrom,
+                submittedOnDateTo, transactionId, entityType, null, associationParametersData);
     }
 
     @Override
     public Page<JournalEntryData> retrieveAll(final SearchParameters searchParameters, final Long glAccountId,
-            final Boolean onlyManualEntries, final LocalDate fromDate, final LocalDate toDate, final LocalDate submittedOnDateFrom,
-            final LocalDate submittedOnDateTo, final String transactionId, final Integer entityType, final Long departmentId,
-            final JournalEntryAssociationParametersData associationParametersData) {
+            final Boolean onlyManualEntries, final JournalEntrySource entrySource, final LocalDate fromDate, final LocalDate toDate,
+            final LocalDate submittedOnDateFrom, final LocalDate submittedOnDateTo, final String transactionId, final Integer entityType,
+            final Long departmentId, final JournalEntryAssociationParametersData associationParametersData) {
         GLJournalEntryMapper rm = getGlJournalEntryMapper(associationParametersData);
         final StringBuilder sqlBuilder = new StringBuilder(200);
         sqlBuilder.append("select ").append(sqlGenerator.calcFoundRows()).append(" ");
         sqlBuilder.append(rm.schema());
 
-        final Object[] objectArray = new Object[18];
+        final Object[] objectArray = new Object[20];
         int arrayPos = 0;
         String whereClose = " where ";
 
@@ -298,6 +302,14 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
         if (searchParameters.hasOfficeId()) {
             sqlBuilder.append(whereClose).append(" journalEntry.office_id = ?");
             objectArray[arrayPos] = searchParameters.getOfficeId();
+            arrayPos = arrayPos + 1;
+
+            whereClose = " and ";
+        }
+
+        if (searchParameters.hasHierarchy()) {
+            sqlBuilder.append(whereClose).append(" office.hierarchy like ?");
+            objectArray[arrayPos] = searchParameters.getHierarchy() + "%";
             arrayPos = arrayPos + 1;
 
             whereClose = " and ";
@@ -386,6 +398,13 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
             }
         }
 
+        if (entrySource != null) {
+            sqlBuilder.append(whereClose).append(" journalEntry.manual_entry = ?");
+            whereClose = " and ";
+            objectArray[arrayPos] = entrySource == JournalEntrySource.MANUAL;
+            arrayPos = arrayPos + 1;
+        }
+
         if (searchParameters.hasLoanId()) {
             sqlBuilder.append(whereClose)
                     .append(" journalEntry.loan_transaction_id  in (select id from m_loan_transaction where loan_id = ?)");
@@ -453,15 +472,20 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
         return new GLJournalEntryMapper(associationParametersData);
     }
 
+    // Upstream builds this query with QueryDSL; Micropay keeps the native schema() query because its mapper reads the
+    // department and transaction comment columns, which are not in the QueryDSL schema.
+    @Transactional(readOnly = true)
     @Override
     public JournalEntryData retrieveGLJournalEntryById(final long glJournalEntryId,
-            JournalEntryAssociationParametersData associationParametersData) {
+            final JournalEntryAssociationParametersData associationParametersData, final String officeHierarchy) {
         try {
-
-            final GLJournalEntryMapper rm = getGlJournalEntryMapper(associationParametersData);
-            // Programmatic query, disable sonar issue
+            final GLJournalEntryMapper rm = getGlJournalEntryMapper(
+                    Objects.requireNonNullElseGet(associationParametersData, JournalEntryAssociationParametersData::new));
+            if (StringUtils.isNotBlank(officeHierarchy)) {
+                final String sql = "select " + rm.schema() + " where journalEntry.id = ? and office.hierarchy like ?";
+                return this.jdbcTemplate.queryForObject(sql, rm, glJournalEntryId, officeHierarchy + "%"); // NOSONAR
+            }
             final String sql = "select " + rm.schema() + " where journalEntry.id = ?";
-
             return this.jdbcTemplate.queryForObject(sql, rm, glJournalEntryId); // NOSONAR
         } catch (final EmptyResultDataAccessException e) {
             throw new JournalEntriesNotFoundException(glJournalEntryId, e);
@@ -588,13 +612,19 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
         final SearchParameters searchParameters = SearchParameters.builder().orphansOnly(false).officeId(officeId).offset(0)
                 .orderBy("journalEntry.id").sortOrder("ASC").currencyCode(currencyCode).build();
 
-        return retrieveAll(searchParameters, contraId, onlyManualEntries, fromDate, toDate, submittedOnDateFrom, submittedOnDateTo,
+        return retrieveAll(searchParameters, contraId, onlyManualEntries, null, fromDate, toDate, submittedOnDateFrom, submittedOnDateTo,
                 transactionId, entityType, null, associationParametersData);
 
     }
 
+    @Transactional(readOnly = true)
     @Override
-    public Page<JournalEntryData> retrieveJournalEntriesByEntityId(String transactionId, Long entityId, Integer entityType) {
+    public Page<JournalEntryData> retrieveJournalEntriesByEntityId(final String transactionId, final Long entityId,
+            final Integer entityType) {
+        // a null filter never matched a row
+        if (transactionId == null || entityId == null || entityType == null) {
+            return new Page<>(List.of(), 0);
+        }
         JournalEntryAssociationParametersData associationParametersData = new JournalEntryAssociationParametersData(true, true);
         try {
             final GLJournalEntryMapper rm = getGlJournalEntryMapper(associationParametersData);

@@ -13,7 +13,7 @@ import static com.micropay.fineract.platform.configuration.MicropayGlobalConfigu
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationProperty;
+import org.apache.fineract.infrastructure.configuration.data.GlobalConfigurationPropertyData;
 import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationRepositoryWrapper;
 import org.apache.fineract.infrastructure.configuration.exception.GlobalConfigurationPropertyNotFoundException;
 import org.junit.jupiter.api.Test;
@@ -28,17 +28,13 @@ class WorkflowTenantConfigurationTest {
     @Mock
     private GlobalConfigurationRepositoryWrapper globalConfigurationRepository;
 
-    @Mock
-    private GlobalConfigurationProperty configurationProperty;
-
     @InjectMocks
     private WorkflowTenantConfiguration tenantConfiguration;
 
     @Test
     void enabledConfigurationEnablesWorkflows() {
         when(globalConfigurationRepository.findOneByNameWithNotFoundDetection(ENABLE_APPROVAL_WORKFLOWS))
-                .thenReturn(configurationProperty);
-        when(configurationProperty.isEnabled()).thenReturn(true);
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(true));
 
         assertThat(tenantConfiguration.isApprovalWorkflowsEnabled()).isTrue();
     }
@@ -46,8 +42,7 @@ class WorkflowTenantConfigurationTest {
     @Test
     void disabledConfigurationDisablesWorkflows() {
         when(globalConfigurationRepository.findOneByNameWithNotFoundDetection(ENABLE_APPROVAL_WORKFLOWS))
-                .thenReturn(configurationProperty);
-        when(configurationProperty.isEnabled()).thenReturn(false);
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(false));
 
         assertThat(tenantConfiguration.isApprovalWorkflowsEnabled()).isFalse();
     }

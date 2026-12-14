@@ -18,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.batch.command.CommandStrategy;
 import org.apache.fineract.batch.domain.BatchRequest;
 import org.apache.fineract.batch.domain.BatchResponse;
+import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
+import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
 import org.apache.fineract.portfolio.client.api.ClientsApiResource;
 import org.apache.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Component;
 public class SubmitClientCommandStrategy implements CommandStrategy {
 
     private final ClientsApiResource clientsApiResource;
+    private final DefaultToApiJsonSerializer<CommandProcessingResult> toApiJsonSerializer;
 
     @Override
     public BatchResponse execute(final BatchRequest request, @SuppressWarnings("unused") UriInfo uriInfo) {
@@ -43,7 +46,8 @@ public class SubmitClientCommandStrategy implements CommandStrategy {
         final List<String> pathParameters = Splitter.on('/').splitToList(relativeUrlWithoutVersion(request));
         final Long clientId = Long.parseLong(pathParameters.get(1).substring(0, pathParameters.get(1).indexOf("?")));
 
-        responseBody = clientsApiResource.activate(clientId, "submit", request.getBody() == null ? "{}" : request.getBody());
+        responseBody = toApiJsonSerializer
+                .serialize(clientsApiResource.activate(clientId, "submit", request.getBody() == null ? "{}" : request.getBody()));
 
         response.setStatusCode(HttpStatus.SC_OK);
         response.setBody(responseBody);

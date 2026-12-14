@@ -28,12 +28,12 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.apache.fineract.client.models.ChargeRequest;
-import org.apache.fineract.client.models.GetChargesResponse;
+import org.apache.fineract.client.models.ChargeCreateRequest;
+import org.apache.fineract.client.models.ChargeCreateResponse;
+import org.apache.fineract.client.models.ChargeData;
 import org.apache.fineract.client.models.GetLoansLoanIdChargesChargeIdResponse;
 import org.apache.fineract.client.models.GetTaxesGroupResponse;
 import org.apache.fineract.client.models.JournalEntryTransactionItem;
-import org.apache.fineract.client.models.PostChargesResponse;
 import org.apache.fineract.client.models.PostLoanProductsRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesRequest;
 import org.apache.fineract.client.models.PostLoansLoanIdChargesResponse;
@@ -68,6 +68,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
     // about 23/123 of the fee, a 23 % VAT already inside it. The client's percentage is a Float, and no float is stored
     // as 18.699187: 18.699186 is the value the expected amounts are computed from
     private static final float TAX_RATE_23_IN_123 = 18.699186f;
+    private static final String AFTER_BOTH_DUE_DATES = "15 March 2023";
 
     private final FeignTaxComponentHelper taxComponentHelper = new FeignTaxComponentHelper(
             FineractFeignClientHelper.getFineractFeignClient());
@@ -126,11 +127,11 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
      */
     private PostLoanProductsRequest createCashBasedLoanProduct() {
         return new PostLoanProductsRequest().name(Utils.uniqueRandomStringGenerator("LOAN_PRODUCT_CASH_", 6))
-                .shortName(Utils.uniqueRandomStringGenerator("", 4)).description("Cash-based loan product for tax tests")
+                .shortName(Utils.uniqueRandomStringGenerator("", 8)).description("Cash-based loan product for tax tests")
                 .includeInBorrowerCycle(false).currencyCode("USD").digitsAfterDecimal(2).inMultiplesOf(0).installmentAmountInMultiplesOf(1)
                 .useBorrowerCycle(false).minPrincipal(100.0).principal(1000.0).maxPrincipal(100000.0).minNumberOfRepayments(1)
-                .numberOfRepayments(1).maxNumberOfRepayments(30).isLinkedToFloatingInterestRates(false).minInterestRatePerPeriod((double) 0)
-                .interestRatePerPeriod(0.0).maxInterestRatePerPeriod((double) 100).interestRateFrequencyType(2).repaymentEvery(30)
+                .numberOfRepayments(1).maxNumberOfRepayments(30).isLinkedToFloatingInterestRates(false).minInterestRatePerPeriod(0.0)
+                .interestRatePerPeriod(0.0).maxInterestRatePerPeriod(100.0).interestRateFrequencyType(2).repaymentEvery(30)
                 .repaymentFrequencyType(0L).amortizationType(1).interestType(0).isEqualAmortization(false).interestCalculationPeriodType(1)
                 .transactionProcessingStrategyCode(
                         LoanProductTestBuilder.DUE_PENALTY_FEE_INTEREST_PRINCIPAL_IN_ADVANCE_PRINCIPAL_PENALTY_FEE_INTEREST_STRATEGY)
@@ -156,15 +157,15 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
      * Creates a FLAT, SPECIFIED_DUE_DATE charge definition linked to the given {@code taxGroupId}. Passing {@code null}
      * for {@code taxGroupId} creates a charge with no tax.
      */
-    private PostChargesResponse createFlatLoanCharge(double baseAmount, Long taxGroupId) {
-        ChargeRequest request = new ChargeRequest().penalty(false).amount(baseAmount)
+    private ChargeCreateResponse createFlatLoanCharge(double baseAmount, Long taxGroupId) {
+        ChargeCreateRequest request = new ChargeCreateRequest().penalty(false).amount(baseAmount)
                 .chargeCalculationType(ChargeCalculationType.FLAT.getValue()).chargeTimeType(ChargeTimeType.SPECIFIED_DUE_DATE.getValue())
                 .chargePaymentMode(ChargePaymentMode.REGULAR.getValue()).currencyCode("USD")
                 .name(Utils.uniqueRandomStringGenerator("CHARGE_", 6)).chargeAppliesTo(1).locale(LoanTestData.LOCALE).active(true);
         if (taxGroupId != null) {
             request.taxGroupId(taxGroupId);
         }
-        PostChargesResponse response = chargesHelper.createCharge(request);
+        ChargeCreateResponse response = chargesHelper.createCharge(request);
         assertNotNull(response);
         assertNotNull(response.getResourceId());
         return response;
@@ -190,7 +191,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
             PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
 
             // Given – charge definition with 10 % tax group, base = 100
-            PostChargesResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
             Long chargeDefinitionId = chargeResponse.getResourceId();
 
             Long clientId = createClient();
@@ -231,7 +232,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
             PostTaxesComponentsResponse comp2 = createTaxComponent(5.0f);
             PostTaxesGroupResponse taxGroup = createTaxGroup(comp1.getResourceId(), comp2.getResourceId());
 
-            PostChargesResponse chargeResponse = createFlatLoanCharge(200.0, taxGroup.getResourceId());
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(200.0, taxGroup.getResourceId());
 
             Long clientId = createClient();
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProduct());
@@ -262,7 +263,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
     public void testLoanChargeAmount_noTaxGroup_isNotModified() {
         runAt(LOAN_DATE, () -> {
             // Given – charge with NO tax group
-            PostChargesResponse chargeResponse = createFlatLoanCharge(100.0, null);
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(100.0, null);
 
             Long clientId = createClient();
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProduct());
@@ -296,10 +297,10 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
         PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
 
         // When – create charge linked to the tax group
-        PostChargesResponse chargeResponse = createFlatLoanCharge(50.0, taxGroup.getResourceId());
+        ChargeCreateResponse chargeResponse = createFlatLoanCharge(50.0, taxGroup.getResourceId());
 
         // Then – retrieve and verify taxGroup is set
-        GetChargesResponse chargeData = chargesHelper.getCharge(chargeResponse.getResourceId());
+        ChargeData chargeData = chargesHelper.getCharge(chargeResponse.getResourceId());
         assertNotNull(chargeData);
         assertNotNull(chargeData.getTaxGroup(), "Charge must expose taxGroup in GET response");
         assertEquals(taxGroup.getResourceId(), chargeData.getTaxGroup().getId(),
@@ -368,7 +369,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
             // Given – shared charge definition with 10 % tax
             PostTaxesComponentsResponse taxComponent = createTaxComponent(10.0f);
             PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
-            PostChargesResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
             Long chargeDefinitionId = chargeResponse.getResourceId();
 
             Long clientId = createClient();
@@ -424,7 +425,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
             PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
 
             // Given – flat charge of 100 with 10 % tax, due on the loan start date
-            PostChargesResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
 
             Long clientId = createClient();
             // Given – a cash-based loan (principal = 1000, no interest)
@@ -484,7 +485,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
             PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
 
             // Given – flat charge of 100 with 10 % tax, due on the loan start date
-            PostChargesResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
 
             Long clientId = createClient();
             // Given – a periodic-accrual loan (principal = 1000, no interest)
@@ -531,7 +532,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
             // Given
             PostTaxesComponentsResponse taxComponent = createTaxComponent(10.0f);
             PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
-            PostChargesResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
+            ChargeCreateResponse chargeResponse = createFlatLoanCharge(100.0, taxGroup.getResourceId());
 
             Long clientId = createClient();
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProduct());
@@ -641,7 +642,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
     public void testAccrualAccounting_accrualOfTaxedFee_taxLineIsRounded() {
         Account taxLiabilityAccount = accountHelper.createLiabilityAccount("taxLiability_accrual_round");
         runAt(LOAN_DATE, () -> {
-            PostChargesResponse charge = createTaxedFee(taxLiabilityAccount, 1000.0);
+            ChargeCreateResponse charge = createTaxedFee(taxLiabilityAccount, 1000.0);
             Long clientId = createClient();
             Long loanProductId = createLoanProduct(createOnePeriod30DaysLongNoInterestPeriodicAccrualProduct());
             Long loanId = applyAndApproveLoan(clientId, loanProductId, LOAN_DATE, 1000.0);
@@ -657,7 +658,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
         });
     }
 
-    private PostChargesResponse createTaxedFee(Account taxLiabilityAccount, double amount) {
+    private ChargeCreateResponse createTaxedFee(Account taxLiabilityAccount, double amount) {
         PostTaxesComponentsResponse taxComponent = createTaxComponent(TAX_RATE_23_IN_123, taxLiabilityAccount.getAccountID().longValue());
         PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
         return createFlatLoanCharge(amount, taxGroup.getResourceId());
@@ -667,7 +668,7 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
     private Long createCashLoanWithTaxedFee(Account taxLiabilityAccount, double feeAmount) {
         Long[] loanId = new Long[1];
         runAt(LOAN_DATE, () -> {
-            PostChargesResponse charge = createTaxedFee(taxLiabilityAccount, feeAmount);
+            ChargeCreateResponse charge = createTaxedFee(taxLiabilityAccount, feeAmount);
             Long clientId = createClient();
             Long loanProductId = createLoanProduct(
                     createCashBasedLoanProduct().multiDisburseLoan(false).disallowExpectedDisbursements(null));
@@ -727,5 +728,53 @@ public class LoanChargeTaxIntegrationTest extends FeignLoanTestBase {
 
     private static boolean isOn(JournalEntryTransactionItem line, Account account) {
         return Long.valueOf(account.getAccountID().longValue()).equals(line.getGlAccountId());
+    }
+
+    // -----------------------------------------------------------------------
+    // 13. Cash-based accounting: taxed instalment fee paid for two instalments at once
+    // -----------------------------------------------------------------------
+
+    /**
+     * One repayment pays both instalments of a taxed instalment fee, so the transaction carries two paid-by rows of the
+     * same charge. The tax is subtracted from the fee income once:
+     *
+     * <pre>
+     *   DR  Fund Source         1100.00
+     *   CR  Loan Portfolio      1000.00
+     *   CR  Income from Fees      90.00  (2 x 50 less 2 x 5 tax)
+     *   CR  Tax Liability         10.00
+     * </pre>
+     */
+    @Test
+    public void testCashAccounting_instalmentFeePaidForTwoInstalmentsAtOnce_taxSubtractedOnce() {
+        Account taxLiabilityAccount = accountHelper.createLiabilityAccount("taxLiability_instalment");
+        Long[] loanId = new Long[1];
+        runAt(LOAN_DATE, () -> {
+            PostTaxesComponentsResponse taxComponent = createTaxComponent(10.0f, taxLiabilityAccount.getAccountID().longValue());
+            PostTaxesGroupResponse taxGroup = createTaxGroup(taxComponent.getResourceId());
+            ChargeCreateResponse charge = chargesHelper.createCharge(new ChargeCreateRequest().penalty(false).amount(50.0)
+                    .chargeCalculationType(ChargeCalculationType.FLAT.getValue()).chargeTimeType(ChargeTimeType.INSTALMENT_FEE.getValue())
+                    .chargePaymentMode(ChargePaymentMode.REGULAR.getValue()).currencyCode("USD")
+                    .name(Utils.uniqueRandomStringGenerator("CHARGE_", 6)).chargeAppliesTo(1).locale(LoanTestData.LOCALE).active(true)
+                    .taxGroupId(taxGroup.getResourceId()));
+            Long clientId = createClient();
+            Long loanProductId = createLoanProduct(
+                    createCashBasedLoanProduct().multiDisburseLoan(false).disallowExpectedDisbursements(null).numberOfRepayments(2));
+            loanId[0] = applyAndApproveLoan(clientId, loanProductId, LOAN_DATE, 1000.0, 2);
+            disburseLoan(loanId[0], BigDecimal.valueOf(1000.0), LOAN_DATE);
+            addChargesForLoan(loanId[0], new PostLoansLoanIdChargesRequest().chargeId(charge.getResourceId()).amount(50.0)
+                    .dateFormat(DATE_FORMAT).locale(LoanTestData.LOCALE));
+        });
+
+        runAt(AFTER_BOTH_DUE_DATES, () -> {
+            addRepaymentForLoan(loanId[0], 1100.0, AFTER_BOTH_DUE_DATES);
+
+            verifyJournalEntries(loanId[0],
+                    // disbursement
+                    debit(getAccounts().getLoansReceivableAccount(), 1000.0), credit(getAccounts().getFundSource(), 1000.0),
+                    // repayment
+                    debit(getAccounts().getFundSource(), 1100.0), credit(getAccounts().getLoansReceivableAccount(), 1000.0),
+                    credit(getAccounts().getFeeIncomeAccount(), 90.0), credit(taxLiabilityAccount, 10.0));
+        });
     }
 }

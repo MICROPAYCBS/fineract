@@ -10,54 +10,29 @@
 package org.apache.fineract.infrastructure.jobs.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.google.gson.JsonParser;
-import java.util.Map;
-import org.apache.fineract.infrastructure.core.api.JsonCommand;
-import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
-import org.apache.fineract.infrastructure.jobs.api.SchedulerJobApiConstants;
 import org.junit.jupiter.api.Test;
 
+// Upstream removed ScheduledJobDetail.update(JsonCommand) (FINERACT-3166). The scheduler write service now skips an
+// omitted description and calls updateDescription for a given one.
 class ScheduledJobDetailTest {
 
-    private final FromJsonHelper fromJsonHelper = new FromJsonHelper();
-
     @Test
-    void updateChangesDescription() {
+    void updateDescriptionChangesDescription() {
         final ScheduledJobDetail job = new ScheduledJobDetail().setDescription("Original description");
 
-        final Map<String, Object> changes = job.update(command("{\"description\":\"Credits earned interest to savings balances.\"}"));
+        job.updateDescription("Credits earned interest to savings balances.");
 
         assertEquals("Credits earned interest to savings balances.", job.getDescription());
-        assertEquals("Credits earned interest to savings balances.", changes.get(SchedulerJobApiConstants.descriptionParamName));
     }
 
     @Test
-    void updateClearsDescriptionWhenEmpty() {
+    void updateDescriptionClearsDescriptionWhenEmpty() {
         final ScheduledJobDetail job = new ScheduledJobDetail().setDescription("Original description");
 
-        final Map<String, Object> changes = job.update(command("{\"description\":\"\"}"));
+        job.updateDescription("");
 
         assertNull(job.getDescription());
-        assertTrue(changes.containsKey(SchedulerJobApiConstants.descriptionParamName));
-    }
-
-    @Test
-    void updateIgnoresDescriptionWhenOmitted() {
-        final ScheduledJobDetail job = new ScheduledJobDetail().setJobDisplayName("Post Interest For Savings")
-                .setDescription("Keep this text");
-
-        final Map<String, Object> changes = job.update(command("{\"displayName\":\"Post Interest For Savings\"}"));
-
-        assertEquals("Keep this text", job.getDescription());
-        assertFalse(changes.containsKey(SchedulerJobApiConstants.descriptionParamName));
-    }
-
-    private JsonCommand command(final String json) {
-        return JsonCommand.from(json, JsonParser.parseString(json), fromJsonHelper, null, 1L, 2L, 3L, 4L, null, null, null, null, null,
-                null, null, null, null);
     }
 }

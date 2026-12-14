@@ -9,12 +9,12 @@
  */
 package org.apache.fineract.organisation.office.service;
 
-import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
-import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.organisation.office.domain.OfficeExtension;
@@ -51,15 +51,11 @@ public class OfficeExtensionWritePlatformServiceImpl implements OfficeExtensionW
 
     @Override
     @Transactional
-    public Map<String, Object> saveOrUpdate(final Long officeId, final JsonCommand command) {
-        if (!command.parameterExists(BRANCH_PROFILE)) {
+    public Map<String, Object> saveOrUpdate(final Long officeId, final Map<String, Object> branchProfileFields) {
+        if (branchProfileFields == null) {
             return Map.of();
         }
-        final JsonElement branchProfileElement = command.parsedJson().getAsJsonObject().get(BRANCH_PROFILE);
-        if (branchProfileElement == null || branchProfileElement.isJsonNull()) {
-            return Map.of();
-        }
-        final JsonObject branchProfile = branchProfileElement.getAsJsonObject();
+        final JsonObject branchProfile = toJsonObject(branchProfileFields);
         final boolean isNew = !this.officeExtensionRepository.existsById(officeId);
         final OfficeExtension extension = this.officeExtensionRepository.findById(officeId).orElseGet(() -> {
             final OfficeExtension created = new OfficeExtension();
@@ -115,6 +111,24 @@ public class OfficeExtensionWritePlatformServiceImpl implements OfficeExtensionW
             this.officeExtensionRepository.saveAndFlush(extension);
         }
         return changes;
+    }
+
+    // The request object arrives as a map (the typed office requests); the field readers below take JSON. Numbers are
+    // written in plain notation, as a client sends them, so a large cash limit is not read as 1.0E7.
+    private static JsonObject toJsonObject(final Map<String, Object> fields) {
+        final JsonObject json = new JsonObject();
+        fields.forEach((name, value) -> {
+            if (value == null) {
+                json.add(name, JsonNull.INSTANCE);
+            } else if (value instanceof Number number) {
+                json.addProperty(name, new BigDecimal(number.toString()).toPlainString());
+            } else if (value instanceof Boolean bool) {
+                json.addProperty(name, bool);
+            } else {
+                json.addProperty(name, value.toString());
+            }
+        });
+        return json;
     }
 
     private void patchString(final JsonObject json, final String paramName, final java.util.function.Supplier<String> getter,

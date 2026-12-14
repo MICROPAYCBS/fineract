@@ -83,5 +83,7 @@ public final class AuthenticationApiResourceSwagger {
         public Integer sessionIdleTimeoutMinutes;
         @Schema(example = "60")
         public Integer sessionIdleWarningSeconds;
+        @Schema(example = "false")
+        public boolean isTwoFactorAuthenticationRequired;
     }
 }

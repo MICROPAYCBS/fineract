@@ -28,10 +28,13 @@ apply plugin: 'io.spring.dependency-management'
 // Override Spring Boot BOM managed versions to pick up security fixes. Set as project properties so they also
 // apply to the BOM that the Spring Boot Gradle plugin imports on its own.
 ext['tomcat.version'] = '11.0.26'
-ext['jackson-2-bom.version'] = '2.22.3'
-ext['jackson-bom.version'] = '3.1.7'
+ext['jackson-2-bom.version'] = '2.22.4'
+ext['jackson-bom.version'] = '3.1.8'
 ext['log4j2.version'] = '2.25.5'
 ext['httpclient5.version'] = '5.6.4'
+// Cucumber 8's junit-platform-engine is built against JUnit 6.1, newer than the 6.0 line in the Spring Boot BOM.
+// Keep in step with the org.junit:junit-bom import below.
+ext['junit-jupiter.version'] = '6.1.3'
 
 // Configuration for the dependency management plugin
 // https://github.com/spring-gradle-plugins/dependency-management-plugin
@@ -44,15 +47,17 @@ dependencyManagement {
         mavenBom 'io.awspring.cloud:spring-cloud-aws-dependencies:4.0.2'
         mavenBom 'io.opentelemetry:opentelemetry-bom:1.62.0'
         mavenBom 'org.jetbrains.kotlin:kotlin-bom:2.3.21'
-        mavenBom 'org.junit:junit-bom:6.0.3'
-        mavenBom 'com.fasterxml.jackson:jackson-bom:2.22.3'
-        mavenBom 'io.cucumber:cucumber-bom:7.34.3'
+        mavenBom 'org.junit:junit-bom:6.1.3'
+        mavenBom 'com.fasterxml.jackson:jackson-bom:2.22.4'
+        mavenBom 'io.cucumber:cucumber-bom:8.1.0'
         mavenBom 'org.mockito:mockito-bom:5.23.0'
         mavenBom 'software.amazon.awssdk:bom:2.44.4'
         mavenBom 'io.github.resilience4j:resilience4j-bom:2.4.0'
         mavenBom 'org.testcontainers:testcontainers-bom:1.21.4'
         mavenBom 'org.glassfish.jersey:jersey-bom:4.0.2'
         mavenBom 'org.springframework.modulith:spring-modulith-bom:2.1.1'
+        mavenBom 'io.github.openfeign.querydsl:querydsl-bom:7.7'
+        mavenBom 'com.infobip:infobip-spring-data-bom:11.0.2'
     }
 
     dependencies {
@@ -67,9 +72,12 @@ dependencyManagement {
         dependency 'org.codehaus.janino:janino:3.1.12'
 
         dependency 'org.eclipse.persistence:org.eclipse.persistence.jpa:5.0.2'
-        dependency 'com.google.guava:guava:33.6.0-jre'
+        dependency 'com.google.guava:guava:33.7.2-jre'
+        // Transitive via kafka-clients (spring-kafka); pinned for CVE-2026-108106 / CVE-2026-93451 (fixed in 1.1.10.9).
+        // Remove once the Spring Boot BOM brings a kafka-clients that ships snappy-java >= 1.1.10.12.
+        dependency 'org.xerial.snappy:snappy-java:1.1.10.12'
         dependency 'com.google.code.gson:gson:2.14.0'
-        dependency 'com.google.googlejavaformat:google-java-format:1.35.0'
+        dependency 'com.google.googlejavaformat:google-java-format:2.0.0'
         dependency 'org.apache.commons:commons-collections4:4.5.0'
         dependency 'org.apache.commons:commons-compress:1.28.0'
         dependency ('software.amazon.msk:aws-msk-iam-auth:2.3.6') {
@@ -80,7 +88,7 @@ dependencyManagement {
             exclude 'javax.activation:activation'
         }
         dependency 'commons-io:commons-io:2.22.0'
-        dependency 'com.github.librepdf:openpdf:3.0.4'
+        dependency 'com.github.librepdf:openpdf:4.0.0'
         dependency ('org.mnode.ical4j:ical4j:3.2.19') {
             exclude 'com.sun.mail:javax.mail'
             exclude 'org.codehaus.groovy:groovy'
@@ -128,7 +136,7 @@ dependencyManagement {
         }
         dependency 'jakarta.management.j2ee:jakarta.management.j2ee-api:1.1.4'
         dependency 'jakarta.jms:jakarta.jms-api:3.1.0'
-        dependency 'jakarta.ws.rs:jakarta.ws.rs-api:3.1.0'
+        dependency 'jakarta.ws.rs:jakarta.ws.rs-api:4.0.0'
         dependency 'org.glassfish.jaxb:jaxb-runtime:2.3.6' // Swagger needs exactly this version
         dependency 'joda-time:joda-time:2.14.2'
 
@@ -163,7 +171,7 @@ dependencyManagement {
         dependency "commons-codec:commons-codec:1.22.0"
         dependency "org.projectlombok:lombok:1.18.46"
 
-        dependencySet(group: 'org.bouncycastle', version: '1.84') {
+        dependencySet(group: 'org.bouncycastle', version: '1.85') {
             entry 'bcpkix-jdk18on'
             entry 'bcprov-jdk18on'
             entry 'bcutil-jdk18on'
@@ -172,11 +180,11 @@ dependencyManagement {
         dependency 'org.eclipse.jgit:org.eclipse.jgit:7.6.0.202603022253-r'
         dependency 'org.apache.maven:maven-artifact:3.9.16'
 
-        dependency ('org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3') {
+        dependency ('org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1') {
             exclude 'io.swagger.core.v3:swagger-core'
         }
 
-        dependency ('org.apache.activemq:activemq-client:6.2.5') {
+        dependency ('org.apache.activemq:activemq-client:6.2.10') {
             exclude 'javax.annotation:javax.annotation-api'
         }
 
@@ -198,7 +206,7 @@ dependencyManagement {
             exclude 'jakarta.activation:jakarta.activation-api'
         }
         dependency 'jakarta.validation:jakarta.validation-api:3.1.1'
-        dependency 'org.hibernate.validator:hibernate-validator:9.1.3.Final'
+        dependency 'org.hibernate.validator:hibernate-validator:9.1.5.Final'
 
         dependency ('org.liquibase:liquibase-core:4.33.0') {
             exclude 'javax.xml.bind:jaxb-api'
@@ -212,18 +220,11 @@ dependencyManagement {
             exclude 'pull-parser:pull-parser'
         }
 
-        dependency 'org.owasp.esapi:esapi:2.7.0.0'
         dependency 'org.awaitility:awaitility:4.3.0'
 
-        dependencySet(group: 'org.apache.poi', version: '5.5.1') {
+        dependencySet(group: 'org.apache.poi', version: '6.0.0') {
             entry 'poi'
             entry 'poi-ooxml'
-        }
-
-        dependencySet(group: 'io.rest-assured', version: '6.0.1') {
-            entry 'rest-assured'
-            entry 'json-path'
-            entry 'xml-path'
         }
 
         dependencySet(group: 'org.mapstruct', version: '1.6.3') {
@@ -239,7 +240,7 @@ dependencyManagement {
         }
         dependency 'org.postgresql:postgresql:42.7.13'
 
-        dependency 'com.mysql:mysql-connector-j:9.7.0'
+        dependency 'com.mysql:mysql-connector-j:26.10.0'
 
         dependency 'org.assertj:assertj-core:3.27.7'
         dependency 'com.tngtech.archunit:archunit:1.4.2'
@@ -253,12 +254,9 @@ dependencyManagement {
             entry 'sshd-core'
         }
 
-        dependencySet(group: 'io.cucumber', version: '7.34.3') {
-            entry 'cucumber-java'
-            entry 'cucumber-java8'
-            entry 'cucumber-junit-platform-engine'
-            entry 'cucumber-spring'
-        }
+        // The Allure Gradle plugin only knows adapters up to allure-cucumber7-jvm (allure-java 2.x);
+        // the Cucumber 8 adapter exists only in allure-java 3.x, so it is declared and versioned here.
+        dependency 'io.qameta.allure:allure-cucumber8-jvm:3.1.1'
 
         dependency 'org.reflections:reflections:0.10.2'
 

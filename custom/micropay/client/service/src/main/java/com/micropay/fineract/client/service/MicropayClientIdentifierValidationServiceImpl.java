@@ -26,13 +26,15 @@ import org.apache.fineract.portfolio.client.domain.ClientIdentifierStatus;
 import org.apache.fineract.portfolio.client.domain.IdentityType;
 import org.apache.fineract.portfolio.client.domain.IdentityTypeRepository;
 import org.apache.fineract.portfolio.client.domain.LegalForm;
-import org.apache.fineract.portfolio.client.serialization.ClientIdentifierCommandFromApiJsonDeserializer;
 import org.apache.fineract.portfolio.client.service.ClientIdentifierValidationService;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
 public class MicropayClientIdentifierValidationServiceImpl implements ClientIdentifierValidationService {
+
+    private static final String DOCUMENT_TYPE_ID = "documentTypeId";
+    private static final String DOCUMENT_KEY = "documentKey";
 
     private final IdentityTypeRepository identityTypeRepository;
     private final ClientIdentifierRepository clientIdentifierRepository;
@@ -55,12 +57,12 @@ public class MicropayClientIdentifierValidationServiceImpl implements ClientIden
             if (!Pattern.compile(regex).matcher(documentKey.trim()).matches()) {
                 final String message = resolveValidationMessage(identityType);
                 final ApiParameterError error = ApiParameterError.parameterErrorWithValue("validation.msg.client.identifier.invalid.format",
-                        message, ClientIdentifierCommandFromApiJsonDeserializer.DOCUMENT_KEY, documentKey);
+                        message, DOCUMENT_KEY, documentKey);
                 throw new PlatformApiDataValidationException(List.of(error));
             }
         } catch (final PatternSyntaxException e) {
             final ApiParameterError error = ApiParameterError.parameterErrorWithValue("validation.msg.identity.type.invalid.regex.config",
-                    "Identity type validation regex is invalid.", ClientIdentifierCommandFromApiJsonDeserializer.DOCUMENT_KEY, documentKey);
+                    "Identity type validation regex is invalid.", DOCUMENT_KEY, documentKey);
             throw new PlatformApiDataValidationException(List.of(error), e);
         }
     }
@@ -109,10 +111,8 @@ public class MicropayClientIdentifierValidationServiceImpl implements ClientIden
                 continue;
             }
             final JsonObject identifierObject = identifierElement.getAsJsonObject();
-            final Long documentTypeId = this.fromApiJsonHelper
-                    .extractLongNamed(ClientIdentifierCommandFromApiJsonDeserializer.DOCUMENT_TYPE_ID, identifierObject);
-            final String documentKey = this.fromApiJsonHelper
-                    .extractStringNamed(ClientIdentifierCommandFromApiJsonDeserializer.DOCUMENT_KEY, identifierObject);
+            final Long documentTypeId = this.fromApiJsonHelper.extractLongNamed(DOCUMENT_TYPE_ID, identifierObject);
+            final String documentKey = this.fromApiJsonHelper.extractStringNamed(DOCUMENT_KEY, identifierObject);
             if (documentTypeId != null && documentTypeId > 0 && StringUtils.isNotBlank(documentKey)) {
                 validCount++;
             }

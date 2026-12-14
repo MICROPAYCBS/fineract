@@ -45,6 +45,7 @@ import org.apache.fineract.portfolio.savings.domain.RecurringDepositAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountRepositoryWrapper;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
+import org.apache.fineract.portfolio.savings.service.DepositAccountInterestCalculationService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountPaymentChannelAllowListService;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.BeforeEach;
@@ -250,13 +251,14 @@ class MicropayDepositAccountActivationFundingServiceTest {
         when(deposit.getAmount()).thenReturn(AMOUNT);
         final MathContext mc = MathContext.DECIMAL64;
 
-        MicropaySavingsAccountDomainServiceJpa.applyTransferToRecurringDepositSchedule(recurringDeposit, deposit, mc, false, 1,
-                ACTIVATION_DATE);
+        final DepositAccountInterestCalculationService interestCalculation = mock(DepositAccountInterestCalculationService.class);
+        MicropaySavingsAccountDomainServiceJpa.applyTransferToRecurringDepositSchedule(interestCalculation, recurringDeposit, deposit, mc,
+                false, 1, ACTIVATION_DATE);
 
-        final InOrder order = inOrder(recurringDeposit);
+        final InOrder order = inOrder(recurringDeposit, interestCalculation);
         order.verify(recurringDeposit).updateDepositAmount(AMOUNT);
         order.verify(recurringDeposit).handleScheduleInstallments(deposit);
-        order.verify(recurringDeposit).updateMaturityDateAndAmount(mc, false, false, 1);
+        order.verify(interestCalculation).updateMaturityDateAndAmount(recurringDeposit, mc, false, false, 1);
         order.verify(recurringDeposit).updateOverduePayments(ACTIVATION_DATE);
     }
 

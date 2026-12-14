@@ -1,0 +1,42 @@
+Twin drift b19d1fbf46 .. 7b90ff0d09
+
+JournalEntryWritePlatformServiceJpaRepositoryImpl : ADDED at fineract-provider/src/main/java/org/apache/fineract/accounting/journalentry/service/JournalEntryWritePlatformServiceImpl.java
+JournalEntryReadPlatformServiceImpl : +196 -18
+GLAccountWritePlatformServiceJpaRepositoryImpl : +9 -19
+ClientWritePlatformServiceJpaRepositoryImpl : +20 -1022
+ClientReadPlatformServiceImpl : +10 -24
+ClientTemplateReadPlatformServiceImpl : +6 -5
+ClientIdentifierWritePlatformServiceJpaRepositoryImpl : DELETED (was fineract-provider/src/main/java/org/apache/fineract/portfolio/client/service/ClientIdentifierWritePlatformServiceJpaRepositoryImpl.java)
+ClientIdentifierReadPlatformServiceImpl : +1 -1
+ClientFamilyMembersWritePlatformServiceImpl : +0 -195
+ClientFamilyMembersReadPlatformServiceImpl : +1 -1
+AddressWritePlatformServiceImpl : DELETED (was fineract-provider/src/main/java/org/apache/fineract/portfolio/address/service/AddressWritePlatformServiceImpl.java)
+AddressReadPlatformServiceImpl : +7 -6
+AccountNumberFormatWritePlatformServiceJpaRepositoryImpl : unchanged
+AccountNumberFormatReadPlatformServiceImpl : +26 -9
+ReadReportingServiceImpl : +4 -4
+GenericDataServiceImpl : +5 -6
+LoanReadPlatformServiceImpl : +238 -1707
+LoanProductWritePlatformServiceJpaRepositoryImpl : +49 -16
+OfficeReadPlatformServiceImpl : +3 -3
+OfficeWritePlatformServiceJpaRepositoryImpl : +0 -143
+TellerManagementReadPlatformServiceImpl : +23 -10
+TellerWritePlatformServiceJpaImpl : +30 -14
+ChargeReadPlatformServiceImpl : DELETED (was fineract-provider/src/main/java/org/apache/fineract/portfolio/charge/service/ChargeReadPlatformServiceImpl.java)
+ChargeWritePlatformServiceJpaRepositoryImpl : DELETED (was fineract-provider/src/main/java/org/apache/fineract/portfolio/charge/service/ChargeWritePlatformServiceJpaRepositoryImpl.java)
+PaymentTypeWriteServiceImpl : +10 -9
+SearchReadServiceImpl : +1 -1
+SavingsAccountWritePlatformServiceJpaRepositoryImpl : +282 -63
+SavingsAccountReadPlatformServiceImpl : +24 -1100
+SavingsAccountDomainServiceJpa : +23 -18
+SavingsProductWritePlatformServiceJpaRepositoryImpl : +13 -3
+SavingsProductReadPlatformServiceImpl : +2 -2
+DepositProductReadPlatformServiceImpl : +4 -4  [renamed fineract-provider/src/main/java/org/apache/fineract/portfolio/savings/service/DepositProductReadPlatformServiceImpl.java -> fineract-savings/src/main/java/org/apache/fineract/portfolio/savings/service/DepositProductReadPlatformServiceImpl.java]
+FixedDepositProductWritePlatformServiceJpaRepositoryImpl : +5 -2  [renamed fineract-provider/src/main/java/org/apache/fineract/portfolio/savings/service/FixedDepositProductWritePlatformServiceJpaRepositoryImpl.java -> fineract-savings/src/main/java/org/apache/fineract/portfolio/savings/service/FixedDepositProductWritePlatformServiceJpaRepositoryImpl.java]
+RecurringDepositProductWritePlatformServiceJpaRepositoryImpl : +5 -2  [renamed fineract-provider/src/main/java/org/apache/fineract/portfolio/savings/service/RecurringDepositProductWritePlatformServiceJpaRepositoryImpl.java -> fineract-savings/src/main/java/org/apache/fineract/portfolio/savings/service/RecurringDepositProductWritePlatformServiceJpaRepositoryImpl.java]
+ShareAccountWritePlatformServiceJpaRepositoryImpl : +38 -13
+AppUserReadPlatformServiceImpl : +2 -2
+AppUserWritePlatformServiceJpaRepositoryImpl : +203 -9
+AuditReadPlatformServiceImpl : +226 -32
+TwoFactorServiceImpl : unchanged
+TwoFactorConfigurationServiceImpl : +2 -2

@@ -243,25 +243,19 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
                 .extractLongNamed(LoanProductAccountingParams.PENALTIES_RECEIVABLE.getValue(), element);
 
         switch (accountingRuleType) {
-            case NONE:
-            break;
-            case CASH_BASED:
-                populateChangesForCashBasedAccounting(changes, fundAccountId, loanPortfolioAccountId, incomeFromInterestId, incomeFromFeeId,
-                        incomeFromPenaltyId, writeOffAccountId, overPaymentAccountId, transfersInSuspenseAccountId,
-                        incomeFromRecoveryAccountId);
-            break;
-            case ACCRUAL_PERIODIC:
-                populateChangesForAccrualBasedAccounting(changes, fundAccountId, loanPortfolioAccountId, incomeFromInterestId,
-                        incomeFromFeeId, incomeFromPenaltyId, writeOffAccountId, overPaymentAccountId, transfersInSuspenseAccountId,
-                        incomeFromRecoveryAccountId, incomeFromBuyDownFeesAccountId, receivableInterestAccountId, receivableFeeAccountId,
-                        receivablePenaltyAccountId);
-            break;
-            case ACCRUAL_UPFRONT:
-                populateChangesForAccrualBasedAccounting(changes, fundAccountId, loanPortfolioAccountId, incomeFromInterestId,
-                        incomeFromFeeId, incomeFromPenaltyId, writeOffAccountId, overPaymentAccountId, transfersInSuspenseAccountId,
-                        incomeFromRecoveryAccountId, incomeFromBuyDownFeesAccountId, receivableInterestAccountId, receivableFeeAccountId,
-                        receivablePenaltyAccountId);
-            break;
+            case NONE -> {
+            }
+            case CASH_BASED -> populateChangesForCashBasedAccounting(changes, fundAccountId, loanPortfolioAccountId, incomeFromInterestId,
+                    incomeFromFeeId, incomeFromPenaltyId, writeOffAccountId, overPaymentAccountId, transfersInSuspenseAccountId,
+                    incomeFromRecoveryAccountId);
+            case ACCRUAL_PERIODIC -> populateChangesForAccrualBasedAccounting(changes, fundAccountId, loanPortfolioAccountId,
+                    incomeFromInterestId, incomeFromFeeId, incomeFromPenaltyId, writeOffAccountId, overPaymentAccountId,
+                    transfersInSuspenseAccountId, incomeFromRecoveryAccountId, incomeFromBuyDownFeesAccountId, receivableInterestAccountId,
+                    receivableFeeAccountId, receivablePenaltyAccountId);
+            case ACCRUAL_UPFRONT -> populateChangesForAccrualBasedAccounting(changes, fundAccountId, loanPortfolioAccountId,
+                    incomeFromInterestId, incomeFromFeeId, incomeFromPenaltyId, writeOffAccountId, overPaymentAccountId,
+                    transfersInSuspenseAccountId, incomeFromRecoveryAccountId, incomeFromBuyDownFeesAccountId, receivableInterestAccountId,
+                    receivableFeeAccountId, receivablePenaltyAccountId);
         }
 
         return changes;
@@ -300,19 +294,14 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
 
     /**
      * Examines and updates each account mapping for given loan product with changes passed in from the Json element
-     *
-     * @param loanProductId
-     * @param changes
-     * @param element
-     * @param accountingRuleType
      */
     public void handleChangesToLoanProductToGLAccountMappings(final Long loanProductId, final Map<String, Object> changes,
             final JsonElement element, final AccountingRuleType accountingRuleType, final boolean enableIncomeCapitalization,
-            final boolean enableBuyDownFee, final boolean merchantBuyDownFee) {
+            final boolean enableBuyDownFee, final boolean merchantBuyDownFee, final boolean enableChargeAmortization) {
         switch (accountingRuleType) {
-            case NONE:
-            break;
-            case CASH_BASED:
+            case NONE -> {
+            }
+            case CASH_BASED -> {
                 // asset or liabilities
                 mergeLoanToAssetOrLiabilityAccountMappingChanges(element, LoanProductAccountingParams.FUND_SOURCE.getValue(), loanProductId,
                         CashAccountsForLoan.FUND_SOURCE.getValue(), CashAccountsForLoan.FUND_SOURCE.toString(), changes);
@@ -366,10 +355,8 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
                 // liabilities
                 mergeLoanToLiabilityAccountMappingChanges(element, LoanProductAccountingParams.OVERPAYMENT.getValue(), loanProductId,
                         CashAccountsForLoan.OVERPAYMENT.getValue(), CashAccountsForLoan.OVERPAYMENT.toString(), changes);
-            break;
-            case ACCRUAL_UPFRONT:
-                // fall through to periodic accrual
-            case ACCRUAL_PERIODIC:
+            }
+            case ACCRUAL_UPFRONT, ACCRUAL_PERIODIC -> {
                 // asset or liabilities
                 mergeLoanToAssetOrLiabilityAccountMappingChanges(element, LoanProductAccountingParams.FUND_SOURCE.getValue(), loanProductId,
                         CashAccountsForLoan.FUND_SOURCE.getValue(), CashAccountsForLoan.FUND_SOURCE.toString(), changes);
@@ -461,7 +448,7 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
                 // liabilities
                 mergeLoanToLiabilityAccountMappingChanges(element, LoanProductAccountingParams.OVERPAYMENT.getValue(), loanProductId,
                         CashAccountsForLoan.OVERPAYMENT.getValue(), CashAccountsForLoan.OVERPAYMENT.toString(), changes);
-                if (!enableBuyDownFee && !enableIncomeCapitalization) {
+                if (!enableBuyDownFee && !enableIncomeCapitalization && !enableChargeAmortization) {
                     deleteProductToGLAccountMapping(loanProductId, PortfolioProductType.LOAN,
                             AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.getValue());
                 } else {
@@ -469,7 +456,7 @@ public class LoanProductToGLAccountMappingHelper extends ProductToGLAccountMappi
                             loanProductId, AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.getValue(),
                             AccrualAccountsForLoan.DEFERRED_INCOME_LIABILITY.toString(), changes);
                 }
-            break;
+            }
         }
     }
 

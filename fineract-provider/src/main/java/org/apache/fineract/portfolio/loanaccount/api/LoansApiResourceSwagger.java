@@ -106,6 +106,7 @@ final class LoansApiResourceSwagger {
         public Long clientOfficeId;
         public GetLoansTemplateTimeline timeline;
         public Set<GetLoansTemplateProductOptions> productOptions;
+        public List<StringEnumOptionData> daysInYearCustomStrategyOptions;
     }
 
     @Schema(description = "GetLoansLoanIdResponse")
@@ -145,6 +146,8 @@ final class LoansApiResourceSwagger {
 
             private GetLoansLoanIdCollateralData() {}
 
+            @Schema(example = "1")
+            public Long id;
             @Schema(example = "1")
             public Long collateralId;
             @Schema(example = "1")
@@ -701,6 +704,7 @@ final class LoansApiResourceSwagger {
             public BigDecimal totalUnpaidPayableNotDueInterest;
             @Schema(example = "0.000000")
             public BigDecimal totalInterestRefund;
+            public BigDecimal totalFeeRefund;
             public Set<GetLoansLoanIdOverdueCharges> overdueCharges;
             @Schema(example = "1")
             public Long chargeOffReasonId;
@@ -803,6 +807,12 @@ final class LoansApiResourceSwagger {
                 public boolean buyDownFeeAmortization;
                 @Schema(example = "false")
                 public boolean buyDownFeeAmortizationAdjustment;
+                @Schema(example = "false")
+                public boolean deferredCharge;
+                @Schema(example = "false")
+                public boolean deferredChargeAmortization;
+                @Schema(example = "false")
+                public boolean deferredChargeAmortizationAdjustment;
             }
 
             static final class GetLoansLoanIdPaymentDetailData {
@@ -934,6 +944,8 @@ final class LoansApiResourceSwagger {
             @Schema(example = "mifos")
             public String submittedByUsername;
             public boolean manuallyReversed;
+            @Schema(description = "Fee Refund decision of a Merchant Issued Refund or Payout Refund. Null when the loan product config is used.", example = "false")
+            public Boolean feeRefundCalculation;
             @Schema(example = "[2022, 07, 01]")
             public LocalDate possibleNextRepaymentDate;
             @Schema(description = "List of GetLoansLoanIdLoanChargePaidByData")
@@ -1072,6 +1084,14 @@ final class LoansApiResourceSwagger {
             private BigDecimal amountUnrecognized;
             @Schema(example = "3ert3453")
             private String externalId;
+            @Schema(description = "Amortization period type copied onto the loan charge")
+            public StringEnumOptionData amortizationPeriodType;
+            @Schema(example = "30")
+            public Integer amortizationDays;
+            @Schema(description = "Amortization calculation type copied onto the loan charge")
+            public StringEnumOptionData amortizationCalculationType;
+            @Schema(description = "Amortization income type copied onto the loan charge")
+            public StringEnumOptionData amortizationIncomeType;
         }
 
         static final class GetLoansLoanIdDelinquencySummary {
@@ -1261,6 +1281,11 @@ final class LoansApiResourceSwagger {
         public Integer numberOfRepayments;
         @Schema(example = "1")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly loan, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly loan, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         public GetLoansLoanIdRepaymentFrequencyType repaymentFrequencyType;
         @Schema(example = "1")
         public Integer fixedLength;
@@ -1338,6 +1363,7 @@ final class LoansApiResourceSwagger {
         public StringEnumOptionData monthEndDueDateStrategy;
         @Schema(example = "false")
         public Boolean interestRecognitionOnDisbursementDate;
+        public StringEnumOptionData daysInYearCustomStrategy;
         @Schema(example = "false")
         public Boolean enableIncomeCapitalization;
         @Schema(example = "FLAT")
@@ -1413,6 +1439,11 @@ final class LoansApiResourceSwagger {
         public Integer numberOfRepayments;
         @Schema(example = "1")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly loan, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly loan, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         @Schema(example = "2")
         public Integer repaymentFrequencyType;
         @Schema(example = "1")
@@ -1673,6 +1704,11 @@ final class LoansApiResourceSwagger {
         public Integer numberOfRepayments;
         @Schema(example = "1")
         public Integer repaymentEvery;
+        @Schema(example = "10", description = "First due day of the month of a semi-monthly loan, between 1 and 27.")
+        public Integer firstRepaymentDayOfMonth;
+        @Schema(example = "25", description = "Second due day of the month of a semi-monthly loan, between 2 and 31 and "
+                + "greater than the first one. A day the month lacks falls on its last day, so 31 is the last day of every month.")
+        public Integer secondRepaymentDayOfMonth;
         @Schema(example = "0")
         public Integer repaymentFrequencyType;
         @Schema(example = "1")
@@ -1742,6 +1778,8 @@ final class LoansApiResourceSwagger {
                 "FIRST_DAY_OF_NEXT_MONTH" }, description = "Overrides the loan product's month end due date strategy for this loan. "
                         + "It has no effect on a loan whose repayments follow a meeting calendar.")
         public String monthEndDueDateStrategy;
+        @Schema(example = "FULL_LEAP_YEAR", allowableValues = { "FULL_LEAP_YEAR", "FEB_29_PERIOD_ONLY" })
+        public String daysInYearCustomStrategy;
 
         static final class PutLoansLoanIdChargeData {
 
@@ -1772,6 +1810,8 @@ final class LoansApiResourceSwagger {
             private PutLoansLoanIdCollateral() {}
 
             @Schema(example = "1")
+            public Long id;
+            @Schema(example = "1")
             public Long clientCollateralId;
             @Schema(example = "1")
             public BigDecimal quantity;
@@ -1781,6 +1821,8 @@ final class LoansApiResourceSwagger {
 
             private PutLoansLoanIdDisbursementData() {}
 
+            @Schema(example = "1")
+            public Long id;
             @Schema(example = "dd MMMM yyyy")
             public String dateFormat;
             @Schema(example = "en")
@@ -1939,6 +1981,10 @@ final class LoansApiResourceSwagger {
         public Long npaReasonId;
         @Schema(example = "28 June 2022")
         public String actualDisbursementDate;
+        @Schema(example = "false", description = "When true, active unpaid down payment fees due on the disbursement date are deactivated and not auto-collected")
+        public Boolean skipDownPaymentFee;
+        @Schema(example = "15.00", description = "Absolute amount, in the loan currency, of the down payment fee created for the down payment period of this disbursement; overrides the configured flat or percentage amount")
+        public BigDecimal downPaymentFeeAmount;
         @Schema(example = "31 March 2024")
         public String transactionDate;
         @Schema(example = "3")
@@ -2039,6 +2085,19 @@ final class LoansApiResourceSwagger {
         public Long subResourceId;
         @Schema(example = "b4f8fefd-a14d-4487-8d80-6f2fb0e07836")
         public String subResourceExternalId;
+
+        static final class PostLoansLoanIdSubResource {
+
+            private PostLoansLoanIdSubResource() {}
+
+            @Schema(example = "22")
+            public Long resourceId;
+            @Schema(example = "b4f8fefd-a14d-4487-8d80-6f2fb0e07836")
+            public String resourceExternalId;
+        }
+
+        @Schema(description = "Additional secondary resources created by the command (e.g. interest and fee refunds)")
+        public List<PostLoansLoanIdSubResource> subResources;
         @Schema(description = "PostLoansLoanIdChanges")
         public PostLoansLoanIdChanges changes;
     }

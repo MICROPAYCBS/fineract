@@ -64,6 +64,7 @@ import java.util.Set;
 import org.apache.fineract.accounting.common.AccountingRuleType;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
+import org.apache.fineract.organisation.monetary.exception.InvalidCurrencyException;
 import org.apache.fineract.portfolio.charge.domain.Charge;
 import org.apache.fineract.portfolio.charge.service.ProductChargeLinkAssembler;
 import org.apache.fineract.portfolio.savings.SavingsCompoundingInterestPeriodType;
@@ -71,6 +72,7 @@ import org.apache.fineract.portfolio.savings.SavingsInterestCalculationDaysInYea
 import org.apache.fineract.portfolio.savings.SavingsInterestCalculationType;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
 import org.apache.fineract.portfolio.savings.SavingsPostingInterestPeriodType;
+import org.apache.fineract.portfolio.savings.data.SavingsProductValidator;
 import org.apache.fineract.portfolio.tax.domain.TaxGroup;
 import org.apache.fineract.portfolio.tax.domain.TaxGroupRepositoryWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -207,6 +209,7 @@ public class SavingsProductAssembler {
 
         product.setStartDate(command.localDateValueOfParameterNamed(startDateParamName));
         product.setCloseDate(command.localDateValueOfParameterNamed(closeDateParamName));
+        SavingsProductValidator.validateLockinDetails(product);
 
         return product;
     }
@@ -214,6 +217,19 @@ public class SavingsProductAssembler {
     public Set<Charge> assembleListOfSavingsProductCharges(final JsonCommand command, final String savingsProductCurrencyCode) {
         return new HashSet<>(ProductChargeLinkAssembler
                 .toCharges(this.productChargeLinkAssembler.assembleSavingsProductCharges(command, savingsProductCurrencyCode)));
+    }
+
+    public void validateChargesCurrency(final Set<Charge> charges, final String savingsProductCurrencyCode) {
+        if (charges != null) {
+            charges.forEach(charge -> validateChargeCurrency(charge, savingsProductCurrencyCode));
+        }
+    }
+
+    private void validateChargeCurrency(final Charge charge, final String savingsProductCurrencyCode) {
+        if (!savingsProductCurrencyCode.equals(charge.getCurrencyCode())) {
+            final String errorMessage = "Charge and Savings Product must have the same currency.";
+            throw new InvalidCurrencyException("charge", "attach.to.savings.product", errorMessage);
+        }
     }
 
     public TaxGroup assembleTaxGroup(final JsonCommand command) {

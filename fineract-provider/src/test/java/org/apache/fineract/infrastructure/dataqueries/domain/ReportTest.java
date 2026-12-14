@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
+import org.apache.fineract.infrastructure.dataqueries.data.ReportDataValidator;
 import org.junit.jupiter.api.Test;
 
 class ReportTest {
@@ -55,6 +56,9 @@ class ReportTest {
     }
 
     private static Report report(final String type, final String subType, final String sql) {
-        return new Report("Clients due", type, subType, "Client", null, true, sql, TYPES);
+        // Upstream moved request validation out of Report into ReportDataValidator (FINERACT-3171).
+        final Report report = new Report("Clients due", type, subType, "Client", null, true, sql);
+        ReportDataValidator.validate(report, TYPES);
+        return report;
     }
 }

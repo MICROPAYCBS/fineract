@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepositoryWrapper;
 import org.apache.fineract.infrastructure.codes.service.CodeValueReadPlatformService;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
-import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationProperty;
+import org.apache.fineract.infrastructure.configuration.data.GlobalConfigurationPropertyData;
 import org.apache.fineract.infrastructure.configuration.domain.GlobalConfigurationRepositoryWrapper;
 import org.apache.fineract.infrastructure.entityaccess.data.FineractOfficeEntityAccessData;
 import org.apache.fineract.infrastructure.entityaccess.domain.FineractEntityAccessType;
@@ -43,7 +43,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class FineractEntityAccessUtil {
+public class FineractEntityAccessUtil implements FineractEntityVisibilityService {
 
     private final PlatformSecurityContext context;
     private final GlobalConfigurationRepositoryWrapper globalConfigurationRepository;
@@ -69,9 +69,10 @@ public class FineractEntityAccessUtil {
         this.fineractEntityToEntityMappingRepository = fineractEntityToEntityMappingRepository;
     }
 
+    @Override
     @Transactional
     @CacheEvict(value = FineractEntityAccessReadServiceImpl.OFFICE_ENTITY_ACCESS_CACHE_NAME, allEntries = true)
-    public void checkConfigurationAndAddProductResrictionsForUserOffice(final FineractEntityAccessType fineractEntityAccessType,
+    public void checkConfigurationAndAddProductRestrictionsForUserOffice(final FineractEntityAccessType fineractEntityAccessType,
             final Long productOrChargeId) {
 
         AppUser thisUser = this.context.authenticatedUser();
@@ -80,13 +81,13 @@ public class FineractEntityAccessUtil {
         // this product or charge against a specific office
         // i.e. this product or charge is specific for this office.
 
-        final GlobalConfigurationProperty property = this.globalConfigurationRepository
+        final GlobalConfigurationPropertyData property = this.globalConfigurationRepository
                 .findOneByNameWithNotFoundDetection(GlobalConfigurationConstants.OFFICE_SPECIFIC_PRODUCTS_ENABLED);
         if (property.isEnabled()) {
             // If this property is enabled, then Fineract need to restrict
             // access to this loan product to only the office of the current
             // user
-            final GlobalConfigurationProperty restrictToUserOfficeProperty = this.globalConfigurationRepository
+            final GlobalConfigurationPropertyData restrictToUserOfficeProperty = this.globalConfigurationRepository
                     .findOneByNameWithNotFoundDetection(GlobalConfigurationConstants.RESTRICT_PRODUCTS_TO_USER_OFFICE);
 
             if (restrictToUserOfficeProperty.isEnabled()) {
@@ -105,9 +106,10 @@ public class FineractEntityAccessUtil {
 
     }
 
+    @Override
     public <T> List<T> filterVisibleToOffice_ifGlobalConfigEnabled(final FineractEntityAccessType accessType, final Long officeId,
             final Collection<T> entities, final Function<T, Long> idExtractor) {
-        final GlobalConfigurationProperty property = this.globalConfigurationRepository
+        final GlobalConfigurationPropertyData property = this.globalConfigurationRepository
                 .findOneByNameWithNotFoundDetection(GlobalConfigurationConstants.OFFICE_SPECIFIC_PRODUCTS_ENABLED);
         if (!property.isEnabled()) {
             return new ArrayList<>(entities);
@@ -119,6 +121,7 @@ public class FineractEntityAccessUtil {
         return entities.stream().filter(entity -> access.isVisible(idExtractor.apply(entity))).collect(Collectors.toList());
     }
 
+    @Override
     public boolean isVisibleToOffice_ifGlobalConfigEnabled(final FineractEntityAccessType accessType, final Long officeId,
             final Long entityId) {
         return !filterVisibleToOffice_ifGlobalConfigEnabled(accessType, officeId, List.of(entityId), Function.identity()).isEmpty();

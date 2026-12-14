@@ -476,6 +476,8 @@ final class ClientsApiResourceSwagger {
         public String submittedOnDate;
         @Schema(example = "+353851239876")
         public String mobileNo;
+        @Schema(example = "4", description = "Savings product of the account opened automatically when the client is activated")
+        public Long savingsProductId;
         @Schema(description = "List of PostClientsDatatable")
         public List<PostClientsDatatable> datatables;
         @Schema(description = "Address requests")
@@ -504,8 +506,6 @@ final class ClientsApiResourceSwagger {
         public Long maritalStatusId;
         @Schema(description = "Staff id to assign", example = "1")
         public Long staffId;
-        @Schema(description = "Savings product used to open the default savings account when the client is activated", example = "1")
-        public Long savingsProductId;
         @Schema(description = "Gender code value id", example = "15")
         public Long genderId;
         @Schema(description = "Client type code value id", example = "16")

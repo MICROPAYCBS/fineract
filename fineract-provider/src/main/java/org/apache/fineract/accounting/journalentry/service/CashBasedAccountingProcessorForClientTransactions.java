@@ -46,8 +46,8 @@ public class CashBasedAccountingProcessorForClientTransactions implements Accoun
         if (clientTransactionDTO.isAccountingEnabled()) {
             final LocalDate transactionDate = clientTransactionDTO.getTransactionDate();
             final Long homeOfficeId = clientTransactionDTO.getOfficeId();
-            final Long servicingOfficeId = clientTransactionDTO.getTransactionOfficeId();
-            if (this.interBranchAccountingHelper.isCrossBranch(homeOfficeId, servicingOfficeId)) {
+            if (isCrossBranch(clientTransactionDTO)) {
+                final Long servicingOfficeId = clientTransactionDTO.getTransactionOfficeId();
                 this.interBranchAccountingHelper.validateBranchClosures(servicingOfficeId, homeOfficeId, transactionDate);
             } else {
                 final GLClosure latestGLClosure = this.helper.getLatestClosureByBranch(homeOfficeId);
@@ -72,7 +72,7 @@ public class CashBasedAccountingProcessorForClientTransactions implements Accoun
         final Long clientId = clientTransactionDTO.getClientId();
         final Long homeOfficeId = clientTransactionDTO.getOfficeId();
         final Long servicingOfficeId = clientTransactionDTO.getTransactionOfficeId();
-        final boolean crossBranch = this.interBranchAccountingHelper.isCrossBranch(homeOfficeId, servicingOfficeId);
+        final boolean crossBranch = isCrossBranch(clientTransactionDTO);
         final Office homeOffice = this.helper.getOfficeById(homeOfficeId);
         final Office servicingOffice = crossBranch ? this.helper.getOfficeById(servicingOfficeId) : homeOffice;
 
@@ -89,7 +89,7 @@ public class CashBasedAccountingProcessorForClientTransactions implements Accoun
                         homeOffice, currencyCode, clientId, transactionId, transactionDate, isReversal,
                         clientTransactionDTO.getChargePayments());
                 this.interBranchAccountingHelper.createCrossBranchClientChargePaymentFundSourceDebit(servicingOffice, currencyCode,
-                        clientId, transactionId, transactionDate, totalCreditedAmount, isReversal);
+                        clientId, transactionId, transactionDate, totalCreditedAmount, isReversal, clientTransactionDTO.isSavingsFunded());
                 this.interBranchAccountingHelper.postClientClearingBridge(servicingOffice, homeOffice, currencyCode, clientId,
                         transactionId, transactionDate, totalCreditedAmount, isReversal);
             } else {
@@ -97,10 +97,21 @@ public class CashBasedAccountingProcessorForClientTransactions implements Accoun
                         clientId, transactionId, transactionDate, isReversal, clientTransactionDTO.getChargePayments());
 
                 this.helper.createDebitJournalEntryOrReversalForClientChargePayments(homeOffice, currencyCode, clientId, transactionId,
-                        transactionDate, totalCreditedAmount, isReversal);
+                        transactionDate, totalCreditedAmount, isReversal, clientTransactionDTO.isSavingsFunded());
             }
         }
 
+    }
+
+    /**
+     * Micropay: a charge paid at another branch is booked across both offices with a clearing bridge. A charge paid
+     * from savings is not: the savings account is in the client's office (ClientChargeSavingsFundingServiceImpl), the
+     * withdrawal credits liability transfer there and no cash moves at the servicing branch, so it is booked entirely
+     * at the client's office.
+     */
+    private boolean isCrossBranch(final ClientTransactionDTO clientTransactionDTO) {
+        return !clientTransactionDTO.isSavingsFunded() && this.interBranchAccountingHelper.isCrossBranch(clientTransactionDTO.getOfficeId(),
+                clientTransactionDTO.getTransactionOfficeId());
     }
 
 }

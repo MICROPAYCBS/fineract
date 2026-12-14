@@ -10,6 +10,9 @@
 
 dependencies {
     implementation(project(':fineract-core'))
+    implementation(project(':fineract-account-transfer'))
+    implementation(project(':fineract-shares'))
+    implementation(project(':fineract-fund'))
     implementation(project(':fineract-provider'))
     implementation(project(':fineract-accounting'))
     implementation(project(':fineract-savings'))

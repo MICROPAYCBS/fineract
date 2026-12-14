@@ -46,7 +46,6 @@ import org.apache.fineract.infrastructure.event.business.domain.savings.transact
 import org.apache.fineract.infrastructure.event.business.service.BusinessEventNotifierService;
 import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
-import org.apache.fineract.organisation.monetary.domain.ApplicationCurrencyRepositoryWrapper;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.organisation.office.domain.Office;
@@ -65,7 +64,9 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransactionRepository;
 import org.apache.fineract.portfolio.savings.domain.SavingsChannelLimitDirection;
 import org.apache.fineract.portfolio.savings.exception.DepositAccountTransactionNotAllowedException;
+import org.apache.fineract.portfolio.savings.service.DepositAccountInterestCalculationService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountDomainService;
+import org.apache.fineract.portfolio.savings.service.SavingsAccountInterestCalculationService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountPostInterestService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountTransfersService;
 import org.apache.fineract.portfolio.savings.service.SavingsChannelLimitCommand;
@@ -82,7 +83,6 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
     private final PlatformSecurityContext context;
     private final SavingsAccountRepositoryWrapper savingsAccountRepository;
     private final SavingsAccountTransactionRepository savingsAccountTransactionRepository;
-    private final ApplicationCurrencyRepositoryWrapper applicationCurrencyRepositoryWrapper;
     private final JournalEntryWritePlatformService journalEntryWritePlatformService;
     private final ConfigurationDomainService configurationDomainService;
     private final DepositAccountOnHoldTransactionRepository depositAccountOnHoldTransactionRepository;
@@ -92,11 +92,12 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
     private final SavingsChannelLimitService savingsChannelLimitService;
     private final SavingsAccountPostInterestService savingsAccountPostInterestService;
     private final SavingsAccountTransfersService savingsAccountTransfersService;
+    private final SavingsAccountInterestCalculationService savingsAccountInterestCalculationService;
+    private final DepositAccountInterestCalculationService depositAccountInterestCalculationService;
 
     @Autowired
     public MicropaySavingsAccountDomainServiceJpa(final SavingsAccountRepositoryWrapper savingsAccountRepository,
             final SavingsAccountTransactionRepository savingsAccountTransactionRepository,
-            final ApplicationCurrencyRepositoryWrapper applicationCurrencyRepositoryWrapper,
             final JournalEntryWritePlatformService journalEntryWritePlatformService,
             final ConfigurationDomainService configurationDomainService, final PlatformSecurityContext context,
             final DepositAccountOnHoldTransactionRepository depositAccountOnHoldTransactionRepository,
@@ -105,10 +106,11 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
             final CashierTransactionDataValidator cashierTransactionDataValidator,
             final SavingsChannelLimitService savingsChannelLimitService,
             final SavingsAccountPostInterestService savingsAccountPostInterestService,
-            final SavingsAccountTransfersService savingsAccountTransfersService) {
+            final SavingsAccountTransfersService savingsAccountTransfersService,
+            final SavingsAccountInterestCalculationService savingsAccountInterestCalculationService,
+            final DepositAccountInterestCalculationService depositAccountInterestCalculationService) {
         this.savingsAccountRepository = savingsAccountRepository;
         this.savingsAccountTransactionRepository = savingsAccountTransactionRepository;
-        this.applicationCurrencyRepositoryWrapper = applicationCurrencyRepositoryWrapper;
         this.journalEntryWritePlatformService = journalEntryWritePlatformService;
         this.configurationDomainService = configurationDomainService;
         this.context = context;
@@ -119,6 +121,8 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         this.savingsChannelLimitService = savingsChannelLimitService;
         this.savingsAccountPostInterestService = savingsAccountPostInterestService;
         this.savingsAccountTransfersService = savingsAccountTransfersService;
+        this.savingsAccountInterestCalculationService = savingsAccountInterestCalculationService;
+        this.depositAccountInterestCalculationService = depositAccountInterestCalculationService;
     }
 
     @Transactional
@@ -188,7 +192,8 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
                 transactionAmount, paymentDetail, null, accountType);
         UUID refNo = UUID.randomUUID();
         final SavingsAccountTransaction withdrawal = account.withdraw(transactionDTO, transactionBooleanValues.isApplyWithdrawFee(),
-                backdatedTxnsAllowedTill, relaxingDaysConfigForPivotDate, refNo.toString(), transactionType);
+                backdatedTxnsAllowedTill, relaxingDaysConfigForPivotDate, refNo.toString(), transactionType,
+                transactionBooleanValues.isForceWithdrawal());
         if (glAccount != null) {
             withdrawal.setGlAccount(glAccount);
         }
@@ -202,9 +207,9 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
                     isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
                     postReversals);
         } else {
-            account.calculateInterestUsing(mc, today, transactionBooleanValues.isInterestTransfer(),
-                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
-                    postReversals);
+            this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today,
+                    transactionBooleanValues.isInterestTransfer(), isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth,
+                    postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
         }
 
         List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions = null;
@@ -214,7 +219,9 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         }
 
         account.validateAccountBalanceConstraints(transactionAmount, transactionBooleanValues.isExceptionForBalanceCheck(),
-                depositAccountOnHoldTransactions, backdatedTxnsAllowedTill, transactionBooleanValues.isForceWithdrawal());
+                depositAccountOnHoldTransactions, backdatedTxnsAllowedTill, transactionBooleanValues.isForceWithdrawal(),
+                this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled(),
+                this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit());
 
         saveTransactionToGenerateTransactionId(withdrawal);
         this.savingsChannelLimitService.record(channelLimitHold, withdrawal.getId());
@@ -315,12 +322,13 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
                     isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
                     postReversals);
         } else {
-            account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                    financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
+            this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill,
+                    postReversals);
         }
         if (isAccountTransfer && account instanceof RecurringDepositAccount recurringDepositAccount) {
-            applyTransferToRecurringDepositSchedule(recurringDepositAccount, deposit, mc, isSavingsInterestPostingAtCurrentPeriodEnd,
-                    financialYearBeginningMonth, today);
+            applyTransferToRecurringDepositSchedule(this.depositAccountInterestCalculationService, recurringDepositAccount, deposit, mc,
+                    isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, today);
         }
 
         saveTransactionToGenerateTransactionId(deposit);
@@ -370,7 +378,7 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
     }
 
     private void saveUpdatedTransactionsOfSavingsAccount(final List<SavingsAccountTransaction> savingsAccountTransactions) {
-        this.savingsAccountTransactionRepository.saveAll(savingsAccountTransactions);
+        this.savingsAccountTransactionRepository.saveAllAndFlush(savingsAccountTransactions);
     }
 
     private void updateTransactionDetailsWithPivotConfig(final SavingsAccount account, Set<Long> existingTransactionIds,
@@ -430,7 +438,7 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
             reversal = SavingsAccountTransaction.reversal(savingsAccountTransaction);
             chargePaidBySet = savingsAccountTransaction.getSavingsAccountChargesPaid();
             reversal.getSavingsAccountChargesPaid().addAll(chargePaidBySet);
-            account.undoTransaction(savingsAccountTransaction);
+            account.undoTransaction(savingsAccountTransaction, backdatedTxnsAllowedTill);
             if (postReversals) {
                 newTransactions.add(reversal);
             }
@@ -448,8 +456,9 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
                         isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate,
                         backdatedTxnsAllowedTill, postReversals);
             } else {
-                account.calculateInterestUsing(mc, today, isInterestTransfer, isSavingsInterestPostingAtCurrentPeriodEnd,
-                        financialYearBeginningMonth, postInterestOnDate, backdatedTxnsAllowedTill, postReversals);
+                this.savingsAccountInterestCalculationService.calculateInterestUsing(account, mc, today, isInterestTransfer,
+                        isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth, postInterestOnDate,
+                        backdatedTxnsAllowedTill, postReversals);
             }
             account.validatePivotDateTransaction(savingsAccountTransaction.getTransactionDate(), backdatedTxnsAllowedTill,
                     relaxingDaysConfigForPivotDate, "savingsaccount");
@@ -458,7 +467,8 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
         }
         this.savingsAccountRepository.save(account);
         newTransactions.addAll(account.getSavingsAccountTransactionsWithPivotConfig());
-        this.savingsAccountTransactionRepository.saveAll(newTransactions);
+        // flush, so that the interest postings recalculated above have ids when their journal entries are booked
+        this.savingsAccountTransactionRepository.saveAllAndFlush(newTransactions);
         postJournalEntries(account, existingTransactionIds, existingReversedTransactionIds, false, backdatedTxnsAllowedTill);
 
         return reversal;
@@ -470,14 +480,15 @@ public class MicropaySavingsAccountDomainServiceJpa implements SavingsAccountDom
      * instalments, recompute the maturity and refresh the overdue figures. {@code handleRDDeposit} itself calls this
      * service with {@code isAccountTransfer = false} and does this on its own.
      */
-    static void applyTransferToRecurringDepositSchedule(final RecurringDepositAccount account, final SavingsAccountTransaction deposit,
-            final MathContext mc, final boolean isSavingsInterestPostingAtCurrentPeriodEnd, final Integer financialYearBeginningMonth,
-            final LocalDate businessDate) {
+    static void applyTransferToRecurringDepositSchedule(
+            final DepositAccountInterestCalculationService depositAccountInterestCalculationService, final RecurringDepositAccount account,
+            final SavingsAccountTransaction deposit, final MathContext mc, final boolean isSavingsInterestPostingAtCurrentPeriodEnd,
+            final Integer financialYearBeginningMonth, final LocalDate businessDate) {
         final boolean isPreMatureClosure = false;
         account.updateDepositAmount(deposit.getAmount());
         account.handleScheduleInstallments(deposit);
-        account.updateMaturityDateAndAmount(mc, isPreMatureClosure, isSavingsInterestPostingAtCurrentPeriodEnd,
-                financialYearBeginningMonth);
+        depositAccountInterestCalculationService.updateMaturityDateAndAmount(account, mc, isPreMatureClosure,
+                isSavingsInterestPostingAtCurrentPeriodEnd, financialYearBeginningMonth);
         account.updateOverduePayments(businessDate);
     }
 

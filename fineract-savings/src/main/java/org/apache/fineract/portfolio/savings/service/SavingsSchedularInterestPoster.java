@@ -38,11 +38,16 @@ import java.time.OffsetTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.fineract.accounting.common.AccountingConstants.AccrualAccountsForSavings;
+import org.apache.fineract.accounting.common.SavingsInterestPostingLegs;
+import org.apache.fineract.accounting.common.SavingsInterestPostingLegs.Leg;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryType;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
@@ -52,6 +57,7 @@ import org.apache.fineract.infrastructure.security.service.PlatformSecurityConte
 import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountSummaryData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionData;
+import org.apache.fineract.portfolio.tax.data.TaxDetailsData;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Isolation;
@@ -64,14 +70,14 @@ public class SavingsSchedularInterestPoster {
 
     private static final String SAVINGS_TRANSACTION_IDENTIFIER = "S";
 
-    private final SavingsAccountWritePlatformService savingsAccountWritePlatformService;
-    private final JdbcTemplate jdbcTemplate;
-    private final SavingsAccountReadPlatformService savingsAccountReadPlatformService;
-    private final PlatformSecurityContext platformSecurityContext;
+    protected final SavingsAccountWritePlatformService savingsAccountWritePlatformService;
+    protected final JdbcTemplate jdbcTemplate;
+    protected final SavingsAccountReadPlatformService savingsAccountReadPlatformService;
+    protected final PlatformSecurityContext platformSecurityContext;
 
-    private final List<SavingsAccountData> savingsAccountDataList = new ArrayList<>();
-    private Collection<SavingsAccountData> savingAccounts;
-    private boolean backdatedTxnsAllowedTill;
+    protected final List<SavingsAccountData> savingsAccountDataList = new ArrayList<>();
+    protected Collection<SavingsAccountData> savingAccounts;
+    protected boolean backdatedTxnsAllowedTill;
 
     // Runs through the JDBC transaction manager (not the primary JPA one) so READ_UNCOMMITTED is applied per-connection
     // by DataSourceTransactionManager rather than via EclipseLink's shared DatabaseLogin. This keeps the primary JPA
@@ -124,7 +130,7 @@ public class SavingsSchedularInterestPoster {
     }
 
     private void batchUpdateJournalEntries(final List<SavingsAccountData> savingsAccountDataList,
-            final HashMap<String, SavingsAccountTransactionData> savingsAccountTransactionDataHashMap)
+            final Map<String, SavingsAccountTransactionData> savingsAccountTransactionDataHashMap)
             throws DataAccessException, NullPointerException {
         Long userId = platformSecurityContext.authenticatedUser().getId();
         String queryForJGLUpdate = batchQueryForJournalEntries();
@@ -142,32 +148,56 @@ public class SavingsSchedularInterestPoster {
                                 + ", savingsAccountId=" + savingsAccountData.getId());
                     }
                     savingsAccountTransactionData.setId(dataFromFetch.getId());
-                    if (isNonZeroGlAccountId(savingsAccountData.getGlAccountIdForSavingsControl())
-                            && isNonZeroGlAccountId(savingsAccountData.getGlAccountIdForInterestOnSavings())
-                            && isNonZeroGlAccountId(savingsAccountTransactionData.getAccountDebit())
-                            && isNonZeroGlAccountId(savingsAccountTransactionData.getAccountCredit())) {
+                    if (savingsAccountTransactionData.isWithHoldTaxAndNotReversed()) {
+                        addWithholdTaxJournalEntries(paramsForGLInsertion, savingsAccountData, savingsAccountTransactionData, currencyCode,
+                                userId);
+                    } else if (isNonZeroGlAccountId(savingsAccountData.getGlAccountIdForSavingsControl())
+                            && isNonZeroGlAccountId(savingsAccountData.getGlAccountIdForInterestOnSavings())) {
+                        // Micropay: a posting whose GL accounts are not mapped is skipped, with a warning, rather than
+                        // failing the batch. Interest postings take their accounts from the product mappings
+                        // (SavingsInterestPostingLegs), overdraft interest from the accounts selectAccountId set on the
+                        // transaction.
                         OffsetDateTime auditDatetime = DateUtils.getAuditOffsetDateTime();
-                        paramsForGLInsertion.add(
-                                new Object[] { savingsAccountTransactionData.getAccountCredit(), savingsAccountData.getOfficeId(), null,
-                                        currencyCode, SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),
-                                        savingsAccountTransactionData.getId(), null, false, null, false,
-                                        savingsAccountTransactionData.getTransactionDate(), JournalEntryType.CREDIT.getValue().longValue(),
-                                        savingsAccountTransactionData.getAmount(), null, JournalEntryType.CREDIT.getValue().longValue(),
-                                        savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO,
-                                        null, savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
-                                        DateUtils.getBusinessLocalDate() });
-
-                        paramsForGLInsertion
-                                .add(new Object[] { savingsAccountTransactionData.getAccountDebit(), savingsAccountData.getOfficeId(), null,
-                                        currencyCode, SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),
-                                        savingsAccountTransactionData.getId(), null, false, null, false,
-                                        savingsAccountTransactionData.getTransactionDate(), JournalEntryType.DEBIT.getValue().longValue(),
-                                        savingsAccountTransactionData.getAmount(), null, JournalEntryType.DEBIT.getValue().longValue(),
-                                        savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO,
-                                        null, savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
-                                        DateUtils.getBusinessLocalDate() });
+                        if (savingsAccountTransactionData.getTransactionType().isInterestPosting()) {
+                            // booked from the same rules as a manual posting in the accounting processors
+                            final List<Leg> legs = SavingsInterestPostingLegs.legsFor(
+                                    savingsAccountData.isCashBasedAccountingEnabledOnSavingsProduct(),
+                                    savingsAccountTransactionData.getAmount(), savingsAccountTransactionData.getOverdraftAmount());
+                            final boolean allLegsMapped = legs.stream()
+                                    .allMatch(leg -> isNonZeroGlAccountId(glAccountId(savingsAccountData, leg.accountTypeToDebit()))
+                                            && isNonZeroGlAccountId(glAccountId(savingsAccountData, leg.accountTypeToCredit())));
+                            if (allLegsMapped) {
+                                for (final Leg leg : legs) {
+                                    addJournalEntryPair(paramsForGLInsertion, savingsAccountData, savingsAccountTransactionData,
+                                            glAccountId(savingsAccountData, leg.accountTypeToDebit()),
+                                            glAccountId(savingsAccountData, leg.accountTypeToCredit()), leg.amount(), currencyCode, userId,
+                                            auditDatetime);
+                                }
+                            } else {
+                                warnUnmappedGlAccounts(savingsAccountData, savingsAccountTransactionData);
+                            }
+                        } else if (savingsAccountTransactionData.getTransactionType().isOverDraftInterestPosting()) {
+                            if (isNonZeroGlAccountId(savingsAccountTransactionData.getAccountDebit())
+                                    && isNonZeroGlAccountId(savingsAccountTransactionData.getAccountCredit())) {
+                                addJournalEntryPair(paramsForGLInsertion, savingsAccountData, savingsAccountTransactionData,
+                                        savingsAccountTransactionData.getAccountDebit(), savingsAccountTransactionData.getAccountCredit(),
+                                        savingsAccountTransactionData.getAmount(), currencyCode, userId, auditDatetime);
+                            } else {
+                                warnUnmappedGlAccounts(savingsAccountData, savingsAccountTransactionData);
+                            }
+                        } else {
+                            // the job only has GL rules for the transactions it posts; another type would otherwise be
+                            // booked without accounts and fail the whole batch insert with a less obvious error
+                            throw new IllegalStateException("The Post Interest For Savings job has no GL rule for transaction type "
+                                    + savingsAccountTransactionData.getTransactionType().getCode() + " on savings account "
+                                    + savingsAccountData.getId());
+                        }
+                    } else {
+                        warnUnmappedGlAccounts(savingsAccountData, savingsAccountTransactionData);
                     }
-
+                } else if (savingsAccountTransactionData.getId() != null && savingsAccountTransactionData.isWithHoldTaxAndReversed()) {
+                    addJournalEntryReversalsForWithholdTax(paramsForGLInsertion, savingsAccountData, savingsAccountTransactionData,
+                            currencyCode, userId);
                 }
             }
         }
@@ -175,6 +205,102 @@ public class SavingsSchedularInterestPoster {
         if (paramsForGLInsertion != null && !paramsForGLInsertion.isEmpty()) {
             this.jdbcTemplate.batchUpdate(queryForJGLUpdate, paramsForGLInsertion);
         }
+    }
+
+    // the GL accounts the job loaded for the savings product, by mapping type; cash and accrual mapping types share
+    // their values
+    private static Long glAccountId(final SavingsAccountData savingsAccountData, final int accountType) {
+        return switch (AccrualAccountsForSavings.fromInt(accountType)) {
+            case SAVINGS_CONTROL -> savingsAccountData.getGlAccountIdForSavingsControl();
+            case INTEREST_ON_SAVINGS -> savingsAccountData.getGlAccountIdForInterestOnSavings();
+            case INTEREST_PAYABLE -> savingsAccountData.getGlAccountIdForInterestPayable();
+            case OVERDRAFT_PORTFOLIO_CONTROL -> savingsAccountData.getGlAccountIdForOverdraftPorfolio();
+            default -> throw new IllegalStateException("The job does not load the GL account for savings mapping type " + accountType);
+        };
+    }
+
+    private void addJournalEntryPair(final List<Object[]> paramsForGLInsertion, final SavingsAccountData savingsAccountData,
+            final SavingsAccountTransactionData savingsAccountTransactionData, final Long debitAccountId, final Long creditAccountId,
+            final BigDecimal amount, final String currencyCode, final Long userId, final OffsetDateTime auditDatetime) {
+        paramsForGLInsertion.add(journalEntryParams(savingsAccountData, savingsAccountTransactionData, creditAccountId,
+                JournalEntryType.CREDIT, amount, currencyCode, userId, auditDatetime));
+        paramsForGLInsertion.add(journalEntryParams(savingsAccountData, savingsAccountTransactionData, debitAccountId,
+                JournalEntryType.DEBIT, amount, currencyCode, userId, auditDatetime));
+    }
+
+    // Mirrors the accounting processors for savings: savings control is debited with the total withheld
+    // tax, and the credit account of each tax component is credited with that component's share. A tax
+    // component without a credit account falls back to the product's savings reference account.
+    private void addWithholdTaxJournalEntries(final List<Object[]> paramsForGLInsertion, final SavingsAccountData savingsAccountData,
+            final SavingsAccountTransactionData savingsAccountTransactionData, final String currencyCode, final Long userId) {
+        if (savingsAccountData.getGlAccountIdForSavingsControl() == null || savingsAccountData.getGlAccountIdForSavingsControl() == 0) {
+            return;
+        }
+        final OffsetDateTime auditDatetime = DateUtils.getAuditOffsetDateTime();
+        paramsForGLInsertion.add(
+                journalEntryParams(savingsAccountData, savingsAccountTransactionData, savingsAccountData.getGlAccountIdForSavingsControl(),
+                        JournalEntryType.DEBIT, savingsAccountTransactionData.getAmount(), currencyCode, userId, auditDatetime));
+        if (savingsAccountTransactionData.getTaxDetails() != null) {
+            for (final TaxDetailsData taxDetailsData : savingsAccountTransactionData.getTaxDetails()) {
+                Long creditAccountId = null;
+                if (taxDetailsData.getTaxComponent() != null && taxDetailsData.getTaxComponent().getCreditAccount() != null) {
+                    creditAccountId = taxDetailsData.getTaxComponent().getCreditAccount().getId();
+                }
+                if (creditAccountId == null) {
+                    creditAccountId = savingsAccountData.getGlAccountIdForSavingsReference();
+                }
+                if (creditAccountId != null && creditAccountId != 0) {
+                    paramsForGLInsertion.add(journalEntryParams(savingsAccountData, savingsAccountTransactionData, creditAccountId,
+                            JournalEntryType.CREDIT, taxDetailsData.getAmount(), currencyCode, userId, auditDatetime));
+                }
+            }
+        }
+    }
+
+    // A withhold tax transaction reversed in the update batch above keeps the journal entries it booked
+    // when it was posted, so its tax would stay credited in the GL on top of the corrected transaction.
+    // The accounting processors reverse such a transaction by booking entries with the debit and credit
+    // sides swapped under the same transaction id, so do the same here: read back the entries booked for
+    // the transaction and book the mirror of what is still outstanding per GL account. A transaction
+    // whose entries were already reversed nets to zero per account and books nothing.
+    private void addJournalEntryReversalsForWithholdTax(final List<Object[]> paramsForGLInsertion,
+            final SavingsAccountData savingsAccountData, final SavingsAccountTransactionData savingsAccountTransactionData,
+            final String currencyCode, final Long userId) {
+        final List<Map<String, Object>> bookedEntries = this.jdbcTemplate.queryForList(queryForJournalEntriesOfTransaction(),
+                SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId());
+        final Map<Long, BigDecimal> outstandingByAccountId = new LinkedHashMap<>();
+        for (final Map<String, Object> bookedEntry : bookedEntries) {
+            final Long accountId = ((Number) bookedEntry.get("account_id")).longValue();
+            final Integer entryType = ((Number) bookedEntry.get("type_enum")).intValue();
+            final BigDecimal amount = (BigDecimal) bookedEntry.get("amount");
+            final BigDecimal signedAmount = JournalEntryType.fromInt(entryType) == JournalEntryType.DEBIT ? amount : amount.negate();
+            outstandingByAccountId.merge(accountId, signedAmount, BigDecimal::add);
+        }
+        final OffsetDateTime auditDatetime = DateUtils.getAuditOffsetDateTime();
+        for (final Map.Entry<Long, BigDecimal> outstanding : outstandingByAccountId.entrySet()) {
+            if (outstanding.getValue().signum() > 0) {
+                paramsForGLInsertion.add(journalEntryParams(savingsAccountData, savingsAccountTransactionData, outstanding.getKey(),
+                        JournalEntryType.CREDIT, outstanding.getValue(), currencyCode, userId, auditDatetime));
+            } else if (outstanding.getValue().signum() < 0) {
+                paramsForGLInsertion.add(journalEntryParams(savingsAccountData, savingsAccountTransactionData, outstanding.getKey(),
+                        JournalEntryType.DEBIT, outstanding.getValue().negate(), currencyCode, userId, auditDatetime));
+            }
+        }
+    }
+
+    private String queryForJournalEntriesOfTransaction() {
+        return "SELECT account_id, type_enum, amount FROM acc_gl_journal_entry WHERE transaction_id = ?";
+    }
+
+    private Object[] journalEntryParams(final SavingsAccountData savingsAccountData,
+            final SavingsAccountTransactionData savingsAccountTransactionData, final Long accountId, final JournalEntryType type,
+            final BigDecimal amount, final String currencyCode, final Long userId, final OffsetDateTime auditDatetime) {
+        return new Object[] { accountId, savingsAccountData.getOfficeId(), null, currencyCode,
+                SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(), savingsAccountTransactionData.getId(),
+                null, false, null, false, savingsAccountTransactionData.getTransactionDate(), type.getValue().longValue(), amount, null,
+                type.getValue().longValue(), savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO,
+                BigDecimal.ZERO, null, savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
+                DateUtils.getBusinessLocalDate() };
     }
 
     private String batchQueryForJournalEntries() {
@@ -238,8 +364,8 @@ public class SavingsSchedularInterestPoster {
                             savingsAccountTransactionData.getBalanceNumberOfDays(), savingsAccountTransactionData.getRunningBalance(),
                             savingsAccountTransactionData.getCumulativeBalance(), auditTime, userId, auditTime, userId,
                             savingsAccountTransactionData.isManualTransaction(), savingsAccountTransactionData.getRefNo(),
-                            savingsAccountTransactionData.isReversalTransaction(), savingsAccountTransactionData.getOverdraftAmount(),
-                            currentDate });
+                            savingsAccountTransactionData.isReversalTransaction(), savingsAccountTransactionData.isForceTransaction(),
+                            savingsAccountTransactionData.getOverdraftAmount(), currentDate });
                 } else {
                     updateParams.add(new Object[] { savingsAccountTransactionData.isReversed(), savingsAccountTransactionData.getAmount(),
                             savingsAccountTransactionData.getOverdraftAmount(), savingsAccountTransactionData.getBalanceEndDate(),
@@ -291,20 +417,67 @@ public class SavingsSchedularInterestPoster {
                 final String key = savingsAccountTransactionData.getRefNo();
                 savingsAccountTransactionMap.put(key, savingsAccountTransactionData);
             }
+            // tax details go first: batchUpdateJournalEntries assigns the fetched ids to the new
+            // transactions, and the tax details insert below still needs to recognise them as new (id null)
+            batchInsertTaxDetails(successfulAccounts, savingsAccountTransactionMap);
             batchUpdateJournalEntries(successfulAccounts, savingsAccountTransactionMap);
         }
+    }
+
+    // Micropay: the job posts the transaction but books no journal entry, so the GL drifts from the savings balance
+    // until
+    // the product's mapping is fixed; the warning names what to fix
+    private static void warnUnmappedGlAccounts(final SavingsAccountData savingsAccountData,
+            final SavingsAccountTransactionData savingsAccountTransactionData) {
+        log.warn(
+                "Post Interest For Savings: no journal entry booked for {} transaction refNo={} amount={} on savings account id={}"
+                        + " (product id={}): a GL account it needs is not mapped on the savings product",
+                savingsAccountTransactionData.getTransactionType().getCode(), savingsAccountTransactionData.getRefNo(),
+                savingsAccountTransactionData.getAmount(), savingsAccountData.getId(), savingsAccountData.getSavingsProductId());
     }
 
     private static boolean isNonZeroGlAccountId(final Long accountId) {
         return accountId != null && accountId != 0L;
     }
 
+    private void batchInsertTaxDetails(final List<SavingsAccountData> savingsAccountDataList,
+            final Map<String, SavingsAccountTransactionData> savingsAccountTransactionDataHashMap) throws DataAccessException {
+        final String queryForTaxDetailsInsertion = batchQueryForTaxDetailsInsertion();
+        final List<Object[]> paramsForTaxDetailsInsertion = new ArrayList<>();
+        for (final SavingsAccountData savingsAccountData : savingsAccountDataList) {
+            final List<SavingsAccountTransactionData> savingsAccountTransactionDataList = savingsAccountData
+                    .getSavingsAccountTransactionData();
+            for (final SavingsAccountTransactionData savingsAccountTransactionData : savingsAccountTransactionDataList) {
+                if (savingsAccountTransactionData.getId() == null && savingsAccountTransactionData.isWithHoldTaxAndNotReversed()
+                        && savingsAccountTransactionData.getTaxDetails() != null
+                        && !savingsAccountTransactionData.getTaxDetails().isEmpty()) {
+                    final SavingsAccountTransactionData dataFromFetch = savingsAccountTransactionDataHashMap
+                            .get(savingsAccountTransactionData.getRefNo());
+                    if (dataFromFetch != null) {
+                        for (final TaxDetailsData taxDetailsData : savingsAccountTransactionData.getTaxDetails()) {
+                            paramsForTaxDetailsInsertion.add(new Object[] { dataFromFetch.getId(), taxDetailsData.getTaxComponent().getId(),
+                                    taxDetailsData.getAmount() });
+                        }
+                    }
+                }
+            }
+        }
+        if (!paramsForTaxDetailsInsertion.isEmpty()) {
+            this.jdbcTemplate.batchUpdate(queryForTaxDetailsInsertion, paramsForTaxDetailsInsertion);
+        }
+    }
+
+    private String batchQueryForTaxDetailsInsertion() {
+        return "INSERT INTO m_savings_account_transaction_tax_details (savings_transaction_id, tax_component_id, amount) "
+                + "VALUES (?, ?, ?)";
+    }
+
     private String batchQueryForTransactionInsertion() {
         return "INSERT INTO m_savings_account_transaction (savings_account_id, office_id, is_reversed, transaction_type_enum, transaction_date, transaction_time, transaction_time_offset, amount, balance_end_date_derived, "
                 + "balance_number_of_days_derived, running_balance_derived, cumulative_balance_derived, " + CREATED_DATE_DB_FIELD + ", "
                 + CREATED_BY_DB_FIELD + ", " + LAST_MODIFIED_DATE_DB_FIELD + ", " + LAST_MODIFIED_BY_DB_FIELD
-                + ", is_manual, ref_no, is_reversal, "
-                + "overdraft_amount_derived, submitted_on_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + ", is_manual, ref_no, is_reversal, is_force_transaction, "
+                + "overdraft_amount_derived, submitted_on_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
     }
 
     private String batchQueryForSavingsSummaryUpdate() {

@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.Optional;
+import org.apache.fineract.infrastructure.accountnumberformat.service.AccountNumberManualEntryValidator;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
@@ -80,6 +81,10 @@ class WorkingCapitalLoanAssemblerAccountNumberTest {
 
     @Mock
     private WorkingCapitalLoanProductRelatedDetail productDetail;
+
+    // Micropay: structured account numbers; the mock accepts any manual account number
+    @Mock
+    private AccountNumberManualEntryValidator accountNumberManualEntryValidator;
 
     @InjectMocks
     private WorkingCapitalLoanAssemblerImpl assembler;

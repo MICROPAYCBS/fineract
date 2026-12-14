@@ -25,7 +25,6 @@
  */
 package org.apache.fineract.portfolio.savings.domain;
 
-import static java.time.temporal.ChronoUnit.DAYS;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.SAVINGS_ACCOUNT_RESOURCE_NAME;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.allowOverdraftParamName;
 import static org.apache.fineract.portfolio.savings.SavingsApiConstants.dueAsOfDateParamName;
@@ -80,14 +79,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.configuration.service.TemporaryConfigurationServiceContainer;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.domain.AbstractAuditableWithUTCDateTimeCustom;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
-import org.apache.fineract.infrastructure.core.domain.LocalDateInterval;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
@@ -116,12 +113,12 @@ import org.apache.fineract.portfolio.savings.SavingsInterestCalculationType;
 import org.apache.fineract.portfolio.savings.SavingsPeriodFrequencyType;
 import org.apache.fineract.portfolio.savings.SavingsPostingInterestPeriodType;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionDTO;
-import org.apache.fineract.portfolio.savings.domain.interest.PostingPeriod;
 import org.apache.fineract.portfolio.savings.domain.interest.SavingsAccountTransactionDetailsForPostingPeriod;
 import org.apache.fineract.portfolio.savings.exception.InsufficientAccountBalanceException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountBlockedException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountCreditsBlockedException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountDebitsBlockedException;
+import org.apache.fineract.portfolio.savings.exception.SavingsAccountTransactionAlreadyReversedException;
 import org.apache.fineract.portfolio.savings.exception.SavingsAccountTransactionNotFoundException;
 import org.apache.fineract.portfolio.savings.exception.SavingsActivityPriorToClientTransferException;
 import org.apache.fineract.portfolio.savings.exception.SavingsOfficerAssignmentDateException;
@@ -146,6 +143,7 @@ import org.springframework.util.CollectionUtils;
 public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long> implements IDepositAccountType {
 
     private static final Logger LOG = LoggerFactory.getLogger(SavingsAccount.class);
+    private static final SavingsAccountLockPeriodCalculator LOCK_PERIOD_CALCULATOR = new SavingsAccountLockPeriodCalculator();
 
     @Version
     int version;
@@ -327,10 +325,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     @Transient
     protected boolean accountNumberRequiresAutoGeneration = false;
     @Transient
-    protected SavingsAccountTransactionSummaryWrapper savingsAccountTransactionSummaryWrapper;
-    @Transient
-    protected SavingsHelper savingsHelper;
-    @Transient
     protected List<SavingsAccountTransaction> savingsAccountTransactions = new ArrayList<>();
     @Transient
     private List<SavingsAccountTransactionReplacement> transactionReplacements = new ArrayList<>();
@@ -358,8 +352,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     private BigDecimal savingsOnHoldAmount;
     @OneToMany(cascade = CascadeType.ALL, mappedBy = "account", orphanRemoval = true, fetch = FetchType.LAZY)
     protected List<InteropIdentifier> identifiers = new ArrayList<>();
-
-    public transient ConfigurationDomainService configurationDomainService;
 
     protected SavingsAccount() {
         //
@@ -462,17 +454,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         // this.savingsOfficerHistory = null;
         this.withHoldTax = withHoldTax;
         this.taxGroup = product.getTaxGroup();
-    }
-
-    /**
-     * Used after fetching/hydrating a {@link SavingsAccount} object to inject helper services/components used for
-     * update summary details after events/transactions on a {@link SavingsAccount}.
-     */
-    public void setHelpers(final SavingsAccountTransactionSummaryWrapper savingsAccountTransactionSummaryWrapper,
-            final SavingsHelper savingsHelper, final ConfigurationDomainService configurationDomainService) {
-        this.savingsAccountTransactionSummaryWrapper = savingsAccountTransactionSummaryWrapper;
-        this.savingsHelper = savingsHelper;
-        this.configurationDomainService = configurationDomainService;
     }
 
     public void setSavingsAccountTransactions(final List<SavingsAccountTransaction> savingsAccountTransactions) {
@@ -607,7 +588,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
     protected boolean updateWithHoldTransaction(final BigDecimal amount, final SavingsAccountTransaction withholdTransaction) {
         boolean isTaxAdded = false;
-        if (this.taxGroup != null && amount != null && amount.compareTo(BigDecimal.ZERO) > 0) {
+        if (this.taxGroup != null && withholdTransaction != null && amount != null && amount.compareTo(BigDecimal.ZERO) > 0) {
             Map<TaxComponent, BigDecimal> taxSplit = TaxUtils.splitTax(amount, withholdTransaction.getTransactionDate(),
                     this.taxGroup.getTaxGroupMappings(), amount.scale());
             BigDecimal totalTax = TaxUtils.totalTaxAmount(taxSplit);
@@ -630,7 +611,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     }
 
     // Determine the last transaction for given day
-    protected SavingsAccountTransaction findLastTransaction(final LocalDate date) {
+    public SavingsAccountTransaction findLastTransaction(final LocalDate date) {
 
         SavingsAccountTransaction savingsTransaction = null;
         List<SavingsAccountTransaction> trans = getTransactions();
@@ -644,7 +625,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return savingsTransaction;
     }
 
-    protected SavingsAccountTransaction findLastFilteredTransactionWithPivotConfig(final LocalDate date) {
+    public SavingsAccountTransaction findLastFilteredTransactionWithPivotConfig(final LocalDate date) {
         SavingsAccountTransaction savingsTransaction = null;
         List<SavingsAccountTransaction> trans = getSavingsAccountTransactionsWithPivotConfig();
         for (final SavingsAccountTransaction transaction : trans) {
@@ -687,139 +668,13 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     }
 
     /**
-     * All interest calculation based on END-OF-DAY-BALANCE.
-     *
-     * Interest calculation is performed on-the-fly over all account transactions.
-     *
-     *
-     * 1. Calculate Interest From Beginning Of Account 1a. determine the 'crediting' periods that exist for this savings
-     * acccount 1b. determine the 'compounding' periods that exist within each 'crediting' period calculate the amount
-     * of interest due at the end of each 'crediting' period check if an existing 'interest posting' transaction exists
-     * for date and matches the amount posted
-     *
-     * @param isInterestTransfer
-     *            TODO
+     * Resolves the effective "up to" date for interest calculation given a calculation date. For a regular savings
+     * account this is the date itself; fixed and recurring deposits cap it at the maturity date. Used by the
+     * {@code SavingsAccountInterestCalculationService} to resolve the date polymorphically, as the former
+     * {@code calculateInterestUsing} overrides did.
      */
-
-    public List<PostingPeriod> calculateInterestUsing(final MathContext mc, final LocalDate upToInterestCalculationDate,
-            boolean isInterestTransfer, final boolean isSavingsInterestPostingAtCurrentPeriodEnd, final Integer financialYearBeginningMonth,
-            final LocalDate postInterestOnDate, final boolean backdatedTxnsAllowedTill, final boolean postReversals) {
-
-        // no openingBalance concept supported yet but probably will to allow for
-        // migrations.
-        // Check global configurations and 'pivot' date is null
-        Money openingAccountBalance = backdatedTxnsAllowedTill ? Money.of(this.currency, this.summary.getRunningBalanceOnPivotDate())
-                : Money.zero(this.currency);
-
-        // update existing transactions so derived balance fields are correct.
-        recalculateDailyBalances(openingAccountBalance, upToInterestCalculationDate, backdatedTxnsAllowedTill, postReversals);
-
-        final List<PostingPeriod> allPostingPeriods = new ArrayList<>();
-        if (hasInterestCalculation() || hasOverdraftInterestCalculation()) {
-            // 1. default to calculate interest based on entire history OR
-            // 2. determine latest 'posting period' and find interest credited to that
-            // period
-
-            // A generate list of EndOfDayBalances (not including interest postings)
-            final SavingsPostingInterestPeriodType postingPeriodType = SavingsPostingInterestPeriodType
-                    .fromInt(this.interestPostingPeriodType);
-
-            final SavingsCompoundingInterestPeriodType compoundingPeriodType = SavingsCompoundingInterestPeriodType
-                    .fromInt(this.interestCompoundingPeriodType);
-
-            final SavingsInterestCalculationDaysInYearType daysInYearType = SavingsInterestCalculationDaysInYearType
-                    .fromInt(this.interestCalculationDaysInYearType);
-            List<LocalDate> postedAsOnDates = null;
-            if (backdatedTxnsAllowedTill) {
-                postedAsOnDates = getManualPostingDatesWithPivotConfig();
-            } else {
-                postedAsOnDates = getManualPostingDates();
-            }
-            if (isSavingsInterestPostingAtCurrentPeriodEnd) {
-                // With this configuration manual postings are dated on their period end, not on the day after it
-                postedAsOnDates.replaceAll(postedAsOnDate -> postedAsOnDate.plusDays(1));
-            }
-            if (postInterestOnDate != null) {
-                postedAsOnDates.add(postInterestOnDate);
-            }
-            final List<LocalDateInterval> postingPeriodIntervals = this.savingsHelper.determineInterestPostingPeriods(
-                    getStartInterestCalculationDate(), upToInterestCalculationDate, postingPeriodType, financialYearBeginningMonth,
-                    postedAsOnDates);
-
-            Money periodStartingBalance;
-            if (this.startInterestCalculationDate != null && !this.getStartInterestCalculationDate().equals(this.getActivationDate())) {
-                LocalDate startInterestCalculationDate = this.startInterestCalculationDate;
-                SavingsAccountTransaction transaction = null;
-                if (backdatedTxnsAllowedTill) {
-                    transaction = findLastFilteredTransactionWithPivotConfig(startInterestCalculationDate);
-                } else {
-                    transaction = findLastTransaction(startInterestCalculationDate);
-                }
-
-                if (transaction == null) {
-                    periodStartingBalance = Money.zero(this.currency);
-                } else {
-                    periodStartingBalance = Money.of(this.currency, this.summary.getRunningBalanceOnPivotDate());
-                }
-            } else {
-                periodStartingBalance = Money.zero(this.currency);
-            }
-
-            final SavingsInterestCalculationType interestCalculationType = SavingsInterestCalculationType
-                    .fromInt(this.interestCalculationType);
-            final BigDecimal interestRateAsFraction = getEffectiveInterestRateAsFraction(mc, upToInterestCalculationDate);
-            final BigDecimal overdraftInterestRateAsFraction = getEffectiveOverdraftInterestRateAsFraction(mc);
-            final Collection<Long> interestPostTransactions = this.savingsHelper.fetchPostInterestTransactionIds(getId());
-            final Money minBalanceForInterestCalculation = Money.of(getCurrency(), minBalanceForInterestCalculation());
-            final Money minOverdraftForInterestCalculation = Money.of(getCurrency(), this.minOverdraftForInterestCalculation);
-
-            for (final LocalDateInterval periodInterval : postingPeriodIntervals) {
-
-                boolean isUserPosting = false;
-                if (postedAsOnDates.contains(periodInterval.endDate().plusDays(1))) {
-                    isUserPosting = true;
-                }
-
-                PostingPeriod postingPeriod = null;
-                List<SavingsAccountTransaction> orderedNonInterestPostingTransactions = null;
-                if (backdatedTxnsAllowedTill) {
-                    orderedNonInterestPostingTransactions = retreiveOrderedNonInterestPostingSavingsTransactionsWithPivotConfig();
-                } else {
-                    orderedNonInterestPostingTransactions = retreiveOrderedNonInterestPostingTransactions();
-                }
-
-                List<SavingsAccountTransactionDetailsForPostingPeriod> savingsAccountTransactionDetailsForPostingPeriod = toSavingsAccountTransactionDetailsForPostingPeriodList(
-                        orderedNonInterestPostingTransactions);
-
-                postingPeriod = PostingPeriod.createFrom(periodInterval, periodStartingBalance,
-                        savingsAccountTransactionDetailsForPostingPeriod, this.currency, compoundingPeriodType, interestCalculationType,
-                        interestRateAsFraction, daysInYearType.getValue(), upToInterestCalculationDate, interestPostTransactions,
-                        isInterestTransfer, minBalanceForInterestCalculation, isSavingsInterestPostingAtCurrentPeriodEnd,
-                        overdraftInterestRateAsFraction, minOverdraftForInterestCalculation, isUserPosting, financialYearBeginningMonth);
-
-                periodStartingBalance = postingPeriod.closingBalance();
-
-                allPostingPeriods.add(postingPeriod);
-            }
-
-            this.savingsHelper.calculateInterestForAllPostingPeriods(this.currency, allPostingPeriods, getLockedInUntilDate(),
-                    isTransferInterestToOtherAccount());
-
-            this.summary.updateFromInterestPeriodSummaries(this.currency, allPostingPeriods);
-        }
-
-        if (backdatedTxnsAllowedTill) {
-            this.summary.updateSummaryWithPivotConfig(this.currency, this.savingsAccountTransactionSummaryWrapper, null,
-                    this.savingsAccountTransactions);
-        } else {
-            this.summary.updateSummary(this.currency, this.savingsAccountTransactionSummaryWrapper, this.transactions);
-        }
-
-        return allPostingPeriods;
-    }
-
-    private BigDecimal getEffectiveOverdraftInterestRateAsFraction(MathContext mc) {
-        return this.nominalAnnualInterestRateOverdraft.divide(BigDecimal.valueOf(100L), mc);
+    public LocalDate interestCalculationUpToDate(final LocalDate upToInterestCalculationDate) {
+        return upToInterestCalculationDate;
     }
 
     public BigDecimal getEffectiveInterestRateAsFractionAccrual(final MathContext mc, final LocalDate upToInterestCalculationDate) {
@@ -827,15 +682,15 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     }
 
     @SuppressWarnings("unused")
-    protected BigDecimal getEffectiveInterestRateAsFraction(final MathContext mc, final LocalDate upToInterestCalculationDate) {
+    public BigDecimal getEffectiveInterestRateAsFraction(final MathContext mc, final LocalDate upToInterestCalculationDate) {
         return this.nominalAnnualInterestRate.divide(BigDecimal.valueOf(100L), mc);
     }
 
-    private boolean hasInterestCalculation() {
+    public boolean hasInterestCalculation() {
         return !MathUtil.isEmpty(nominalAnnualInterestRate);
     }
 
-    private boolean hasOverdraftInterestCalculation() {
+    public boolean hasOverdraftInterestCalculation() {
         return isAllowOverdraft() && !MathUtil.isEmpty(getOverdraftLimit()) && !MathUtil.isEmpty(nominalAnnualInterestRateOverdraft);
     }
 
@@ -844,7 +699,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
                 .sorted(new SavingsAccountTransactionComparator()).collect(Collectors.toList());
     }
 
-    protected List<SavingsAccountTransaction> retreiveOrderedNonInterestPostingTransactions() {
+    public List<SavingsAccountTransaction> retreiveOrderedNonInterestPostingTransactions() {
         final List<SavingsAccountTransaction> listOfTransactionsSorted = retrieveListOfTransactions();
 
         final List<SavingsAccountTransaction> orderedNonInterestPostingTransactions = new ArrayList<>();
@@ -859,7 +714,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return orderedNonInterestPostingTransactions;
     }
 
-    protected List<SavingsAccountTransaction> retreiveOrderedNonInterestPostingSavingsTransactionsWithPivotConfig() {
+    public List<SavingsAccountTransaction> retreiveOrderedNonInterestPostingSavingsTransactionsWithPivotConfig() {
         final List<SavingsAccountTransaction> listOfTransactionsSorted = retrieveSortedTransactions();
 
         final List<SavingsAccountTransaction> orderedNonInterestPostingTransactions = new ArrayList<>();
@@ -983,7 +838,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         resetAccountTransactionsEndOfDayBalances(accountTransactionsSorted, interestPostingUpToDate);
     }
 
-    protected void resetAccountTransactionsEndOfDayBalances(final List<SavingsAccountTransaction> accountTransactionsSorted,
+    public void resetAccountTransactionsEndOfDayBalances(final List<SavingsAccountTransaction> accountTransactionsSorted,
             final LocalDate interestPostingUpToDate) {
         // loop over transactions in reverse
         LocalDate endOfBalanceDate = interestPostingUpToDate;
@@ -1018,7 +873,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         final String resourceTypeName = depositAccountType().resourceName();
         if (isNotActive()) {
             final String defaultUserMessage = "Transaction is not allowed. Account is not active.";
-            final ApiParameterError error = ApiParameterError.parameterError(
+            final ApiParameterError error = ApiParameterError.parameterErrorWithValue(
                     "error.msg." + resourceTypeName + ".transaction.account.is.not.active", defaultUserMessage, "transactionDate",
                     transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()));
 
@@ -1030,8 +885,9 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
         if (DateUtils.isDateInTheFuture(transactionDTO.getTransactionDate())) {
             final String defaultUserMessage = "Transaction date cannot be in the future.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg." + resourceTypeName + ".transaction.in.the.future",
-                    defaultUserMessage, "transactionDate", transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()));
+            final ApiParameterError error = ApiParameterError.parameterErrorWithValue(
+                    "error.msg." + resourceTypeName + ".transaction.in.the.future", defaultUserMessage, "transactionDate",
+                    transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()));
 
             final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
             dataValidationErrors.add(error);
@@ -1062,10 +918,11 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         final SavingsAccountTransaction transaction = SavingsAccountTransaction.deposit(this, office(), transactionDTO.getPaymentDetail(),
                 transactionDTO.getTransactionDate(), transactionDTO.getTransactionTime(), amount, savingsAccountTransactionType, refNo);
 
+        this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
+
         if (backdatedTxnsAllowedTill) {
             addTransactionToExisting(transaction);
         } else {
-            this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
             addTransaction(transaction);
         }
 
@@ -1075,8 +932,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         }
 
         if (backdatedTxnsAllowedTill) {
-            this.summary.updateSummaryWithPivotConfig(this.currency, this.savingsAccountTransactionSummaryWrapper, transaction,
-                    this.savingsAccountTransactions);
+            this.summary.updateSummaryWithPivotConfig(this.currency, transaction);
         }
 
         return transaction;
@@ -1136,17 +992,32 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     public SavingsAccountTransaction withdraw(final SavingsAccountTransactionDTO transactionDTO, final boolean applyWithdrawFee,
             final boolean backdatedTxnsAllowedTill, final Long relaxingDaysConfigForPivotDate, String refNo) {
         return withdraw(transactionDTO, applyWithdrawFee, backdatedTxnsAllowedTill, relaxingDaysConfigForPivotDate, refNo,
-                SavingsAccountTransactionType.WITHDRAWAL);
+                SavingsAccountTransactionType.WITHDRAWAL, false);
+    }
+
+    public SavingsAccountTransaction withdraw(final SavingsAccountTransactionDTO transactionDTO, final boolean applyWithdrawFee,
+            final boolean backdatedTxnsAllowedTill, final Long relaxingDaysConfigForPivotDate, String refNo,
+            final boolean isForceWithdrawal) {
+        return withdraw(transactionDTO, applyWithdrawFee, backdatedTxnsAllowedTill, relaxingDaysConfigForPivotDate, refNo,
+                SavingsAccountTransactionType.WITHDRAWAL, isForceWithdrawal);
     }
 
     public SavingsAccountTransaction withdraw(final SavingsAccountTransactionDTO transactionDTO, final boolean applyWithdrawFee,
             final boolean backdatedTxnsAllowedTill, final Long relaxingDaysConfigForPivotDate, String refNo,
             final SavingsAccountTransactionType transactionType) {
+        return withdraw(transactionDTO, applyWithdrawFee, backdatedTxnsAllowedTill, relaxingDaysConfigForPivotDate, refNo, transactionType,
+                false);
+    }
+
+    public SavingsAccountTransaction withdraw(final SavingsAccountTransactionDTO transactionDTO, final boolean applyWithdrawFee,
+            final boolean backdatedTxnsAllowedTill, final Long relaxingDaysConfigForPivotDate, String refNo,
+            final SavingsAccountTransactionType transactionType, final boolean isForceWithdrawal) {
         if (!isTransactionsAllowed()) {
 
             final String defaultUserMessage = "Transaction is not allowed. Account is not active.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.savingsaccount.transaction.account.is.not.active",
-                    defaultUserMessage, "transactionDate", transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()));
+            final ApiParameterError error = ApiParameterError.parameterErrorWithValue(
+                    "error.msg.savingsaccount.transaction.account.is.not.active", defaultUserMessage, "transactionDate",
+                    transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()));
 
             final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
             dataValidationErrors.add(error);
@@ -1156,7 +1027,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
         if (DateUtils.isDateInTheFuture(transactionDTO.getTransactionDate())) {
             final String defaultUserMessage = "Transaction date cannot be in the future.";
-            final ApiParameterError error = ApiParameterError.parameterError("error.msg.savingsaccount.transaction.in.the.future",
+            final ApiParameterError error = ApiParameterError.parameterErrorWithValue("error.msg.savingsaccount.transaction.in.the.future",
                     defaultUserMessage, "transactionDate", transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()));
 
             final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
@@ -1181,7 +1052,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (isAccountLocked(transactionDTO.getTransactionDate())) {
             final String defaultUserMessage = "Withdrawal is not allowed. No withdrawals are allowed until after "
                     + getLockedInUntilDate().format(transactionDTO.getFormatter());
-            final ApiParameterError error = ApiParameterError.parameterError(
+            final ApiParameterError error = ApiParameterError.parameterErrorWithValue(
                     "error.msg.savingsaccount.transaction.withdrawals.blocked.during.lockin.period", defaultUserMessage, "transactionDate",
                     transactionDTO.getTransactionDate().format(transactionDTO.getFormatter()),
                     getLockedInUntilDate().format(transactionDTO.getFormatter()));
@@ -1195,22 +1066,32 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
                 "savingsaccount");
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_WITHDRAWAL, transactionDTO.getTransactionDate());
 
-        if (applyWithdrawFee) {
-            // auto pay withdrawal fee
-            payWithdrawalFee(transactionDTO.getTransactionAmount(), transactionDTO.getTransactionDate(), transactionDTO.getPaymentDetail(),
-                    backdatedTxnsAllowedTill, refNo);
-        }
+        final boolean checkOverdraftFee = hasActiveOverdraftFee();
+        final boolean wasNotOverdrawn = this.getAccountBalance().compareTo(BigDecimal.ZERO) >= 0;
 
         final Money transactionAmountMoney = Money.of(this.currency, transactionDTO.getTransactionAmount());
         final SavingsAccountTransaction transaction = SavingsAccountTransaction.withdrawal(this, office(),
                 transactionDTO.getPaymentDetail(), transactionDTO.getTransactionDate(), transactionDTO.getTransactionTime(),
                 transactionAmountMoney, transactionType, refNo);
+        if (isForceWithdrawal) {
+            transaction.markAsForceTransaction();
+        }
 
+        this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
         if (backdatedTxnsAllowedTill) {
             addTransactionToExisting(transaction);
         } else {
-            this.accrualsForSavingsReverse(transactionDTO, backdatedTxnsAllowedTill);
             addTransaction(transaction);
+        }
+
+        if (applyWithdrawFee) {
+            // Auto pay the withdrawal fee, after the withdrawal it is charged for. The fee row is inserted after the
+            // withdrawal (SavingsAccountDomainServiceJpa flushes the withdrawal on its own to generate its id) and is
+            // reloaded after it by @OrderBy("dateOf, createdDate, id"), so it has to follow the withdrawal here too:
+            // recalculateDailyBalances walks this list to assign each transaction its running balance, and would
+            // otherwise give the pair each other's balance on the request that creates them. See FINERACT-1957.
+            payWithdrawalFee(transactionDTO.getTransactionAmount(), transactionDTO.getTransactionDate(), transactionDTO.getPaymentDetail(),
+                    backdatedTxnsAllowedTill, refNo);
         }
 
         if (this.sub_status.equals(SavingsAccountSubStatusEnum.INACTIVE.getValue())
@@ -1218,8 +1099,13 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
             this.sub_status = SavingsAccountSubStatusEnum.NONE.getValue();
         }
         if (backdatedTxnsAllowedTill) {
-            this.summary.updateSummaryWithPivotConfig(this.currency, this.savingsAccountTransactionSummaryWrapper, transaction,
-                    this.savingsAccountTransactions);
+            this.summary.updateSummaryWithPivotConfig(this.currency, transaction);
+        } else if (checkOverdraftFee) {
+            this.summary.updateSummary(SavingsAccountTransactionSummaryWrapper.calculateSummaryTotals(this.currency, this.transactions));
+        }
+
+        if (wasNotOverdrawn && this.getAccountBalance().compareTo(BigDecimal.ZERO) < 0) {
+            payOverdraftFee(transactionDTO.getTransactionDate(), backdatedTxnsAllowedTill, refNo);
         }
         return transaction;
     }
@@ -1279,6 +1165,19 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         }
     }
 
+    private void payOverdraftFee(final LocalDate transactionDate, final boolean backdatedTxnsAllowedTill, final String refNo) {
+        for (SavingsAccountCharge charge : this.charges()) {
+            if (charge.isOverdraftFee() && charge.isActive() && charge.getAmount(this.getCurrency()).isGreaterThanZero()) {
+                charge.prepareForNextOverdraftFee();
+                this.payCharge(charge, charge.getAmountOutstanding(this.getCurrency()), transactionDate, backdatedTxnsAllowedTill, refNo);
+            }
+        }
+    }
+
+    private boolean hasActiveOverdraftFee() {
+        return this.charges().stream().anyMatch(charge -> charge.isOverdraftFee() && charge.isActive());
+    }
+
     private void resetFreeChargeDaysCount(SavingsAccountCharge charge, final BigDecimal transactionAmount, final LocalDate transactionDate,
             final String refNo) {
         LocalDate resetDate = charge.getResetChargeDate();
@@ -1303,19 +1202,19 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
             } else {
                 discountCharge(1, charge);
             }
-        } else { // calculation for days
-            long completedDays;
-
-            if (resetDate == null) {
-                completedDays = DAYS.between(this.activatedOnDate, DateUtils.getBusinessLocalDate());
-
+        } else { // calculation for days, weeks and years
+            final LocalDate restartFrom = resetDate == null ? this.activatedOnDate : resetDate;
+            final Integer restartFrequencyType = charge.getRestartFrequencyEnum();
+            final LocalDate restartOn;
+            if (PeriodFrequencyType.WEEKS.getValue().equals(restartFrequencyType)) {
+                restartOn = restartFrom.plusWeeks(restartPeriod);
+            } else if (PeriodFrequencyType.YEARS.getValue().equals(restartFrequencyType)) {
+                restartOn = restartFrom.plusYears(restartPeriod);
             } else {
-                completedDays = DAYS.between(resetDate, DateUtils.getBusinessLocalDate());
+                restartOn = restartFrom.plusDays(restartPeriod);
             }
 
-            int totalDays = (int) completedDays;
-
-            if (totalDays < restartPeriod) {
+            if (DateUtils.getBusinessLocalDate().isBefore(restartOn)) {
                 countValidation(charge, transactionAmount, transactionDate, refNo);
             } else {
                 discountCharge(1, charge);
@@ -1366,7 +1265,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
     public void validateAccountBalanceConstraints(final BigDecimal transactionAmount, final boolean isException,
             final List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions, final boolean backdatedTxnsAllowedTill,
-            final boolean isForceWithdrawal) {
+            final boolean isForceWithdrawal, final boolean forceWithdrawalEnabled, final Long forceWithdrawalLimit) {
 
         List<SavingsAccountTransaction> transactionsSortedByDate = backdatedTxnsAllowedTill ? retrieveSortedTransactions()
                 : retrieveListOfTransactions();
@@ -1393,9 +1292,9 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
             // deal with potential minRequiredBalance and
             // enforceMinRequiredBalance
-            if (!isException && transaction.canProcessBalanceCheck() && !isOverdraft()) {
-                if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)
-                        && !isForceWithdrawalAllowed(isForceWithdrawal, runningBalance)) {
+            if (!isException && transaction.canProcessBalanceCheck() && isBalanceCheckedOnTransactionDate(transaction)) {
+                if (violatesMinRequiredBalance(runningBalance, minRequiredBalance) && !isForceWithdrawalAllowed(transaction,
+                        isForceWithdrawal, runningBalance, forceWithdrawalEnabled, forceWithdrawalLimit)) {
                     throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), withdrawalFee,
                             transactionAmount);
                 }
@@ -1408,8 +1307,10 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         // interest posting
         // and should be checked after processing all transactions
         if (isOverdraft()) {
-            if (violatesMinRequiredBalance(runningBalance, minRequiredBalance)
-                    && !isForceWithdrawalAllowed(isForceWithdrawal, runningBalance)) {
+            final SavingsAccountTransaction lastTransaction = transactionsSortedByDate.isEmpty() ? null
+                    : transactionsSortedByDate.get(transactionsSortedByDate.size() - 1);
+            if (violatesMinRequiredBalance(runningBalance, minRequiredBalance) && !isForceWithdrawalAllowed(lastTransaction,
+                    isForceWithdrawal, runningBalance, forceWithdrawalEnabled, forceWithdrawalLimit)) {
                 throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), withdrawalFee, transactionAmount);
             }
         }
@@ -1422,6 +1323,15 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
 
     private boolean violatesMinRequiredBalance(Money runningBalance, Money minRequiredBalance) {
         return runningBalance.minus(minRequiredBalance).isLessThanZero();
+    }
+
+    /**
+     * Whether a debit must keep the balance within the minimum required balance on its own date. With overdraft, posted
+     * overdraft interest, withheld tax and charges may take the balance past the overdraft limit, so only withdrawals
+     * are checked on their date; the balance after all transactions is checked in every case.
+     */
+    private boolean isBalanceCheckedOnTransactionDate(final SavingsAccountTransaction transaction) {
+        return !isOverdraft() || (transaction.isWithdrawal() && transaction.isNotReversed() && !transaction.isReversalTransaction());
     }
 
     private Money applyOnHoldAdjustments(Money minRequiredBalance, List<DepositAccountOnHoldTransaction> depositAccountOnHoldTransactions,
@@ -1464,21 +1374,26 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
      * Checks whether a force withdrawal is allowed based on the global configuration and the configured negative
      * balance limit.
      *
-     * @param isForceWithdrawal
-     *            whether the current transaction is a force withdrawal
+     * @param transaction
+     *            the transaction currently being evaluated in the historical balance-recalculation loop; may be
+     *            {@code null} when evaluating the final overdraft-only check that runs after the loop
+     * @param isCurrentOperationForceWithdrawal
+     *            whether the transaction/operation currently being processed by the caller is a force withdrawal
      * @param runningBalance
-     *            the current running balance of the account
+     *            the running balance of the account at this point in the historical recalculation
+     * @param forceWithdrawalEnabled
+     *            whether force withdrawal on savings accounts is globally enabled
+     * @param forceWithdrawalLimit
+     *            the configured negative balance limit allowed for a force withdrawal
      * @return true if force withdrawal is enabled and the running balance is within the allowed negative limit
      */
-    private boolean isForceWithdrawalAllowed(final boolean isForceWithdrawal, final Money runningBalance) {
-        if (!isForceWithdrawal || this.configurationDomainService == null) {
+    private boolean isForceWithdrawalAllowed(final SavingsAccountTransaction transaction, final boolean isCurrentOperationForceWithdrawal,
+            final Money runningBalance, final boolean forceWithdrawalEnabled, final Long forceWithdrawalLimit) {
+        final boolean isForcedContext = (transaction != null && transaction.isForceTransaction()) || isCurrentOperationForceWithdrawal;
+        if (!isForcedContext || !forceWithdrawalEnabled || forceWithdrawalLimit == null) {
             return false;
         }
-        if (!this.configurationDomainService.isForceWithdrawalOnSavingsAccountEnabled()) {
-            return false;
-        }
-        Long limit = this.configurationDomainService.getForceWithdrawalOnSavingsAccountLimit();
-        BigDecimal limitBd = BigDecimal.valueOf(limit);
+        BigDecimal limitBd = BigDecimal.valueOf(forceWithdrawalLimit);
         if (limitBd.compareTo(BigDecimal.ZERO) > 0) {
             limitBd = limitBd.negate();
         }
@@ -1521,6 +1436,10 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
                             .resource(depositAccountType().resourceName() + transactionAction);
                     if (!this.allowOverdraft) {
                         baseDataValidator.reset().failWithCodeNoParameterAddedToErrorCode("results.in.balance.going.negative");
+                    } else if (isBalanceCheckedOnTransactionDate(transaction) && !transaction.isForceTransaction()) {
+                        // a force withdrawal may have gone past the overdraft limit when it was made, within the force
+                        // withdrawal limit, so it is not checked again here
+                        throw new InsufficientAccountBalanceException("transactionAmount", getAccountBalance(), null, transactionAmount);
                     }
                     if (!dataValidationErrors.isEmpty()) {
                         throw new PlatformApiDataValidationException(dataValidationErrors);
@@ -1937,11 +1856,11 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return this.product;
     }
 
-    private Boolean isCashBasedAccountingEnabledOnSavingsProduct() {
+    public Boolean isCashBasedAccountingEnabledOnSavingsProduct() {
         return this.product.isCashBasedAccountingEnabled();
     }
 
-    private Boolean isAccrualBasedAccountingEnabledOnSavingsProduct() {
+    public Boolean isAccrualBasedAccountingEnabledOnSavingsProduct() {
         return this.product.isAccrualBasedAccountingEnabled();
     }
 
@@ -2215,22 +2134,22 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return this.nominalAnnualInterestRateOverdraft;
     }
 
-    public Map<String, Object> approveApplication(final AppUser currentUser, final JsonCommand command) {
-        final Map<String, Object> actualChanges = new LinkedHashMap<>();
-
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
-                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME + SavingsApiConstants.approvalAction);
-
-        final SavingsAccountStatusType currentStatus = getStatus();
-        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(currentStatus)) {
-            baseDataValidator.reset().parameter(SavingsApiConstants.approvedOnDateParamName)
+    /**
+     * Fails unless the application is submitted and pending approval, the only state it can be approved, rejected or
+     * withdrawn from.
+     */
+    public void requirePendingApproval(final String action, final String dateParameter) {
+        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(getStatus())) {
+            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+            new DataValidatorBuilder(dataValidationErrors).resource(SAVINGS_ACCOUNT_RESOURCE_NAME + action).parameter(dateParameter)
                     .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
+            throw new PlatformApiDataValidationException(dataValidationErrors);
         }
+    }
+
+    public Map<String, Object> approveApplication(final AppUser currentUser, final JsonCommand command) {
+        requirePendingApproval(SavingsApiConstants.approvalAction, SavingsApiConstants.approvedOnDateParamName);
+        final Map<String, Object> actualChanges = new LinkedHashMap<>();
 
         this.status = SavingsAccountStatusType.APPROVED.getValue();
         actualChanges.put(SavingsApiConstants.statusParamName, SavingsEnumerations.status(this.status));
@@ -2245,26 +2164,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         actualChanges.put(SavingsApiConstants.dateFormatParamName, command.dateFormat());
         actualChanges.put(SavingsApiConstants.approvedOnDateParamName, approvedOnDateChange);
 
-        final LocalDate submittalDate = getSubmittedOnDate();
-        if (DateUtils.isBefore(approvedOn, submittalDate)) {
-            final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(command.extractLocale());
-            final String submittalDateAsString = formatter.format(submittalDate);
-
-            baseDataValidator.reset().parameter(SavingsApiConstants.approvedOnDateParamName).value(submittalDateAsString)
-                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.before.submittal.date");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
-        if (DateUtils.isAfterBusinessDate(approvedOn)) {
-            baseDataValidator.reset().parameter(SavingsApiConstants.approvedOnDateParamName)
-                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.a.future.date");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_APPLICATION_APPROVED, approvedOn);
 
         // FIXME - kw - support field officer history for savings accounts
@@ -2331,20 +2230,21 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (transactionToUndo == null) {
             throw new SavingsAccountTransactionNotFoundException(this.getId(), transactionId);
         }
+        if (transactionToUndo.isReversed()) {
+            throw new SavingsAccountTransactionAlreadyReversedException(this.getId(), transactionId);
+        }
 
         validateAttemptToUndoTransferRelatedTransactions(transactionToUndo);
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_UNDO_TRANSACTION, transactionToUndo.getTransactionDate());
         transactionToUndo.reverse();
+        if (!transactionToUndo.isAccrual()) {
+            reverseAccrualsFrom(transactionToUndo.getTransactionDate(), false);
+        }
         if (transactionToUndo.isChargeTransaction() || transactionToUndo.isWaiveCharge()) {
             // undo charge
             final Set<SavingsAccountChargePaidBy> chargesPaidBy = transactionToUndo.getSavingsAccountChargesPaid();
             for (final SavingsAccountChargePaidBy savingsAccountChargePaidBy : chargesPaidBy) {
-                final SavingsAccountCharge chargeToUndo = savingsAccountChargePaidBy.getSavingsAccountCharge();
-                if (transactionToUndo.isChargeTransaction()) {
-                    chargeToUndo.undoPayment(this.getCurrency(), transactionToUndo.getAmount(this.getCurrency()));
-                } else if (transactionToUndo.isWaiveCharge()) {
-                    chargeToUndo.undoWaiver(this.getCurrency(), transactionToUndo.getAmount(this.getCurrency()));
-                }
+                undoChargeTransaction(transactionToUndo, savingsAccountChargePaidBy.getSavingsAccountCharge());
             }
         }
     }
@@ -2361,45 +2261,96 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         if (transactionToUndo == null) {
             throw new SavingsAccountTransactionNotFoundException(this.getId(), transactionId);
         }
+        if (transactionToUndo.isReversed()) {
+            throw new SavingsAccountTransactionAlreadyReversedException(this.getId(), transactionId);
+        }
 
         validateAttemptToUndoTransferRelatedTransactions(transactionToUndo);
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_UNDO_TRANSACTION, transactionToUndo.getTransactionDate());
         transactionToUndo.reverse();
+        if (!transactionToUndo.isAccrual()) {
+            reverseAccrualsFrom(transactionToUndo.getTransactionDate(), true);
+        }
         if (transactionToUndo.isChargeTransaction() || transactionToUndo.isWaiveCharge()) {
             // undo charge
             final Set<SavingsAccountChargePaidBy> chargesPaidBy = transactionToUndo.getSavingsAccountChargesPaid();
             for (final SavingsAccountChargePaidBy savingsAccountChargePaidBy : chargesPaidBy) {
-                final SavingsAccountCharge chargeToUndo = savingsAccountChargePaidBy.getSavingsAccountCharge();
-                if (transactionToUndo.isChargeTransaction()) {
-                    chargeToUndo.undoPayment(this.getCurrency(), transactionToUndo.getAmount(this.currency));
-                } else if (transactionToUndo.isWaiveCharge()) {
-                    chargeToUndo.undoWaiver(this.getCurrency(), transactionToUndo.getAmount(this.currency));
-                }
+                undoChargeTransaction(transactionToUndo, savingsAccountChargePaidBy.getSavingsAccountCharge());
             }
         }
     }
 
-    public void undoTransaction(final SavingsAccountTransaction transactionToUndo) {
+    public void undoTransaction(final SavingsAccountTransaction transactionToUndo, final boolean backdatedTxnsAllowedTill) {
 
         if (transactionToUndo.isReversed()) {
-            throw new SavingsAccountTransactionNotFoundException(this.getId(), transactionToUndo.getId());
+            throw new SavingsAccountTransactionAlreadyReversedException(this.getId(), transactionToUndo.getId());
         }
 
         validateAttemptToUndoTransferRelatedTransactions(transactionToUndo);
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_UNDO_TRANSACTION, transactionToUndo.getTransactionDate());
         transactionToUndo.reverse();
+        if (!transactionToUndo.isAccrual()) {
+            reverseAccrualsFrom(transactionToUndo.getTransactionDate(), backdatedTxnsAllowedTill);
+        }
         if (transactionToUndo.isChargeTransaction() || transactionToUndo.isWaiveCharge()) {
             // undo charge
             final Set<SavingsAccountChargePaidBy> chargesPaidBy = transactionToUndo.getSavingsAccountChargesPaid();
             for (final SavingsAccountChargePaidBy savingsAccountChargePaidBy : chargesPaidBy) {
-                final SavingsAccountCharge chargeToUndo = savingsAccountChargePaidBy.getSavingsAccountCharge();
-                if (transactionToUndo.isChargeTransaction()) {
-                    chargeToUndo.undoPayment(this.getCurrency(), transactionToUndo.getAmount(this.currency));
-                } else if (transactionToUndo.isWaiveCharge()) {
-                    chargeToUndo.undoWaiver(this.getCurrency(), transactionToUndo.getAmount(this.currency));
+                undoChargeTransaction(transactionToUndo, savingsAccountChargePaidBy.getSavingsAccountCharge());
+            }
+        }
+    }
+
+    private void undoChargeTransaction(final SavingsAccountTransaction transactionToUndo, final SavingsAccountCharge chargeToUndo) {
+        final Money transactionAmount = transactionToUndo.getAmount(this.currency);
+        if (!chargeToUndo.isRecurringFee()) {
+            if (transactionToUndo.isChargeTransaction()) {
+                chargeToUndo.undoPayment(this.currency, transactionAmount);
+            } else if (transactionToUndo.isWaiveCharge()) {
+                chargeToUndo.undoWaiver(this.currency, transactionAmount);
+            }
+            return;
+        }
+
+        // A recurring fee only tracks its current cycle, so its payments and waivers can only be undone latest first
+        Money paidAfterwards = Money.zero(this.currency);
+        boolean waivedAfterwards = false;
+        for (final SavingsAccountTransaction transaction : this.transactions) {
+            if (transaction.isNotReversed() && transaction.isPaymentForCurrentCharge(chargeToUndo)
+                    && isMadeAfter(transaction, transactionToUndo)) {
+                if (transaction.isWaiveCharge()) {
+                    waivedAfterwards = true;
+                } else if (transaction.isChargeTransaction()) {
+                    paidAfterwards = paidAfterwards.plus(transaction.getAmount(this.currency));
                 }
             }
         }
+
+        final boolean undoableAlone;
+        if (transactionToUndo.isWaiveCharge()) {
+            undoableAlone = !waivedAfterwards && paidAfterwards.isZero();
+        } else {
+            undoableAlone = !waivedAfterwards && !chargeToUndo.isPaymentOfEarlierCycle(this.currency, paidAfterwards);
+        }
+        if (!undoableAlone) {
+            final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
+            new DataValidatorBuilder(dataValidationErrors).resource(SAVINGS_ACCOUNT_RESOURCE_NAME).reset()
+                    .failWithCodeNoParameterAddedToErrorCode("transaction.undo.recurring.charge.has.later.transactions");
+            throw new PlatformApiDataValidationException(dataValidationErrors);
+        }
+
+        if (transactionToUndo.isChargeTransaction()) {
+            chargeToUndo.undoPayment(this.currency, transactionAmount, paidAfterwards);
+        } else if (transactionToUndo.isWaiveCharge()) {
+            chargeToUndo.undoWaiver(this.currency, transactionAmount);
+        }
+    }
+
+    private static boolean isMadeAfter(final SavingsAccountTransaction transaction, final SavingsAccountTransaction other) {
+        if (transaction == other || (transaction.getId() != null && transaction.getId().equals(other.getId()))) {
+            return false;
+        }
+        return transaction.getId() == null || (other.getId() != null && transaction.getId() > other.getId());
     }
 
     private LocalDate findLatestAnnualFeeTransactionDueDate() {
@@ -2447,22 +2398,8 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     }
 
     public Map<String, Object> rejectApplication(final AppUser currentUser, final JsonCommand command) {
+        requirePendingApproval(SavingsApiConstants.rejectAction, SavingsApiConstants.rejectedOnDateParamName);
         final Map<String, Object> actualChanges = new LinkedHashMap<>();
-
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
-                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME + SavingsApiConstants.rejectAction);
-
-        final SavingsAccountStatusType currentStatus = getStatus();
-        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(currentStatus)) {
-
-            baseDataValidator.reset().parameter(SavingsApiConstants.rejectedOnDateParamName)
-                    .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
 
         this.status = SavingsAccountStatusType.REJECTED.getValue();
         actualChanges.put(SavingsApiConstants.statusParamName, SavingsEnumerations.status(this.status));
@@ -2482,48 +2419,14 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         actualChanges.put(SavingsApiConstants.rejectedOnDateParamName, rejectedOnAsString);
         actualChanges.put(SavingsApiConstants.closedOnDateParamName, rejectedOnAsString);
 
-        final LocalDate submittalDate = getSubmittedOnDate();
-        if (DateUtils.isBefore(rejectedOn, submittalDate)) {
-            final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(command.extractLocale());
-            final String submittalDateAsString = formatter.format(submittalDate);
-
-            baseDataValidator.reset().parameter(SavingsApiConstants.rejectedOnDateParamName).value(submittalDateAsString)
-                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.before.submittal.date");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
-        if (DateUtils.isAfterBusinessDate(rejectedOn)) {
-            baseDataValidator.reset().parameter(SavingsApiConstants.rejectedOnDateParamName).value(rejectedOn)
-                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.a.future.date");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_APPLICATION_REJECTED, rejectedOn);
 
         return actualChanges;
     }
 
     public Map<String, Object> applicantWithdrawsFromApplication(final AppUser currentUser, final JsonCommand command) {
+        requirePendingApproval(SavingsApiConstants.withdrawnByApplicantAction, SavingsApiConstants.withdrawnOnDateParamName);
         final Map<String, Object> actualChanges = new LinkedHashMap<>();
-
-        final List<ApiParameterError> dataValidationErrors = new ArrayList<>();
-        final DataValidatorBuilder baseDataValidator = new DataValidatorBuilder(dataValidationErrors)
-                .resource(SAVINGS_ACCOUNT_RESOURCE_NAME + SavingsApiConstants.withdrawnByApplicantAction);
-
-        final SavingsAccountStatusType currentStatus = getStatus();
-        if (!SavingsAccountStatusType.SUBMITTED_AND_PENDING_APPROVAL.hasStateOf(currentStatus)) {
-
-            baseDataValidator.reset().parameter(SavingsApiConstants.withdrawnOnDateParamName)
-                    .failWithCodeNoParameterAddedToErrorCode("not.in.submittedandpendingapproval.state");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
 
         this.status = SavingsAccountStatusType.WITHDRAWN_BY_APPLICANT.getValue();
         actualChanges.put(SavingsApiConstants.statusParamName, SavingsEnumerations.status(this.status));
@@ -2543,26 +2446,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         actualChanges.put(SavingsApiConstants.withdrawnOnDateParamName, withdrawnOnAsString);
         actualChanges.put(SavingsApiConstants.closedOnDateParamName, withdrawnOnAsString);
 
-        final LocalDate submittalDate = getSubmittedOnDate();
-        if (DateUtils.isBefore(withdrawnOn, submittalDate)) {
-            final DateTimeFormatter formatter = DateTimeFormatter.ofPattern(command.dateFormat()).withLocale(command.extractLocale());
-            final String submittalDateAsString = formatter.format(submittalDate);
-
-            baseDataValidator.reset().parameter(SavingsApiConstants.withdrawnOnDateParamName).value(submittalDateAsString)
-                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.before.submittal.date");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
-        if (DateUtils.isAfterBusinessDate(withdrawnOn)) {
-            baseDataValidator.reset().parameter(SavingsApiConstants.withdrawnOnDateParamName).value(withdrawnOn)
-                    .failWithCodeNoParameterAddedToErrorCode("cannot.be.a.future.date");
-
-            if (!dataValidationErrors.isEmpty()) {
-                throw new PlatformApiDataValidationException(dataValidationErrors);
-            }
-        }
         validateActivityNotBeforeClientOrGroupTransferDate(SavingsEvent.SAVINGS_APPLICATION_WITHDRAWAL_BY_CUSTOMER, withdrawnOn);
 
         return actualChanges;
@@ -2757,30 +2640,8 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     }
 
     private LocalDate calculateDateAccountIsLockedUntil(final LocalDate activationLocalDate) {
-
-        LocalDate lockedInUntilLocalDate = null;
-        final PeriodFrequencyType lockinPeriodFrequencyType = PeriodFrequencyType.fromInt(this.lockinPeriodFrequencyType);
-        switch (lockinPeriodFrequencyType) {
-            case INVALID:
-            break;
-            case DAYS:
-                lockedInUntilLocalDate = activationLocalDate.plusDays(this.lockinPeriodFrequency);
-            break;
-            case WEEKS:
-                lockedInUntilLocalDate = activationLocalDate.plusWeeks(this.lockinPeriodFrequency);
-            break;
-            case MONTHS:
-                lockedInUntilLocalDate = activationLocalDate.plusMonths(this.lockinPeriodFrequency);
-            break;
-            case YEARS:
-                lockedInUntilLocalDate = activationLocalDate.plusYears(this.lockinPeriodFrequency);
-            break;
-            case WHOLE_TERM:
-                LOG.error("TODO Implement calculateDateAccountIsLockedUntil for WHOLE_TERM");
-            break;
-        }
-
-        return lockedInUntilLocalDate;
+        return LOCK_PERIOD_CALCULATOR.calculateDateAccountIsLockedUntil(activationLocalDate, this.lockinPeriodFrequency,
+                PeriodFrequencyType.fromInt(this.lockinPeriodFrequencyType));
     }
 
     public Group group() {
@@ -3110,6 +2971,8 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
             chargeTransaction = SavingsAccountTransaction.withdrawalFee(this, office(), transactionDate, transactionAmount, refNo);
         } else if (savingsAccountCharge.isAnnualFee()) {
             chargeTransaction = SavingsAccountTransaction.annualFee(this, office(), transactionDate, transactionAmount);
+        } else if (savingsAccountCharge.isOverdraftFee()) {
+            chargeTransaction = SavingsAccountTransaction.charge(this, office(), transactionDate, transactionAmount, refNo);
         } else {
             chargeTransaction = SavingsAccountTransaction.charge(this, office(), transactionDate, transactionAmount);
         }
@@ -3139,8 +3002,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         transaction.getSavingsAccountChargesPaid().add(chargePaidBy);
         if (backdatedTxnsAllowedTill) {
             this.savingsAccountTransactions.add(transaction);
-            this.summary.updateSummaryWithPivotConfig(this.currency, this.savingsAccountTransactionSummaryWrapper, transaction,
-                    this.savingsAccountTransactions);
+            this.summary.updateSummaryWithPivotConfig(this.currency, transaction);
         } else {
             this.transactions.add(transaction);
         }
@@ -3193,7 +3055,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return getActivationDate() == null ? getSubmittedOnDate() : getActivationDate();
     }
 
-    protected boolean isTransferInterestToOtherAccount() {
+    public boolean isTransferInterestToOtherAccount() {
         return false;
     }
 
@@ -3387,12 +3249,14 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         this.withHoldTax = withHoldTax;
     }
 
-    protected boolean applyWithholdTaxForDepositAccounts(final LocalDate interestPostingUpToDate, boolean recalucateDailyBalance,
-            final boolean backdatedTxnsAllowedTill) {
+    /**
+     * Creates or updates the withhold tax transaction of a deposit account, given the total interest posted as
+     * calculated by the caller from the account's current transactions.
+     */
+    protected boolean applyWithholdTaxForDepositAccounts(final LocalDate interestPostingUpToDate, final BigDecimal totalInterestPosted,
+            boolean recalucateDailyBalance, final boolean backdatedTxnsAllowedTill) {
         final List<SavingsAccountTransaction> withholdTransactions = findWithHoldTransactions();
         SavingsAccountTransaction withholdTransaction = findTransactionFor(interestPostingUpToDate, withholdTransactions);
-        final BigDecimal totalInterestPosted = this.savingsAccountTransactionSummaryWrapper.calculateTotalInterestPosted(this.currency,
-                this.transactions);
         if (withholdTransaction == null && this.withHoldTax()) {
             boolean isWithholdTaxAdded = createWithHoldTransaction(totalInterestPosted, interestPostingUpToDate, backdatedTxnsAllowedTill);
             recalucateDailyBalance = recalucateDailyBalance || isWithholdTaxAdded;
@@ -3404,6 +3268,9 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         return recalucateDailyBalance;
     }
 
+    /**
+     * The caller must refresh the summary afterwards, as the entity does not calculate its totals.
+     */
     public void setSubStatusInactive(final boolean backdatedTxnsAllowedTill) {
         this.sub_status = SavingsAccountSubStatusEnum.INACTIVE.getValue();
         LocalDate transactionDate = DateUtils.getBusinessLocalDate();
@@ -3417,13 +3284,15 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         }
         boolean postReversals = false;
         recalculateDailyBalances(Money.zero(this.currency), transactionDate, backdatedTxnsAllowedTill, postReversals);
-        this.summary.updateSummary(this.currency, this.savingsAccountTransactionSummaryWrapper, this.transactions);
     }
 
     public void setSubStatusDormant() {
         this.sub_status = SavingsAccountSubStatusEnum.DORMANT.getValue();
     }
 
+    /**
+     * The caller must refresh the summary afterwards, as the entity does not calculate its totals.
+     */
     public void escheat(AppUser appUser) {
         this.status = SavingsAccountStatusType.CLOSED.getValue();
         this.sub_status = SavingsAccountSubStatusEnum.ESCHEAT.getValue();
@@ -3437,7 +3306,6 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
             this.transactions.add(transaction);
         }
         recalculateDailyBalances(Money.zero(this.currency), transactionDate, false, postReversals);
-        this.summary.updateSummary(this.currency, this.savingsAccountTransactionSummaryWrapper, this.transactions);
     }
 
     public void loadLazyCollections() {
@@ -3449,8 +3317,11 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         } // Ensure lazy loading of group if set
     }
 
-    public void updateSavingsAccountSummary(final List<SavingsAccountTransaction> transactions) {
-        this.summary.updateSummary(this.currency, this.savingsAccountTransactionSummaryWrapper, transactions);
+    /**
+     * Stores the summary totals calculated by {@link SavingsAccountTransactionSummaryWrapper#calculateSummaryTotals}.
+     */
+    public void updateSavingsAccountSummary(final SavingsAccountSummaryTotals totals) {
+        this.summary.updateSummary(totals);
     }
 
     public void updateReason(final String reasonForBlock) {
@@ -3807,6 +3678,13 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
     }
 
     public void accrualsForSavingsReverse(SavingsAccountTransactionDTO transactionDTO, final boolean backdatedTxnsAllowedTill) {
+        reverseAccrualsFrom(transactionDTO.getTransactionDate(), backdatedTxnsAllowedTill);
+    }
+
+    /**
+     * Reverses the accruals dated on or after the given date, so they are calculated again from the changed balance.
+     */
+    private void reverseAccrualsFrom(final LocalDate date, final boolean backdatedTxnsAllowedTill) {
         List<SavingsAccountTransaction> accountTransactionsSorted = null;
 
         if (backdatedTxnsAllowedTill) {
@@ -3816,8 +3694,7 @@ public class SavingsAccount extends AbstractAuditableWithUTCDateTimeCustom<Long>
         }
         for (final SavingsAccountTransaction transaction : accountTransactionsSorted) {
             boolean typeTransaccionValidation = transaction.getTransactionType() == SavingsAccountTransactionType.ACCRUAL;
-            if (typeTransaccionValidation && (transaction.getDateOf().isAfter(transactionDTO.getTransactionDate())
-                    || transaction.getDateOf().isEqual(transactionDTO.getTransactionDate()))) {
+            if (typeTransaccionValidation && (transaction.getDateOf().isAfter(date) || transaction.getDateOf().isEqual(date))) {
                 transaction.reverse();
             }
         }

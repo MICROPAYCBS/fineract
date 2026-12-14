@@ -13,15 +13,19 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.querydsl.core.Tuple;
+import com.querydsl.core.types.Projections;
+import com.querydsl.sql.SQLQuery;
+import com.querydsl.sql.SQLQueryFactory;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,24 +40,29 @@ import org.apache.fineract.organisation.teller.exception.CashierInsufficientAmou
 import org.apache.fineract.organisation.teller.service.TellerManagementReadPlatformService;
 import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
 import org.apache.fineract.portfolio.paymenttype.domain.PaymentType;
+import org.apache.fineract.query.QMCashiers;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class CashierTransactionDataValidatorCashRulesTest {
+
+    private static final QMCashiers CASHIER = new QMCashiers("c");
 
     @Mock
     private TellerManagementReadPlatformService tellerManagementReadPlatformService;
 
     @Mock
-    private NamedParameterJdbcTemplate jdbcTemplate;
+    private SQLQueryFactory queryFactory;
+
+    @Mock(answer = Answers.RETURNS_SELF)
+    private SQLQuery<Tuple> query;
 
     @Mock
     private ConfigurationReadPlatformService configurationReadPlatformService;
@@ -63,7 +72,7 @@ class CashierTransactionDataValidatorCashRulesTest {
     @BeforeEach
     void setUp() {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
-        this.validator = new CashierTransactionDataValidator(this.tellerManagementReadPlatformService, this.jdbcTemplate,
+        this.validator = new CashierTransactionDataValidator(this.tellerManagementReadPlatformService, this.queryFactory,
                 this.configurationReadPlatformService);
     }
 
@@ -97,7 +106,9 @@ class CashierTransactionDataValidatorCashRulesTest {
         // a full-day cashier assignment with id 9 is on duty
         final Cashier onDuty = new Cashier().setIsFullDay(true);
         onDuty.setId(9L);
-        when(this.jdbcTemplate.query(anyString(), anyMap(), any(RowMapper.class))).thenReturn(List.of(onDuty));
+        when(this.queryFactory.select(CASHIER.id, CASHIER.fullDay, CASHIER.startTime, CASHIER.endTime)).thenReturn(this.query);
+        when(this.query.fetch()).thenReturn(List.of(Projections.tuple(CASHIER.id, CASHIER.fullDay, CASHIER.startTime, CASHIER.endTime)
+                .newInstance(onDuty.getId(), onDuty.getIsFullDay(), onDuty.getStartTime(), onDuty.getEndTime())));
         when(this.tellerManagementReadPlatformService.retrieveCashierNetCash(9L, "USD")).thenReturn(new BigDecimal("50"));
 
         assertThrows(CashierInsufficientAmountException.class,
@@ -113,7 +124,7 @@ class CashierTransactionDataValidatorCashRulesTest {
 
         verify(this.configurationReadPlatformService, never()).retrieveGlobalConfiguration(anyString());
         verify(this.tellerManagementReadPlatformService, never()).retrieveCashierNetCash(any(), any());
-        verify(this.jdbcTemplate, never()).query(anyString(), anyMap(), any(RowMapper.class));
+        verifyNoInteractions(this.queryFactory);
     }
 
     @Test
@@ -132,7 +143,7 @@ class CashierTransactionDataValidatorCashRulesTest {
         this.validator.validateCashOut(mock(AppUser.class), cashPayment(), "USD", new BigDecimal("100"));
 
         verify(this.tellerManagementReadPlatformService, never()).retrieveCashierNetCash(any(), any());
-        verify(this.jdbcTemplate, never()).query(anyString(), anyMap(), any(RowMapper.class));
+        verifyNoInteractions(this.queryFactory);
     }
 
     private static AppUser userWithStaff() {

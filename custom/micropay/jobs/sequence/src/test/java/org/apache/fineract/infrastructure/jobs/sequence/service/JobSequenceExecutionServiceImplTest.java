@@ -20,10 +20,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -324,7 +324,7 @@ class JobSequenceExecutionServiceImplTest {
         final JobSequence sequence = schedulerThenOperation();
         final JobSequenceRun run = runningRun(sequence);
         stubRun(run, sequence);
-        final Date started = new Date();
+        final Instant started = Instant.now();
         stubFinishedJob("LA_ECOB", 7L, started);
         final ScheduledJobRunHistory history = new ScheduledJobRunHistory().setStatus(SchedulerServiceConstants.STATUS_FAILED)
                 .setErrorMessage("boom\n\tat x.y").setStartTime(started);
@@ -346,7 +346,7 @@ class JobSequenceExecutionServiceImplTest {
         final JobSequence sequence = singleSchedulerStep();
         final JobSequenceRun run = runningRun(sequence);
         stubRun(run, sequence);
-        final Date started = new Date();
+        final Instant started = Instant.now();
         stubFinishedJob("LA_ECOB", 7L, started);
         when(this.scheduledJobRunHistoryRepository.findLatestByJobId(org.mockito.ArgumentMatchers.eq(7L),
                 org.mockito.ArgumentMatchers.any())).thenReturn(
@@ -454,7 +454,7 @@ class JobSequenceExecutionServiceImplTest {
         return savedSteps;
     }
 
-    private void stubFinishedJob(final String shortName, final long jobId, final Date started) {
+    private void stubFinishedJob(final String shortName, final long jobId, final Instant started) {
         final ScheduledJobDetail detail = new ScheduledJobDetail().setActiveSchedular(true).setCurrentlyRunning(false);
         when(this.scheduledJobDetailRepository.findIdByShortName(shortName)).thenReturn(Optional.of(jobId));
         when(this.scheduledJobDetailRepository.findByJobId(jobId)).thenReturn(detail);

@@ -44,6 +44,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -1351,9 +1352,9 @@ public class BatchApiTest extends FeignLoanTestBase {
     @Test
     public void shouldFindOneToOneDatatableEntryByQueryAPIAndUpdateOneOfItsColumn() {
         final Long loanId = setupLoanAccount();
-        final String datatableName = Utils.uniqueRandomStringGenerator(LOAN_APP_TABLE_NAME + "_", 5).toLowerCase();
-        final String columnName1 = Utils.randomStringGenerator("COL1_", 5).toLowerCase();
-        final String columnName2 = Utils.randomStringGenerator("COL2_", 5).toLowerCase();
+        final String datatableName = Utils.uniqueRandomStringGenerator(LOAN_APP_TABLE_NAME + "_", 5).toLowerCase(Locale.ROOT);
+        final String columnName1 = Utils.randomStringGenerator("COL1_", 5).toLowerCase(Locale.ROOT);
+        final String columnName2 = Utils.randomStringGenerator("COL2_", 5).toLowerCase(Locale.ROOT);
         createTwoStringColumnDatatable(datatableName, columnName1, columnName2, false, SHORT_COLUMN_LENGTH);
         try {
             final String columnValue1 = Utils.randomStringGenerator("VAL1_", 3);
@@ -1385,9 +1386,9 @@ public class BatchApiTest extends FeignLoanTestBase {
      */
     @Test
     public void shouldNotFindAnyDatatableEntryByQueryAPIAndFailsToUpdateItsColumn() {
-        final String datatableName = Utils.uniqueRandomStringGenerator(LOAN_APP_TABLE_NAME + "_", 5).toLowerCase();
-        final String columnName1 = Utils.randomStringGenerator("COL1_", 5).toLowerCase();
-        final String columnName2 = Utils.randomStringGenerator("COL2_", 5).toLowerCase();
+        final String datatableName = Utils.uniqueRandomStringGenerator(LOAN_APP_TABLE_NAME + "_", 5).toLowerCase(Locale.ROOT);
+        final String columnName1 = Utils.randomStringGenerator("COL1_", 5).toLowerCase(Locale.ROOT);
+        final String columnName2 = Utils.randomStringGenerator("COL2_", 5).toLowerCase(Locale.ROOT);
         createTwoStringColumnDatatable(datatableName, columnName1, columnName2, false, LONG_COLUMN_LENGTH);
         try {
             final List<BatchRequest> batchRequests = List.of(
@@ -1414,9 +1415,9 @@ public class BatchApiTest extends FeignLoanTestBase {
     @Test
     public void shouldFindOneToManyDatatableEntryByQueryAPIAndUpdateOneOfItsColumn() {
         final Long loanId = setupLoanAccount();
-        final String datatableName = Utils.uniqueRandomStringGenerator(LOAN_APP_TABLE_NAME + "_", 5).toLowerCase();
-        final String columnName1 = Utils.randomStringGenerator("COL1_", 5).toLowerCase();
-        final String columnName2 = Utils.randomStringGenerator("COL2_", 5).toLowerCase();
+        final String datatableName = Utils.uniqueRandomStringGenerator(LOAN_APP_TABLE_NAME + "_", 5).toLowerCase(Locale.ROOT);
+        final String columnName1 = Utils.randomStringGenerator("COL1_", 5).toLowerCase(Locale.ROOT);
+        final String columnName2 = Utils.randomStringGenerator("COL2_", 5).toLowerCase(Locale.ROOT);
         createTwoStringColumnDatatable(datatableName, columnName1, columnName2, true, SHORT_COLUMN_LENGTH);
         try {
             final String columnValue1 = Utils.randomStringGenerator("VAL1_", 3);
@@ -1696,7 +1697,7 @@ public class BatchApiTest extends FeignLoanTestBase {
     private Long createBatchLoanProduct(final double principal) {
         return createLoanProduct(new PostLoanProductsRequest()//
                 .name(Utils.uniqueRandomStringGenerator("LOAN_PRODUCT_", 6))//
-                .shortName(Utils.uniqueRandomStringGenerator("", 4))//
+                .shortName(Utils.uniqueRandomStringGenerator("", 8))//
                 .currencyCode("USD")//
                 .digitsAfterDecimal(0)//
                 .inMultiplesOf(100)//
@@ -1855,7 +1856,7 @@ public class BatchApiTest extends FeignLoanTestBase {
 
     private static LocalDate today() {
         // Create a repayment Request
-        return LocalDate.now(Utils.getZoneIdOfTenant());
+        return Utils.getLocalDateOfTenant();
     }
 
     private static JsonObject bodyAsObject(final BatchResponse response) {

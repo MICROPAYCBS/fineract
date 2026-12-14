@@ -18,58 +18,116 @@
  */
 package org.apache.fineract.portfolio.savings.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collection;
 import java.util.List;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
-import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
-import org.junit.jupiter.api.AfterEach;
+import org.apache.fineract.infrastructure.core.domain.ExternalId;
+import org.apache.fineract.portfolio.savings.DepositAccountType;
+import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
+import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionData;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.ResultSetExtractor;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
+@ExtendWith(MockitoExtension.class)
 class SavingsAccountReadPlatformServiceImplTest {
 
-    private static final Pattern PRODUCT_MAPPING_JOIN = Pattern.compile("acc_product_mapping (\\w+) on (.+?)(?= left join | join |$)");
+    private static final Long SAVINGS_ID = 1L;
+    private static final Long TRANSACTION_ID = 2L;
 
-    private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+    @Mock
+    private SavingsAccountTransactionReadService savingsAccountTransactionReadService;
 
-    @AfterEach
-    void tearDown() {
-        ThreadLocalContextUtil.reset();
+    @Mock
+    private SavingsAccountInterestPostingReadService savingsAccountInterestPostingReadService;
+
+    private SavingsAccountReadPlatformServiceImpl savingsAccountReadPlatformService;
+
+    @BeforeEach
+    void setUp() {
+        savingsAccountReadPlatformService = new SavingsAccountReadPlatformServiceImpl(null, null, null, null, null, null,
+                savingsAccountTransactionReadService, savingsAccountInterestPostingReadService);
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void retrieveAllSavingsDataForInterestPosting_onlyJoinsSavingsProductMappings() {
-        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2024, 1, 31))));
-        when(jdbcTemplate.query(anyString(), any(ResultSetExtractor.class), any(Object[].class))).thenReturn(List.of());
+    void retrieveDepositTransactionTemplate_shouldDelegateToSavingsAccountTransactionReadService() {
+        final SavingsAccountTransactionData expectedResult = mock(SavingsAccountTransactionData.class);
+        when(savingsAccountTransactionReadService.retrieveDepositTransactionTemplate(SAVINGS_ID, DepositAccountType.SAVINGS_DEPOSIT))
+                .thenReturn(expectedResult);
 
-        new SavingsAccountReadPlatformServiceImpl(null, jdbcTemplate, null, null, null, null, null, null)
-                .retrieveAllSavingsDataForInterestPosting(false, 10, 300, 0L);
+        final SavingsAccountTransactionData actualResult = savingsAccountReadPlatformService.retrieveDepositTransactionTemplate(SAVINGS_ID,
+                DepositAccountType.SAVINGS_DEPOSIT);
 
-        final ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbcTemplate).query(sql.capture(), any(ResultSetExtractor.class), any(Object[].class));
+        assertEquals(expectedResult, actualResult);
+        verify(savingsAccountTransactionReadService).retrieveDepositTransactionTemplate(SAVINGS_ID, DepositAccountType.SAVINGS_DEPOSIT);
+    }
 
-        // acc_product_mapping holds loan mappings too, and loan and savings product ids overlap
-        final List<String> aliases = new ArrayList<>();
-        final Matcher join = PRODUCT_MAPPING_JOIN.matcher(sql.getValue());
-        while (join.find()) {
-            aliases.add(join.group(1));
-            assertThat(join.group(2)).as("acc_product_mapping join %s", join.group(1)).contains(join.group(1) + ".product_type = 2");
-        }
-        assertThat(aliases).contains("apm", "apm1", "apm2", "apm3", "apm4", "apm5");
+    @Test
+    void retrieveAllTransactions_shouldDelegateToSavingsAccountTransactionReadService() {
+        final Collection<SavingsAccountTransactionData> expectedResult = List.of(mock(SavingsAccountTransactionData.class));
+        when(savingsAccountTransactionReadService.retrieveAllTransactions(SAVINGS_ID, DepositAccountType.SAVINGS_DEPOSIT))
+                .thenReturn(expectedResult);
+
+        final Collection<SavingsAccountTransactionData> actualResult = savingsAccountReadPlatformService.retrieveAllTransactions(SAVINGS_ID,
+                DepositAccountType.SAVINGS_DEPOSIT);
+
+        assertEquals(expectedResult, actualResult);
+        verify(savingsAccountTransactionReadService).retrieveAllTransactions(SAVINGS_ID, DepositAccountType.SAVINGS_DEPOSIT);
+    }
+
+    @Test
+    void retrieveSavingsTransaction_shouldDelegateToSavingsAccountTransactionReadService() {
+        final SavingsAccountTransactionData expectedResult = mock(SavingsAccountTransactionData.class);
+        when(savingsAccountTransactionReadService.retrieveSavingsTransaction(SAVINGS_ID, TRANSACTION_ID,
+                DepositAccountType.SAVINGS_DEPOSIT)).thenReturn(expectedResult);
+
+        final SavingsAccountTransactionData actualResult = savingsAccountReadPlatformService.retrieveSavingsTransaction(SAVINGS_ID,
+                TRANSACTION_ID, DepositAccountType.SAVINGS_DEPOSIT);
+
+        assertEquals(expectedResult, actualResult);
+        verify(savingsAccountTransactionReadService).retrieveSavingsTransaction(SAVINGS_ID, TRANSACTION_ID,
+                DepositAccountType.SAVINGS_DEPOSIT);
+    }
+
+    @Test
+    void retrieveAllTransactionData_shouldDelegateToSavingsAccountTransactionReadService() {
+        final List<String> refNo = List.of("ref-1");
+        final List<SavingsAccountTransactionData> expectedResult = List.of(mock(SavingsAccountTransactionData.class));
+        when(savingsAccountTransactionReadService.retrieveAllTransactionData(refNo)).thenReturn(expectedResult);
+
+        final List<SavingsAccountTransactionData> actualResult = savingsAccountReadPlatformService.retrieveAllTransactionData(refNo);
+
+        assertEquals(expectedResult, actualResult);
+        verify(savingsAccountTransactionReadService).retrieveAllTransactionData(refNo);
+    }
+
+    @Test
+    void retrieveSavingsTransactionIdByExternalId_shouldDelegateToSavingsAccountTransactionReadService() {
+        final ExternalId externalId = new ExternalId("ext-1");
+        when(savingsAccountTransactionReadService.retrieveSavingsTransactionIdByExternalId(externalId)).thenReturn(TRANSACTION_ID);
+
+        final Long actualResult = savingsAccountReadPlatformService.retrieveSavingsTransactionIdByExternalId(externalId);
+
+        assertEquals(TRANSACTION_ID, actualResult);
+        verify(savingsAccountTransactionReadService).retrieveSavingsTransactionIdByExternalId(externalId);
+    }
+
+    @Test
+    void retrieveAllSavingsDataForInterestPosting_shouldDelegateToSavingsAccountInterestPostingReadService() {
+        final List<SavingsAccountData> expectedResult = List.of(mock(SavingsAccountData.class));
+        when(savingsAccountInterestPostingReadService.retrieveAllSavingsDataForInterestPosting(false, 10, 300, 0L))
+                .thenReturn(expectedResult);
+
+        final List<SavingsAccountData> actualResult = savingsAccountReadPlatformService.retrieveAllSavingsDataForInterestPosting(false, 10,
+                300, 0L);
+
+        assertEquals(expectedResult, actualResult);
+        verify(savingsAccountInterestPostingReadService).retrieveAllSavingsDataForInterestPosting(false, 10, 300, 0L);
     }
 }

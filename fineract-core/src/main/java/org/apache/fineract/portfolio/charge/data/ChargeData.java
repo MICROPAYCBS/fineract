@@ -37,6 +37,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import org.apache.fineract.accounting.glaccount.data.GLAccountData;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
+import org.apache.fineract.infrastructure.core.data.StringEnumOptionData;
 import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.portfolio.charge.domain.ChargeTimeType;
 import org.apache.fineract.portfolio.paymenttype.data.PaymentTypeData;
@@ -82,6 +83,10 @@ public final class ChargeData implements Comparable<ChargeData>, Serializable {
     private final GLAccountData incomeOrLiabilityAccount;
     private final TaxGroupData taxGroup;
     private final List<ChargeTierData> chargeTiers;
+    private final StringEnumOptionData amortizationPeriodType;
+    private final Integer amortizationDays;
+    private final StringEnumOptionData amortizationCalculationType;
+    private final StringEnumOptionData amortizationIncomeType;
 
     // template attributes
     private final Collection<CurrencyData> currencyOptions;
@@ -108,6 +113,10 @@ public final class ChargeData implements Comparable<ChargeData>, Serializable {
     private final List<GLAccountData> expenseAccountOptions;
     private final List<GLAccountData> assetAccountOptions;
 
+    private final List<StringEnumOptionData> amortizationPeriodTypeOptions;
+    private final List<StringEnumOptionData> amortizationCalculationTypeOptions;
+    private final List<StringEnumOptionData> amortizationIncomeTypeOptions;
+
     public static ChargeData withTemplate(final ChargeData charge, final ChargeData template) {
         return charge.toBuilder().currencyOptions(template.getCurrencyOptions())
                 .chargeCalculationTypeOptions(template.getChargeCalculationTypeOptions())
@@ -125,7 +134,10 @@ public final class ChargeData implements Comparable<ChargeData>, Serializable {
                 .shareChargeCalculationTypeOptions(template.getShareChargeCalculationTypeOptions())
                 .shareChargeTimeTypeOptions(template.getShareChargeTimeTypeOptions())
                 .accountMappingForChargeConfig(template.getAccountMappingForChargeConfig())
-                .expenseAccountOptions(template.getExpenseAccountOptions()).assetAccountOptions(template.getAssetAccountOptions()).build();
+                .expenseAccountOptions(template.getExpenseAccountOptions()).assetAccountOptions(template.getAssetAccountOptions())
+                .amortizationPeriodTypeOptions(template.getAmortizationPeriodTypeOptions())
+                .amortizationCalculationTypeOptions(template.getAmortizationCalculationTypeOptions())
+                .amortizationIncomeTypeOptions(template.getAmortizationIncomeTypeOptions()).build();
     }
 
     @Override

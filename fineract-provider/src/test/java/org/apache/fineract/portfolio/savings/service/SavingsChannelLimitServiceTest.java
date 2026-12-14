@@ -405,6 +405,8 @@ class SavingsChannelLimitServiceTest {
     @Test
     void updateLimitReturnsFlushedResourceId() {
         stubLimitUpdate();
+        when(configurationReadPlatformService.retrieveGlobalConfiguration("channel-limit-increase-cooling-hours"))
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(false));
         when(limitRepository.saveAndFlush(any())).thenAnswer(invocation -> {
             final SavingsAccountChannelLimit row = invocation.getArgument(0);
             row.setId(12L);
