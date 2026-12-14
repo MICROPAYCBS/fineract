@@ -59,7 +59,9 @@ public final class ApiAuthorizationRules {
      */
     static final List<Rule> RULES = List.of(
             // businessdate
-            rule(HttpMethod.GET, "/api/*/businessdate/**", ALL_FUNCTIONS, ALL_FUNCTIONS_READ, "READ_BUSINESS_DATE"),
+            // Micropay: no rule for GET, so every signed-in user can read the business date. Every posting form
+            // defaults to it, and the server applies it to every posting anyway. Changing it still needs
+            // UPDATE_BUSINESS_DATE.
             rule(HttpMethod.POST, "/api/*/businessdate", ALL_FUNCTIONS, ALL_FUNCTIONS_WRITE, "UPDATE_BUSINESS_DATE"),
             // external
             rule(HttpMethod.GET, "/api/*/externalevents/configuration", ALL_FUNCTIONS, ALL_FUNCTIONS_READ,

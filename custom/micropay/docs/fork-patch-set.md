@@ -302,6 +302,13 @@ collection sheet, financial activity account), bulk-import handlers (+4/-3 total
   to "never edit upstream changelogs" (preconditions are not part of the checksum); `micropay_3000_02` has
   the matching guard for fresh databases.
 - `logback-spring.xml` is no longer patched: upstream fixed the same Logback 1.5 problem in the Dec 2026 merge.
+- `ApiAuthorizationRules` (upstream FINERACT-2968 URL rules), each change marked `Micropay` and mirrored in
+  `ApiAuthorizationCoverageTest.ALLOWED` where a route is left open:
+  - `READ_DEPARTMENT` and `READ_INTERBRANCHRULE` rules for Micropay's configuration reads. Client titles, contact
+    types, identity types and legal tenders have no rule (open lookups), and neither have TOTP enrol/confirm (own data).
+  - Teller and cashier reads also accept `READ_MY_CASHIER` (`1c61bf70ce`).
+  - `GET /businessdate` has no rule, so every signed-in user can read the business date: every posting form in the
+    staff UI defaults to it. Changing it still needs `UPDATE_BUSINESS_DATE`.
 - Root `build.gradle`: the generated clients are built from the boot application's spec
   (`custom/micropay/app/boot`, `swaggerResolveTask`), and RAT accepts the Micropay proprietary header.
   `fineract-client` / `fineract-client-feign` `build.gradle` use that task and `skipOperationExample = true`

@@ -98,6 +98,7 @@ class ApiAuthorizationCoverageTest {
     private static final String BATCH = "batch: every sub-request runs the resource method of its URL, which checks its own permission";
     private static final String NO_TENANT_DATA = "no tenant data: liveness probe and a calculator that works only on its query parameters";
     private static final String MICROPAY_LOOKUP = "available to every user on purpose (Micropay): client titles, contact types, identity types and currency denominations are lookup lists the client and cashier forms need";
+    private static final String MICROPAY_BUSINESS_DATE = "available to every user on purpose (Micropay): every posting form defaults to the business date, and the server applies it to every posting anyway";
     private static final String OPEN_ON_PURPOSE = "available to every user on purpose: status and lookup data the user interface needs regardless of permissions; search is limited to the office hierarchy of the user";
 
     /**
@@ -117,8 +118,11 @@ class ApiAuthorizationCoverageTest {
             Map.entry("GET /api/v1/identitytypes/{identityTypeId}", MICROPAY_LOOKUP),
             Map.entry("GET /api/v1/currencies/{currencyCode}/legal-tenders", MICROPAY_LOOKUP),
             Map.entry("GET /api/v1/currencies/{currencyCode}/legal-tenders/{legalTenderId}", MICROPAY_LOOKUP),
-            Map.entry("GET /api/v1/userdetails", OWN_DATA), Map.entry("GET /api/v1/notifications", OWN_DATA),
-            Map.entry("PUT /api/v1/notifications", OWN_DATA), Map.entry("GET /api/v1/centers/downloadtemplate", IMPORT_TEMPLATE),
+            // Micropay: every posting form defaults to the business date
+            Map.entry("GET /api/v1/businessdate", MICROPAY_BUSINESS_DATE),
+            Map.entry("GET /api/v1/businessdate/{type}", MICROPAY_BUSINESS_DATE), Map.entry("GET /api/v1/userdetails", OWN_DATA),
+            Map.entry("GET /api/v1/notifications", OWN_DATA), Map.entry("PUT /api/v1/notifications", OWN_DATA),
+            Map.entry("GET /api/v1/centers/downloadtemplate", IMPORT_TEMPLATE),
             Map.entry("GET /api/v1/clients/downloadtemplate", IMPORT_TEMPLATE),
             Map.entry("GET /api/v1/fixeddepositaccounts/downloadtemplate", IMPORT_TEMPLATE),
             Map.entry("GET /api/v1/fixeddepositaccounts/transaction/downloadtemplate", IMPORT_TEMPLATE),
