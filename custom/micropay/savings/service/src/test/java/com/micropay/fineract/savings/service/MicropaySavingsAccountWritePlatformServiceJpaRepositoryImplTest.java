@@ -66,6 +66,7 @@ import org.apache.fineract.organisation.monetary.data.CurrencyData;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
+import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.organisation.staff.domain.StaffRepositoryWrapper;
 import org.apache.fineract.organisation.workingdays.domain.WorkingDaysRepositoryWrapper;
 import org.apache.fineract.portfolio.account.domain.StandingInstructionRepository;
@@ -282,7 +283,7 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
 
         when(context.authenticatedUser()).thenReturn(submittedBy);
         when(savingAccountAssembler.getPivotConfigStatus()).thenReturn(false);
-        when(savingAccountAssembler.assembleFrom(savingsId, false)).thenReturn(account);
+        when(savingAccountAssembler.assembleFromInUserScope(savingsId, false)).thenReturn(account);
         when(command.localDateValueOfParameterNamed("transactionDate")).thenReturn(transactionDate);
         when(command.bigDecimalValueOfParameterNamed("transactionAmount")).thenReturn(amount);
         when(command.booleanPrimitiveValueOfParameterNamed("lienAllowed")).thenReturn(false);
@@ -327,7 +328,7 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
         when(savingsAccountTransactionDataValidator.validateReleaseAmountAndAssembleForm(holdTransaction)).thenReturn(releaseTransaction);
         when(externalIdFactory.createFromCommand(command, "externalId")).thenReturn(externalId);
         when(savingAccountAssembler.getPivotConfigStatus()).thenReturn(false);
-        when(savingAccountAssembler.assembleFrom(savingsId, false)).thenReturn(account);
+        when(savingAccountAssembler.assembleFromInUserScope(savingsId, false)).thenReturn(account);
         when(account.getClient()).thenReturn(null);
         when(account.group()).thenReturn(null);
         when(account.getCurrency()).thenReturn(currency);
@@ -382,7 +383,7 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
         when(command.localDateValueOfParameterNamed("transactionDate")).thenReturn(transactionDate);
         when(externalIdFactory.createFromCommand(command, "externalId")).thenReturn(externalId);
         when(savingAccountAssembler.getPivotConfigStatus()).thenReturn(false);
-        when(savingAccountAssembler.assembleFrom(savingsId, false)).thenReturn(account);
+        when(savingAccountAssembler.assembleFromInUserScope(savingsId, false)).thenReturn(account);
         when(account.getClient()).thenReturn(null);
         when(account.group()).thenReturn(null);
         when(account.getTransactions()).thenReturn(transactions);
@@ -458,6 +459,9 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
         SavingsAccountCharge savingsAccountCharge = mock(SavingsAccountCharge.class);
         when(savingsAccountCharge.getId()).thenReturn(chargeId);
         when(savingsAccountCharge.savingsAccount()).thenReturn(savingsAccount);
+        final Office office = mock(Office.class);
+        when(office.getHierarchy()).thenReturn(".");
+        when(savingsAccount.office()).thenReturn(office);
 
         SavingsAccountTransaction chargeTransaction = mock(SavingsAccountTransaction.class);
         when(chargeTransaction.getId()).thenReturn(expectedTransactionId);
@@ -505,13 +509,13 @@ class MicropaySavingsAccountWritePlatformServiceJpaRepositoryImplTest {
         mapAllGlAccounts(cash);
         final SavingsAccountTransactionData cashInterest = interestPosting(cash, BigDecimal.TEN);
         service.selectAccountId(cashInterest, cash);
-        assertThat(cashInterest.getAccountDebit()).isEqualTo(17L);
+        assertThat(cashInterest.getAccountDebit()).isEqualTo(3L);
         assertThat(cashInterest.getAccountCredit()).isEqualTo(2L);
 
         final SavingsAccountTransactionData cashOverdraft = overdraftInterest(cash, new BigDecimal("-5"));
         service.selectAccountId(cashOverdraft, cash);
         assertThat(cashOverdraft.getAccountDebit()).isEqualTo(11L);
-        assertThat(cashOverdraft.getAccountCredit()).isEqualTo(18L);
+        assertThat(cashOverdraft.getAccountCredit()).isEqualTo(12L);
 
         final SavingsAccountData accrual = interestPostingAccount(22L, 72L, AccountingRuleType.ACCRUAL_PERIODIC);
         mapAllGlAccounts(accrual);

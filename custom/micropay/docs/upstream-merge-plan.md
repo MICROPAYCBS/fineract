@@ -158,3 +158,13 @@ Options:
 3. `applyChargeDue` one installment per call, with the paused-collection and closed-hold skips: accepted.
 4. Recurring-deposit interest: kept as merged (with no chart but a nominal rate, use the nominal rate).
 5. Deliberate-NPA details stay on a settled loan (audit trail); only `isNpa` is cleared.
+
+### Step 1 unit tests (2026-12-14)
+
+All 18 Micropay test modules and the touched upstream tests pass after two test fixes:
+
+- Cashier cash rules test: stubs upstream's on-duty cashier lookup instead of the old single-row query.
+- Savings write twin test: follows FINERACT-2639 (accounts loaded in user scope, office check on pay charge) and
+  FINERACT-2705. **Accounting change to note:** the interest-posting job, for a cash-based savings product, now debits
+  interest on savings (expense), not interest payable, which cash products do not map; cash overdraft interest now
+  credits income from interest, not interest receivable. Accrual products are unchanged.
