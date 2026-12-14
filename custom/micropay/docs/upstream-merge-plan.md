@@ -295,3 +295,20 @@ echo test, `@Disabled` because its echo service no longer exists).
 - `TreasuryTransferIntegrationTest`: a third user receives (the sender may not).
 - `TreasuryHoldingIntegrationTest`: the business date moves to 16 March before the 13 March price is posted (a price
   may not be dated after the business date, a rule added with the Feign move).
+
+### Smoke test rerun after the fork ITs (2026-12-14)
+
+308 endpoints, **PASS 269 / WARN 1 / FAIL 0 / SKIP 38**, no 5xx, no 404. The ITs' data resolved the loan, charge,
+loan product, collateral, delinquency and most treasury paths that were skipped before (PASS 238 -> 269). The 38
+SKIPs are record types the ITs do not create (accounting rules, customer classes, datatables, FD products, standing
+instructions, workflow definitions, some treasury records). Status changes against the Oct baseline are the same two
+domain-rule 403s as before (`/accountnumberformats/preview`, `/treasury/trust/asset-breakdown`); the script exits 1
+because it counts any baseline change.
+
+### Web-app e2e (2026-12-14)
+
+`mifos-web-next` (`feature/oidc-signin`, `apps/web`) against the merged server on the database copies, maker-checker
+on `CREATE_LOAN` set on the copy: **7 passed** (`auth.setup`, 6 approval-workflow tests). Run from `apps/web` with
+`node node_modules/@playwright/test/cli.js test --project=chromium`: the `test:e2e` script looks for Playwright in the
+repo root's `node_modules`, where pnpm does not put it here. Playwright 1.65.2 needed its Chromium build 1255
+(`playwright install chromium`).
