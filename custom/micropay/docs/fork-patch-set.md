@@ -5,9 +5,10 @@ directories** after the Category A moves and Category B replacements. These file
 merge-conflict surface when pulling `upstream/develop`; everything else lives under
 `custom/micropay/` and merges cleanly.
 
-Baseline: `origin/develop` `71681f2d88` (JDK 25 / Boot 4.1, merged on `merge/upstream`).
-Prior steps: pre-JDK-25 `3c97339d9c`, Apache Fineract 1.15.0 `f188505b8b`. Prior
-merge-base with `origin/develop` was `0655191138f1dca52e63882a34c7671d0b40887c`.
+Baseline: `upstream/develop` `7b90ff0d09` (2026-12-11), merged on `merge/upstream` in two steps
+(`42624d4073` to `b19d1fbf46`, the 1.16.1 release merge; `3f64ed4962` to `7b90ff0d09`), see
+`upstream-merge-plan.md`. Prior baselines: `origin/develop` `71681f2d88` (JDK 25 / Boot 4.1),
+pre-JDK-25 `3c97339d9c`, Apache Fineract 1.15.0 `f188505b8b`.
 
 The treasury module (`custom/micropay/treasury`, P1.1 to P4.3) adds nothing to this inventory: it lives
 entirely under `custom/micropay/`, reads upstream tables through its own SQL and repositories, posts
@@ -17,28 +18,31 @@ through the upstream journal entry services, and its Liquibase changelogs (0001 
 Regenerate the raw numbers at any time (PowerShell, from the repo root):
 
 ```powershell
-$mb = '71681f2d88'
+$mb = '7b90ff0d09'
 git diff $mb --name-status -M | Where-Object { $_ -notmatch "`tcustom/" }   # A/M/D per file
 git diff $mb --numstat     | Where-Object { $_ -notmatch "`tcustom/" }      # +/- per file
 ```
 
 ## Headline numbers
 
-| | Before (plan, Oct 2026) | After JDK 25 / Boot 4.1 merge |
-| --- | ---: | ---: |
-| Upstream files modified | 369 | 285 |
-| Fork-added files under upstream dirs | 841 | 385 (of which 39 are `docs/**` and 3 `scripts/**`) |
-| Liquibase changelogs under `fineract-provider` | 220 | 1 (`0217_force_withdrawal_configs.xml` validCheckSum only; all other Micropay changelogs live in `custom/micropay/platform/db`, `workflow/starter`) |
-| `CommandWrapperBuilder` additions | +63 methods | +41 methods (callers still in upstream API resources, see below) |
-| `GlobalConfigurationConstants` / `ConfigurationDomainService` additions | +17 keys / +14 methods | 0 (Micropay keys live in `MicropayGlobalConfigurationConstants` / `MicropayConfigurationService`) |
-| Service impls modified in place | 75 | 22 carry a one-line seam annotation; behaviour changes left in place are the bug fixes in §4 |
+| | Before (plan, Oct 2026) | After JDK 25 / Boot 4.1 merge | After Dec 2026 merge (`7b90ff0d09`) |
+| --- | ---: | ---: | ---: |
+| Upstream files modified | 369 | 285 | 344 |
+| Fork-added files under upstream dirs | 841 | 385 (of which 39 are `docs/**` and 3 `scripts/**`) | 434 (of which 88 are `docs/**` and 4 `scripts/**`) |
+| Liquibase changelogs under `fineract-provider` | 220 | 1 (`0217_force_withdrawal_configs.xml` validCheckSum only; all other Micropay changelogs live in `custom/micropay/platform/db`, `workflow/starter`) | 2 (`0217` validCheckSum; `0275` column-exists precondition, §3.6) |
+| `CommandWrapperBuilder` additions | +63 methods | +41 methods (callers still in upstream API resources, see below) | +41 methods |
+| `GlobalConfigurationConstants` / `ConfigurationDomainService` additions | +17 keys / +14 methods | 0 (Micropay keys live in `MicropayGlobalConfigurationConstants` / `MicropayConfigurationService`) | 0 |
+| Service impls modified in place | 75 | 22 carry a one-line seam annotation; behaviour changes left in place are the bug fixes in §4 | 19 seam annotations (upstream deleted the address write and client identifier write impls); the new decorators need none (§1.1) |
 
-Modified files by module: `fineract-provider` 324 (includes fork-added files under that tree),
-`fineract-core` 115, `fineract-savings` 59, `fineract-security` 35, `fineract-loan` 19,
-`fineract-branch` 18, `fineract-charge` 18, `fineract-accounting` 17, `fineract-document` 5,
-`integration-tests` 3, `fineract-report` 3, `fineract-working-capital-loan` 2, one each in
-`fineract-war`, `fineract-progressive-loan`, `fineract-avro-schemas`, `kubernetes`,
-`.gitignore`, `.gitattributes`, `.cursor`, `buildSrc`, `config`, `README.md`.
+Upstream files modified or added, by module (Dec 2026): `fineract-provider` 334 (includes fork-added
+files under that tree), `fineract-core` 122, `docs` 88, `fineract-savings` 70, `fineract-security` 35,
+`fineract-loan` 27, `fineract-branch` 22, `fineract-accounting` 18, `fineract-charge` 17,
+`fineract-shares` 5, `fineract-document` 5, `scripts` 4, `fineract-working-capital-loan` 3,
+`fineract-report` 3, `fineract-account-transfer` 3, `fineract-client` 2, `fineract-client-feign` 2, one each
+in `integration-tests`, `fineract-war`, `fineract-validation`, `fineract-progressive-loan`,
+`fineract-avro-schemas`, `kubernetes`, `config`, `buildSrc`, root `build.gradle`, `README.md`, `LICENSE`,
+`NOTICE_SOURCE`, `NOTICE_RELEASE`, `MICROPAY_LICENSETEXT.md`, `MICROPAY_MODIFICATIONS_LICENSETEXT.md`,
+`.gitignore`, `.gitattributes`, `.cursor`.
 
 ## 1. Seams added to upstream (small, upstream-PR candidates)
 
@@ -56,12 +60,21 @@ e.g. `NoteWritePlatformServiceImpl`).
 | fineract-provider | `SmsCampaignWritePlatformServiceJpaImpl` | seam only (bug fix kept in place, see §4) |
 | fineract-provider | `GenericDataServiceImpl`, `ReadReportingServiceImpl` | `infrastructure/service` |
 | fineract-provider | `TwoFactorServiceImpl`, `TwoFactorConfigurationServiceImpl` | `security/service` |
-| fineract-provider | `AddressReadPlatformServiceImpl`, `AddressWritePlatformServiceImpl` | `client/service` |
-| fineract-provider | `ClientReadPlatformServiceImpl`, `ClientWritePlatformServiceJpaRepositoryImpl`, `ClientTemplateReadPlatformServiceImpl`, `ClientIdentifierRead/WritePlatformService…`, `ClientFamilyMembersRead/WritePlatformServiceImpl` | `client/service` |
-| fineract-provider | `CollectionSheetReadPlatformServiceImpl` | seam only (PostgreSQL bug fix kept in place, see §4) |
+| fineract-provider | `AddressReadPlatformServiceImpl` | `client/service` |
+| fineract-provider | `ClientReadPlatformServiceImpl`, `ClientWritePlatformServiceJpaRepositoryImpl`, `ClientTemplateReadPlatformServiceImpl`, `ClientIdentifierReadPlatformServiceImpl`, `ClientFamilyMembersRead/WritePlatformServiceImpl` | `client/service` |
 | fineract-provider | `LoanAccountDomainServiceJpa` | seam only (3-line hook, see §3) |
 | fineract-provider | `SavingsAccountDomainServiceJpa` | `savings/service` |
 | fineract-report | `ReportParameterTypeResolverImpl` | seam only (`loadParamDefaults` change kept in place) |
+
+Dropped in the Dec 2026 merge: `AddressWritePlatformServiceImpl` and
+`ClientIdentifierWritePlatformServiceJpaRepositoryImpl` (deleted upstream, FINERACT-2293 / 2294),
+`CollectionSheetReadPlatformServiceImpl` (upstream fixed the PostgreSQL bug, FINERACT-2871; the file is
+upstream's again).
+
+Upstream's new services need no seam: `ChargeReadServiceImpl`, `ChargeWriteServiceImpl`,
+`ClientIdentifierWriteServiceImpl` and `OfficeWriteServiceImpl` are registered by upstream configuration
+beans that are skipped when another bean of the interface exists, and `AddressDomainServiceImpl` carries
+upstream's own `@ConditionalOnMissingBean`. The Micropay `@Service` replaces each of them (§2).
 
 ### 1.2 `default` methods on upstream interfaces (fork-added operations)
 
@@ -69,7 +82,8 @@ Upstream interfaces gained fork-only operations as `default` methods that throw
 `UnsupportedOperationException` (or delegate), so the restored upstream impl still compiles and the
 Micropay twin overrides them:
 
-`ClientWritePlatformService.submitClient`, `ClientIdentifierWritePlatformService.addClientIdentifiers`,
+`ClientWritePlatformService.submitClient` (`ClientIdentifierWritePlatformService.addClientIdentifiers` went
+with the interface, which upstream deleted),
 `TwoFactorService.createAccessTokenFromOTP(user, otp, ip, userAgent)` / `fetchActiveSessionsForUser` /
 `revokeSessionForUser`, `TwoFactorConfigurationService.isTotpDeliveryEnabled` / `getDeliveryMethod`,
 `AccountNumberFormatReadPlatformService.previewAccountNumber`,
@@ -113,8 +127,9 @@ email/address, `AddressData.instance(...)` 23-arg, `ClientData.instance(...)` 31
 - `fineract-provider/.../savings/service/DepositAccountActivationFundingService` +
   `NoOpDepositAccountActivationFundingService` (used by `savings/service`
   `MicropayDepositAccountActivationFundingService`: `fundingSource` `TRANSFER`/`CASH` on the FD/RD activate command).
-  Called from `DepositAccountWritePlatformServiceJpaRepositoryImpl.activateFDAccount` / `activateRDAccount` before the
-  standard linked-account/no-payment-detail funding; injected through `SavingsConfiguration`. Its extra parameters are
+  Called from `FixedDepositAccountWritePlatformService.activateFDAccount` /
+  `RecurringDepositAccountWritePlatformService.activateRDAccount` (upstream split the deposit account write service,
+  FINERACT-3160) before the standard linked-account/no-payment-detail funding; injected through `SavingsConfiguration`. Its extra parameters are
   accepted by the new `DepositAccountTransactionDataValidator.validateActivation(command, additionalParameters)`
   overload (the one-argument form is unchanged).
 - `CommandSourceService` (+5) maker-checker hook, `CommandStrategyProvider` (+2) batch strategy.
@@ -132,16 +147,17 @@ email/address, `AddressData.instance(...)` 23-arg, `ClientData.instance(...)` 31
   instead of the concrete `AddressReadPlatformServiceImpl`, so the `client/service` twin
   (`MicropayAddressReadPlatformServiceImpl`) is the bean the resource sees. Without it the upstream
   impl was instantiated next to the twin and the `MicropayReplacementReport` startup check failed.
+  Since the Dec 2026 merge upstream's own resource injects the interface, so this is no longer a fork change.
 
 ## 2. Replaced services (Micropay twins that must be re-synced on upstream change)
 
 | Micropay module | Twin of upstream impl |
 | --- | --- |
 | accounting/service | `JournalEntryWritePlatformServiceJpaRepositoryImpl`, `JournalEntryReadPlatformServiceImpl`, `GLAccountWritePlatformServiceJpaRepositoryImpl` |
-| client/service | `ClientWritePlatformServiceJpaRepositoryImpl`, `ClientReadPlatformServiceImpl`, `ClientTemplateReadPlatformServiceImpl`, `ClientIdentifierWritePlatformServiceJpaRepositoryImpl`, `ClientIdentifierReadPlatformServiceImpl`, `ClientFamilyMembersWritePlatformServiceImpl`, `ClientFamilyMembersReadPlatformServiceImpl`, `AddressWritePlatformServiceImpl`, `AddressReadPlatformServiceImpl` |
+| client/service | `ClientWritePlatformServiceJpaRepositoryImpl` (facade: lifecycle and assignment delegate to upstream) + `ClientCreateUpdateWritePlatformService` (copy, as `MicropayClientCreateUpdateWriteService`), `ClientReadPlatformServiceImpl`, `ClientTemplateReadPlatformServiceImpl`, `ClientIdentifierWriteServiceImpl` (decorator), `ClientIdentifierReadPlatformServiceImpl`, `ClientFamilyMembersWritePlatformServiceImpl`, `ClientFamilyMembersReadPlatformServiceImpl`, `AddressDomainServiceImpl` (decorator), `AddressReadPlatformServiceImpl` |
 | infrastructure/service | `AccountNumberFormatWritePlatformServiceJpaRepositoryImpl`, `AccountNumberFormatReadPlatformServiceImpl`, `ReadReportingServiceImpl`, `GenericDataServiceImpl` |
-| loan/service | `LoanReadPlatformServiceImpl`, `LoanProductWritePlatformServiceJpaRepositoryImpl` |
-| organisation/service | `OfficeReadPlatformServiceImpl`, `OfficeWritePlatformServiceJpaRepositoryImpl`, `TellerManagementReadPlatformServiceImpl`, `TellerWritePlatformServiceJpaImpl`, `ChargeReadPlatformServiceImpl`, `ChargeWritePlatformServiceJpaRepositoryImpl`, `PaymentTypeWriteServiceImpl`, `SearchReadServiceImpl` |
+| loan/service | `LoanReadPlatformServiceImpl` (thin facade, like upstream's), `LoanProductWritePlatformServiceJpaRepositoryImpl` |
+| organisation/service | `OfficeReadPlatformServiceImpl`, `OfficeWriteServiceImpl` (decorator), `TellerManagementReadPlatformServiceImpl`, `TellerWritePlatformServiceJpaImpl`, `ChargeReadServiceImpl` (copy + tiers), `ChargeWriteServiceImpl` (decorator, rules in `ChargeTierRules`), `PaymentTypeWriteServiceImpl`, `SearchReadServiceImpl` |
 | savings/service | `SavingsAccountWritePlatformServiceJpaRepositoryImpl`, `SavingsAccountReadPlatformServiceImpl`, `SavingsAccountDomainServiceJpa`, `SavingsProductWritePlatformServiceJpaRepositoryImpl`, `SavingsProductReadPlatformServiceImpl`, `DepositProductReadPlatformServiceImpl`, `FixedDepositProductWritePlatformServiceJpaRepositoryImpl`, `RecurringDepositProductWritePlatformServiceJpaRepositoryImpl`, `ShareAccountWritePlatformServiceJpaRepositoryImpl` |
 | security/service | `AppUserReadPlatformServiceImpl`, `AppUserWritePlatformServiceJpaRepositoryImpl`, `AuditReadPlatformServiceImpl`, `TwoFactorServiceImpl`, `TwoFactorConfigurationServiceImpl` |
 
@@ -171,6 +187,24 @@ re-synced `ClientWritePlatformServiceJpaRepositoryImpl`, `ClientIdentifierReadPl
 (`Reader.of`), plus the "Error occurred" log-message twins. The JournalEntry write impl
 was renamed upstream to `JournalEntryWritePlatformServiceImpl` after 1.15.0; the script
 diffs the old path at merge-base against the new path.
+
+A **decorator** is a Micropay `@Service` that builds upstream's implementation with `new` and adds
+Micropay's rules around it (it repeats upstream's cache evictions). It only needs re-syncing when
+upstream changes the interface or the constructor, not on every change to the implementation.
+**Copies** (all the others) need every upstream hunk.
+
+Step 4 (Dec 2026, two merges to `7b90ff0d09`): step 1 (`b19d1fbf46`) re-synced the office write, teller
+write, search, FD/RD product write, app user write, loan read, charge read, savings account read/write,
+savings domain service and savings product read twins. Step 2 rebuilt the twins of services that upstream
+deleted or split (command dispatcher, e.g. FINERACT-2240, 2293, 2294, 3154, 3160): charge read/write, client identifier,
+address, office, client write, family members, app user write, audit read, savings read, loan read. It
+re-synced journal entry read/write, savings write, savings domain, savings/FD/RD product write, loan
+product write and payment type write. The per-twin details are in
+`custom/micropay/docs/merge-step2/progress-twins.md`. Some Micropay behaviour had to move into upstream
+classes, because upstream moved the code there: `SavingAccountMapper`, `SavingAccountMapperForInterestPosting`,
+`SavingAccountMapperForLookup`, `LoanAccountDataMapper`, `LoanTemplateReadPlatformServiceImpl`,
+`LoanTransactionsMapper`, `LoanTransactionDataReadServiceImpl`, `MusoniOverdueLoanScheduleMapper`
+(each with the Micropay modification header).
 
 ## 3. Residual in-place changes (true Category C)
 
@@ -206,6 +240,18 @@ Grouped by why they cannot move. Counts are files (modified / fork-added under u
 Fork-added helpers that these call remain under `fineract-provider/.../infrastructure/interbranch/service`
 (`InterBranchAccountingHelper`) and `fineract-core/.../infrastructure/interbranch`.
 
+Money-path decisions from the Dec 2026 joint review (details in `merge-step2/progress-twins.md`):
+
+- `CashBasedAccountingProcessorForClientTransactions`: a client charge paid from savings is booked entirely
+  at the client's home office, with no inter-branch clearing bridge (`isCrossBranch` is false when
+  `isSavingsFunded()`).
+- `AccountingProcessorHelperImpl.populateSharesDtoFromMap`: a share purchase with `useSavings` ignores the
+  payment type, so the debit goes to savings control, not the payment type's fund source.
+- `SavingsSchedularInterestPoster` (fineract-savings): interest-posting legs take their GL accounts from the
+  product mapping (`SavingsInterestPostingLegs`); when a leg's account is not mapped, the interest is
+  posted without journal entries and a warning is logged (it used to be skipped silently, and the merge
+  had briefly left it writing no entries at all).
+
 ### 3.4 Fork-added groups still under upstream dirs because an upstream-existing file references them
 
 | Group | Files (A/M) | Blocking upstream references |
@@ -220,6 +266,9 @@ Fork-added helpers that these call remain under `fineract-provider/.../infrastru
 | Charge tiers | 14 / 6 | `Charge`, `ChargeData`, `ChargeTierCalculator`, `ProductChargeLinkAssembler`, `ChargeDefinitionCommandFromApiJsonDeserializer` |
 | Datatable column validation, report parameter labels | 10 / 7 | `ResultsetColumnHeaderData`, `DatatablesApiResource`, `GenericDataServiceImpl` |
 | Office branch profile | 6 / 2 | `OfficeData`, `OfficeCommandFromApiJsonDeserializer` |
+
+Counts are from the Oct 2026 baseline; the groups and their blockers are unchanged after the Dec 2026
+merge.
 
 Each of these can be moved later by adding one more seam on the referencing upstream file
 (e.g. an interface for `AccountNumberGenerator`, a `ClientData` extension map); the blocker column is
@@ -247,12 +296,21 @@ collection sheet, financial activity account), bulk-import handlers (+4/-3 total
 - `config/docker/env`, `fineract-war/setenv.sh`, `kubernetes/fineract-server-deployment.yml`: default tenant timezone `Africa/Kampala`, Sentry env placeholders.
 - `README.md` (+14, "Create an additional tenant" section; it still names `:fineract-provider:createNewTenant`, the task now lives at `:custom:micropay:app:boot:createNewTenant`), `.gitignore` (+3), `.gitattributes` (new).
 - `fineract-provider/src/main/resources/db/changelog/tenant/parts/0217_force_withdrawal_configs.xml`: one `validCheckSum` line, needed by databases migrated before the custom changelog existed. Keep.
-- `fineract-provider/src/main/resources/logback-spring.xml`: CONSOLE is always attached. Logback 1.5
-  (Boot 4) ignores the janino `condition` attribute, so the old if/else left no root appender and
-  `devRun` failed after EclipseLink with no Spring error.
-- `docs/**` (38 files) and `scripts/**` (3): non-conflicting, could move under `custom/micropay/docs` at any time.
-- `integration-tests` (3 modified): upstream helpers restored to merge-base. The nine fork-owned
-  HTTP tests and their helpers live in `:custom:micropay:test:integration` (see §6.3).
+- `fineract-provider/src/main/resources/db/changelog/tenant/parts/0275_add_deposit_product_validity_dates.xml`
+  (Dec 2026): a `preConditions onFail="MARK_RAN"` (column `start_date` does not exist), because
+  `micropay_3000_02` already added the same two columns on existing Micropay databases. Recorded exception
+  to "never edit upstream changelogs" (preconditions are not part of the checksum); `micropay_3000_02` has
+  the matching guard for fresh databases.
+- `logback-spring.xml` is no longer patched: upstream fixed the same Logback 1.5 problem in the Dec 2026 merge.
+- Root `build.gradle`: the generated clients are built from the boot application's spec
+  (`custom/micropay/app/boot`, `swaggerResolveTask`), and RAT accepts the Micropay proprietary header.
+  `fineract-client` / `fineract-client-feign` `build.gradle` use that task and `skipOperationExample = true`
+  (fixes the SDK out-of-memory error, §5); two client tests follow.
+- `LICENSE`, `MICROPAY_LICENSETEXT.md`, `MICROPAY_MODIFICATIONS_LICENSETEXT.md`, `NOTICE_*`,
+  `scripts/micropay-license-headers.mjs`: the proprietary licence and the header on every modified file.
+- `docs/**` (88 files) and `scripts/**` (4): non-conflicting, could move under `custom/micropay/docs` at any time.
+- `integration-tests` (1 modified, `FeignTellerHelper`): the fork-owned HTTP tests, now on Feign, and their
+  helpers live in `:custom:micropay:test:integration` (see §6.3).
 
 ## 4. Genuine bug fixes kept in place (upstream PR candidates)
 
@@ -262,22 +320,24 @@ FINERACT Jira ticket. Ordered by independence from Micropay-specific code.
 | # | File | Change | Fork commit |
 | --- | --- | --- | --- |
 | 1 | `SmsCampaignWritePlatformServiceJpaImpl` | case-insensitive row/column handling of report results | `f57451a76` |
-| 2 | `CollectionSheetReadPlatformServiceImpl` | PostgreSQL `GROUP BY` / boolean comparison fixes | — |
-| 3 | `HookWritePlatformServiceImpl` | URL validation for web hooks | `cd94ead21` |
+| 2 | ~~`CollectionSheetReadPlatformServiceImpl`~~ | fixed upstream (FINERACT-2871), file is upstream's since Dec 2026 | — |
+| 3 | ~~`HookWritePlatformServiceImpl`~~ | fixed upstream (FINERACT-2931), file is upstream's since Dec 2026 | `cd94ead21` |
 | 4 | `GenericDataServiceImpl`, `LoanScheduleHistoryReadPlatformServiceImpl` | `Timestamp` to `LocalDate`/`OffsetDateTime` conversion, logging | `9b854d56c` |
 | 5 | `DateUtils` | `parseLocalDateTime` handles offset-bearing strings (`OffsetDateTime.from(parsed)`) and shares one `parseDateTimeString` helper | `58e857f4f` |
-| 6 | `UpdateTrialBalanceDetailsTasklet` | native-query rows may return `OffsetDateTime`/`Timestamp` instead of `LocalDate` on PostgreSQL; added `toLocalDate(Object)` | `96df01ed3` |
+| 6 | ~~`UpdateTrialBalanceDetailsTasklet`~~ | no longer patched: the file matches upstream; check the trial balance job on PostgreSQL in §6 | `96df01ed3` |
 | 7 | `JpaUserDomainService` | catch `PlatformEmailSendException` so an SMTP outage does not roll back user creation | `cae497044` |
 | 8 | `ClientMapper` | NPE on null code values | `76fbc45fe` |
 | 9 | `CommandSourceService` | stamp office/client/loan ids (`updateForAudit`) on held maker-checker commands so the inbox can scope by office (the `ApprovalWorkflowHook` call in the same hunk is Micropay-specific) | `14ce0c201` |
 | 10 | `DatabaseSpecificSQLGenerator` | `caseInsensitiveLike(column)` (ILIKE on PostgreSQL, `LOWER() LIKE LOWER()` on MySQL) | `3bfd0154d` |
 | 11 | `JournalEntryRunningBalanceUpdateServiceImpl` | constructor-arity follow-up of the `JournalEntryData` change; not a standalone PR | — |
-| 12 | `UpdateNpaTasklet`, `PostInterestForSavingTasklet`, `SavingsSchedularInterestPoster` | job robustness fixes (partly Micropay-specific: deliberate NPA, GL accounts) | — |
+| 12 | `UpdateNpaTasklet`, `SavingsSchedularInterestPoster` | job robustness fixes (partly Micropay-specific: deliberate NPA, GL accounts, see §3.3). `PostInterestForSavingTasklet` is upstream's again: it now collects the worker errors itself | — |
 | 13 | `ImageReadPlatformServiceImpl` | `retrieveImage` returns `Optional<DocumentContent>` instead of throwing `DocumentNotFoundException` (API-breaking for callers; `ImagesApiResource` adjusted) | — |
 | 14 | `ReportParameterTypeResolverImpl.loadParamDefaults` | reads `stretchy_parameter.parameter_default` per report | — |
-| 15 | `LoanChargeAssembler.createNewFromJson`, `LoanChargeService.update(loanCharge, amount, dueDate, numberOfRepayments)` | tiered *flat* charges (fork feature, `Charge.isTiered()`) added to a loan via `POST /loans/{id}/charges` used `0` as the tier lookup base and always resolved the first band; both paths now use the loan principal (or the `principal` parameter). Found by `TieredChargesTest` during §6. | uncommitted (Oct 2026) |
+| 15 | `LoanChargeAssembler.createNewFromJson`, `LoanChargeService.update(loanCharge, amount, dueDate, numberOfRepayments)` | tiered *flat* charges (fork feature, `Charge.isTiered()`) added to a loan via `POST /loans/{id}/charges` used `0` as the tier lookup base and always resolved the first band; both paths now use the loan principal (or the `principal` parameter). Found by `TieredChargesTest` during §6. | `e1ec52f40a` |
+| 16 | `ReportParameterData.formatParameterName` (fineract-core) | report parameter labels: strips the `Select`/`SelectOne`/`SelectAll` suffix and returns sentence case ("Office" not "OfficeSelectOne"); the Dec 2026 merge finished it so `ReportParameterDataTest` passes | `de097d758a` + step 2 |
+| 17 | `LoanProductUpdateUtil` (fineract-loan) | the changes map gets the external-id type's string value, not the enum object, so the update response serialises cleanly | `2a016011cf` |
 
-Seam PRs (also upstream candidates, zero behaviour change): the 22 `@ConditionalOnMissingBean`
+Seam PRs (also upstream candidates, zero behaviour change): the 19 `@ConditionalOnMissingBean`
 annotations in §1.1, `ApprovalWorkflowHook`, `ServerExceptionReporter`, `DepositAccountActivationFundingService`.
 
 A related upstream bug is fixed only in the Micropay twin, not in place: a transfer into a recurring deposit
@@ -299,22 +359,39 @@ Upstream PR candidate: the same three calls in `SavingsAccountDomainServiceJpa.h
   present on LF checkouts or CI.
 - `custom/acme/**` (upstream sample modules) is still included by `custom/docker/build.gradle`;
   exclude or delete it before building a production image.
-- `:fineract-client:buildJavaSdk` fails since the JDK 25 / Boot 4.1 merge with
-  `OutOfMemoryError: UTF16 String size is 1080885715` in openapi-generator 7.22.0
-  (`JavaClientCodegen.postProcessSupportingFileData` -> `generateYAMLSpecFile` serialises the
-  processed spec to over 1 GB of YAML). The generated SDK that `:custom:micropay:test:integration`
-  compiles against cannot be built, so the fork integration tests (including the seven treasury
-  ITs) do not compile. The SDK last generated on 2026-10-19, before the merge. A fix needs an
-  upstream `fineract-client` change (a generator subclass that skips the YAML supporting file, a
-  generator upgrade, or a spec fix), not a `custom/` one.
+- ~~`:fineract-client:buildJavaSdk` out of memory~~ (fixed 2026-12-10, `8783a3876d`): the response
+  examples built from the cyclic `ClientData` schemas made `api/openapi.yaml` exceed 1 GB;
+  `skipOperationExample = true` in the client builds avoids it. The fork ITs moved to Feign
+  (`154415bb28`).
+- `MicropayClientWritePlatformServiceJpaRepositoryImpl` is a facade: create/update run in the Micropay copy
+  of upstream's `ClientCreateUpdateWritePlatformService`, the rest delegates to upstream. Re-sync that copy
+  by hand on every merge; upstream's later splits of the client write service will not show up as conflicts.
+- Nested dates in client responses (groups, address, office and staff options) are ISO strings since the
+  Dec 2026 merge (Jackson instead of Gson for nested objects); top-level `ClientData` fields are unchanged.
+  `mifos-web-next` is unaffected; the legacy Angular `web-app` was not checked.
+  See `merge-step2/progress-twins.md`, "Client JSON vs the web app".
+- `SavingsChannelLimitServiceTest.updateLimitReturnsFlushedResourceId` failed on `micropay` before the
+  merge (missing cooling-hours config stub); fixed in the test only.
 - `POST /tellers/{tellerId}/cashiers` answers `resourceId` = teller id and no `subResourceId`
   (the cashier id is only assigned at flush; same in upstream). Clients have to look the new
   cashier up by staff id, as `CashierSelfReadIntegrationTest.createCashier` now does.
 
 ## 6. Verification
 
-Run after every upstream merge, module move or twin change. Step 3 (`origin/develop` / JDK 25 /
-Boot 4.1) was last verified on **2026-10-19**:
+Run after every upstream merge, module move or twin change.
+
+**Dec 2026 merge (`7b90ff0d09`), status 2026-12-14:** unit tests only so far.
+
+- All 18 Micropay test modules pass (`fraud:engine` is a standalone service, run separately).
+- All upstream modules pass. That includes `fineract-provider` with 3,452 tests, which only works with
+  `forkEvery`. Without it the test JVM runs out of memory and about 1,000 tests are skipped silently,
+  with no failure. Use an init script containing
+  `allprojects { tasks.withType(Test).configureEach { forkEvery = 150 } }` and `--max-workers=1`.
+- Not yet run: the server start and Liquibase upgrade (also on a copy of a production-like database,
+  including the `0275` / `micropay_3000_02` guard), `MicropayReplacementReport`, the API smoke test,
+  the fork ITs (§6.3), and the web-app e2e (§6.4).
+
+Step 3 (`origin/develop` / JDK 25 / Boot 4.1) was last verified on **2026-10-19**:
 
 - `:custom:micropay:app:boot:bootJar` succeeded (`micropay-fineract-boot-1.16.0-SNAPSHOT.jar`).
   Swagger `resolve` must run on JDK 25 (class file 69); Gradle on JDK 21 fails that task.
@@ -390,6 +467,10 @@ default `true`) if an upstream implementation is still the active bean. The 404 
 | `/smscampaigns/template` | 403 | upstream `PlatformDataIntegrityException` "Mobile service provider not available" when no SMS gateway is configured |
 
 ### 6.3 Fork integration tests
+
+Since `154415bb28` (2026-12-10) these tests use the Feign client, and the module also holds
+`TransactionBatchIntegrationTest` and seven treasury ITs (17 classes). The command and the result below are
+from 2026-10-17, before that change; re-check the `-x` list and the `--tests` filter on the next run.
 
 The nine fork-owned classes live in `:custom:micropay:test:integration` (they exercise moved
 endpoints, twins and fork rules): `TieredChargesTest`, `StructuredGlAccountCodeIntegrationTest`,

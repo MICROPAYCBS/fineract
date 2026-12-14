@@ -122,3 +122,20 @@ active-cashier checks are restored.
    (`AccountingProcessorHelperImpl.populateSharesDtoFromMap`); the API still accepts both.
 3. Scheduled interest posting on a product missing a GL account: still posted without a journal entry (Micropay's
    rule), now with a warning naming the transaction, account and product (`warnUnmappedGlAccounts`).
+
+## Client JSON vs the web app (2026-12-14)
+
+`ClientsApiResource` now returns `ClientData` through Jackson (getters) instead of Gson (fields). `ClientData`'s 75
+fields are unchanged. A one-off comparison with a fully populated `ClientData` and the production converters
+(ExternalId and date converters) found:
+
+- Top-level client fields: identical, dates still `[y,m,d]` arrays (`@JsonLocalDateArrayFormat` on `ClientData`).
+- Nested objects write ISO `yyyy-MM-dd` dates instead of arrays: groups (activation, submitted), embedded address
+  (created, updated), office options (opening), staff options (joining).
+- Extra keys: `rowIndex`, groups `childGroup` / `parentId`; the template's savings account / product options gain
+  or lose fields beyond id and name.
+
+mifos-web-next (`feature/oidc-signin`) is not affected: its date helpers parse both arrays and ISO strings; client
+groups show only id, name and account number; addresses are loaded from their own endpoint; savings options use only
+id, name, accountNo and productName; `?fields=id,displayName` still returns those fields. The legacy Angular
+`web-app` was not checked.
