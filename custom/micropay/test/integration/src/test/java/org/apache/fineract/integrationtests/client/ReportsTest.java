@@ -29,6 +29,7 @@ import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import com.micropay.fineract.integrationtests.MicropayClientHelper;
 import feign.Headers;
 import feign.Param;
 import feign.RequestLine;
@@ -94,10 +95,11 @@ public class ReportsTest extends FeignIntegrationTest {
 
     @Test
     void listReports() {
-        // 82 = stock reports after the six broken Quipo reports are removed, plus the StringParamIntegrationTest
-        // fixture
+        // No exact count: it depends on the tenant (upstream and Micropay changelogs, reports created on the tenant).
+        // What matters is that stock and Micropay reports are listed and the six broken Quipo reports are gone.
         var reports = ok(() -> fineractClient().reports().retrieveAllReports());
-        assertThat(reports).hasSize(82);
+        assertThat(reports).extracting("reportName").contains("Client Listing", "Active Loans - Details",
+                "Trial Balance Summary Report for Working Capital Loans", "Treasury Maturity Ladder");
         assertThat(reports).extracting("reportName").doesNotContain("BranchManagerStats", "CoordinatorStats", "FieldAgentStats",
                 "ProgramDetails", "ProgramDirectorStats", "ProgramStats");
     }
@@ -205,8 +207,10 @@ public class ReportsTest extends FeignIntegrationTest {
     }
 
     private Long createClient(String fullName) {
-        return ok(() -> fineractClient().clients().createClient(new PostClientsRequest().legalFormId(1L).officeId(1L).fullname(fullName)
-                .dateFormat(Utils.DATE_FORMAT).locale("en_US").active(true).activationDate("01 January 2023"))).getClientId();
+        return ok(() -> fineractClient().clients()
+                .createClient(MicropayClientHelper.withOnboardingDefaults(new PostClientsRequest().legalFormId(1L).officeId(1L)
+                        .fullname(fullName).dateFormat(Utils.DATE_FORMAT).locale("en_US").active(true).activationDate("01 January 2023"))))
+                .getClientId();
     }
 
     @Test // see FINERACT-1306

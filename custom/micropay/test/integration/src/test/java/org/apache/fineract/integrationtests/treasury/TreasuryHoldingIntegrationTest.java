@@ -115,10 +115,11 @@ public class TreasuryHoldingIntegrationTest extends FeignIntegrationTest {
             final FineractFeignClient settler = userWith("SETTLE_TREASURYDEAL");
             ok(() -> settler.create(TreasuryDealsApi.class).actOnDeal(deal, "settle", new PostTreasuryDealsDealIdRequest()));
 
-            // the 15th closes at 99.00: the adjustment is fair value less amortised cost, posted to OCI
+            // the 15th closes at 99.00: the adjustment is fair value less amortised cost, posted to OCI. The business
+            // date moves first: a price may not be dated after it.
+            this.businessDates.updateBusinessDate("BUSINESS_DATE", LocalDate.of(2026, 3, 16).toString());
             ok(() -> holdings().createPrices(new PostTreasuryPricesRequest().instrumentId(isin).priceDate("2026-03-13")
                     .cleanPrice(new BigDecimal("99")).source("BOU_SECONDARY")));
-            this.businessDates.updateBusinessDate("BUSINESS_DATE", LocalDate.of(2026, 3, 16).toString());
             SchedulerJobHelper.executeAndAwaitJobByShortName("TRS_ACCR");
             SchedulerJobHelper.executeAndAwaitJobByShortName("TRS_VAL");
             TreasuryDealData view = ok(() -> deals().retrieveDeal(deal));

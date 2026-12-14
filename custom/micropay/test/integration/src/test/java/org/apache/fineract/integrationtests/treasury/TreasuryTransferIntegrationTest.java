@@ -73,7 +73,9 @@ public class TreasuryTransferIntegrationTest extends FeignIntegrationTest {
 
         final TreasuryTransfersApi approver = userWith("APPROVE_TREASURYTRANSFER", "READ_TREASURYTRANSFER")
                 .create(TreasuryTransfersApi.class);
-        final TreasuryTransfersApi sender = userWith("SEND_TREASURYTRANSFER", "RECEIVE_TREASURYTRANSFER", "READ_TREASURYTRANSFER")
+        final TreasuryTransfersApi sender = userWith("SEND_TREASURYTRANSFER", "READ_TREASURYTRANSFER").create(TreasuryTransfersApi.class);
+        // the sender may not also receive (TreasurySegregation)
+        final TreasuryTransfersApi receiver = userWith("RECEIVE_TREASURYTRANSFER", "READ_TREASURYTRANSFER")
                 .create(TreasuryTransfersApi.class);
 
         final long transferId = ok(() -> transfers().createTransfer(
@@ -102,7 +104,7 @@ public class TreasuryTransferIntegrationTest extends FeignIntegrationTest {
                 fail(() -> transfers().actOnTransfer(transferId, "cancel", new PostTreasuryTransfersTransferIdRequest())).getResponseBody())
                 .contains("cannot.cancel");
 
-        ok(() -> sender.actOnTransfer(transferId, "receive", new PostTreasuryTransfersTransferIdRequest()));
+        ok(() -> receiver.actOnTransfer(transferId, "receive", new PostTreasuryTransfersTransferIdRequest()));
         assertThat(position(vault).getBalance()).isEqualByComparingTo("400");
         assertThat(position(vault).getPendingIn()).isEqualByComparingTo(BigDecimal.ZERO);
 

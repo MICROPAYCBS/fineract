@@ -274,3 +274,24 @@ rule.
   upgrade adds 3).
 - `TreasuryTransferIntegrationTest`: the test receives with the sending user, which the product forbids.
 - `TreasuryHoldingIntegrationTest`: an earlier test left business dates enabled at 2026-03-02.
+
+### Pre-existing failures fixed (2026-12-14)
+
+Rerun on the merged server (database copies): **118 tests, 0 failures, 2 skipped** (Pentaho report; the web-hook
+echo test, `@Disabled` because its echo service no longer exists).
+
+- **Product fix:** `micropay_fraud_0010_client_delete_cascade.xml`: `m_client_risk_score` and
+  `m_client_risk_score_history` now go with their client (`ON DELETE CASCADE`). Every client is scored on create,
+  so any delete of a draft or pending client failed on `fk_client_risk_score_client`. Scores are derived data; the
+  user-entered data (identifiers, contacts, ...) still blocks a delete (`ClientDeleteAssociatedDataValidator`).
+- `MicropayClientHelper.withOnboardingDefaults` (for `PostClientsRequest` and for a raw batch JSON body): an
+  identifier for a person and one contact per active mandatory contact type, values generated to match the type's
+  regex. Used by the Micropay Feign helper, `BatchApiTest` (its `createClient` overrides and batch create-client
+  requests) and `ReportsTest`. The test delete helper removes contacts as well as identifiers first.
+- `BatchApiTest`: a client created inactive is a Micropay draft, so a submit step is added between create and
+  activate (`executeSubmittingDrafts`, which drops the submit responses so the upstream response indices hold);
+  clients for loans are activated on upstream's default date, not today.
+- `ReportsTest.listReports`: checks named stock and Micropay reports instead of an exact count.
+- `TreasuryTransferIntegrationTest`: a third user receives (the sender may not).
+- `TreasuryHoldingIntegrationTest`: the business date moves to 16 March before the 13 March price is posted (a price
+  may not be dated after the business date, a rule added with the Feign move).

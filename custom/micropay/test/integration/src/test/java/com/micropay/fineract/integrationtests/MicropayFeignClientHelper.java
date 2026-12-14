@@ -14,7 +14,9 @@ import static org.apache.fineract.client.feign.util.FeignCalls.ok;
 
 import java.util.Collections;
 import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.client.feign.services.ClientContactApi;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.models.ClientContactData;
 import org.apache.fineract.client.models.ClientIdentifierData;
 import org.apache.fineract.client.models.ClientTextSearch;
 import org.apache.fineract.client.models.DeleteClientsClientIdResponse;
@@ -72,7 +74,7 @@ public class MicropayFeignClientHelper {
 
     public PostClientsResponse createClient(PostClientsRequest request) {
         // Micropay: person clients need at least one identifier
-        return ok(() -> fineractClient.clients().createClient(MicropayClientHelper.withDefaultIdentifierIfPerson(request)));
+        return ok(() -> fineractClient.clients().createClient(MicropayClientHelper.withOnboardingDefaults(request)));
     }
 
     public PostClientsResponse createClientPending() {
@@ -84,8 +86,7 @@ public class MicropayFeignClientHelper {
     }
 
     public PostClientsResponse createClientPending(PostClientsRequest request) {
-        PostClientsResponse draft = ok(
-                () -> fineractClient.clients().createClient(MicropayClientHelper.withDefaultIdentifierIfPerson(request)));
+        PostClientsResponse draft = ok(() -> fineractClient.clients().createClient(MicropayClientHelper.withOnboardingDefaults(request)));
         submitClient(draft.getClientId());
         return draft;
     }
@@ -95,8 +96,8 @@ public class MicropayFeignClientHelper {
     }
 
     public PostClientsResponse createClientDraft(String submittedOnDate) {
-        return ok(() -> fineractClient.clients().createClient(
-                MicropayClientHelper.withDefaultIdentifierIfPerson(ClientRequestBuilders.createPendingClient(submittedOnDate))));
+        return ok(() -> fineractClient.clients()
+                .createClient(MicropayClientHelper.withOnboardingDefaults(ClientRequestBuilders.createPendingClient(submittedOnDate))));
     }
 
     public PostClientsClientIdResponse submitClient(Long clientId) {
@@ -160,9 +161,13 @@ public class MicropayFeignClientHelper {
     }
 
     public DeleteClientsClientIdResponse deleteClient(Long clientId) {
-        // Micropay refuses to delete a client that still has identifiers
-        // (error.msg.client.cannot.be.deleted.has.identifiers),
-        // and every person client created through these helpers has one, so remove them first.
+        // Micropay refuses to delete a client that still has identifiers or contacts
+        // (error.msg.client.cannot.be.deleted.has.*), and every client created through these helpers has them, so
+        // remove them first.
+        final ClientContactApi contacts = fineractClient.create(ClientContactApi.class);
+        for (ClientContactData contact : ok(() -> contacts.retrieveAllClientContacts(clientId))) {
+            ok(() -> contacts.deleteClientContact(clientId, contact.getId()));
+        }
         for (ClientIdentifierData identifier : ok(() -> fineractClient.clientIdentifier().retrieveAllClientIdentifiers(clientId))) {
             ok(() -> fineractClient.clientIdentifier().deleteClientIdentifier(clientId, identifier.getId()));
         }

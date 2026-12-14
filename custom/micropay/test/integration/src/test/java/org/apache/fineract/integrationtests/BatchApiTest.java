@@ -39,13 +39,18 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.micropay.fineract.integrationtests.MicropayClientHelper;
 import com.micropay.fineract.integrationtests.MicropayCurrencyHelper;
+import com.micropay.fineract.integrationtests.MicropayFeignClientHelper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.apache.fineract.client.models.BatchRequest;
@@ -65,6 +70,7 @@ import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsHel
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignSavingsProductHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignUserHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.BatchRequestBuilders;
+import org.apache.fineract.integrationtests.client.feign.modules.ClientTestData;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.AmortizationType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.DaysInMonthType;
 import org.apache.fineract.integrationtests.client.feign.modules.LoanTestData.DaysInYearType;
@@ -91,6 +97,50 @@ import org.junit.jupiter.api.Test;
  * @see org.apache.fineract.batch.api.BatchApiResource
  */
 public class BatchApiTest extends FeignLoanTestBase {
+
+    private static final long SUBMIT_REQUEST_ID_OFFSET = 900_000L;
+
+    // Micropay: a client needs an identifier (person) and one contact per mandatory contact type, which upstream's
+    // client builders do not send (MicropayClientHelper.withOnboardingDefaults).
+    private final MicropayFeignClientHelper micropayClientHelper = new MicropayFeignClientHelper(
+            FineractFeignClientHelper.getFineractFeignClient());
+
+    @Override
+    protected Long createClient() {
+        return micropayClientHelper.createClient(ClientTestData.DEFAULT_ACTIVATION_DATE);
+    }
+
+    @Override
+    protected Long createClient(final String activationDate) {
+        return micropayClientHelper.createClient(activationDate);
+    }
+
+    private static BatchRequest onboarded(final BatchRequest request) {
+        request.setBody(MicropayClientHelper.withOnboardingDefaults(request.getBody()));
+        return request;
+    }
+
+    // Micropay: a client created inactive is a draft, which must be submitted before it can be activated. For every
+    // create that an activate request refers to, a submit step is added in between, and its response is left out so the
+    // tests' response indices stay as upstream wrote them.
+    private List<BatchResponse> executeSubmittingDrafts(final List<BatchRequest> requests) {
+        final List<BatchRequest> withSubmits = new ArrayList<>();
+        final Set<Long> submitIds = new HashSet<>();
+        for (final BatchRequest request : requests) {
+            withSubmits.add(request);
+            final List<BatchRequest> activations = requests.stream().filter(other -> other.getRelativeUrl() != null
+                    && other.getRelativeUrl().endsWith("command=activate") && request.getRequestId().equals(other.getReference())).toList();
+            if (!activations.isEmpty()) {
+                final long submitId = request.getRequestId() + SUBMIT_REQUEST_ID_OFFSET;
+                submitIds.add(submitId);
+                withSubmits.add(new BatchRequest().requestId(submitId).reference(request.getRequestId())
+                        .relativeUrl("v1/clients/$.clientId?command=submit").method("POST").body("{}"));
+                activations.forEach(activation -> activation.setReference(submitId));
+            }
+        }
+        return batchHelper.executeWithoutEnclosingTransaction(withSubmits).stream()
+                .filter(response -> !submitIds.contains(response.getRequestId())).toList();
+    }
 
     @BeforeAll
     static void ensureChargeCurrenciesSelected() {
@@ -166,7 +216,7 @@ public class BatchApiTest extends FeignLoanTestBase {
     public void shouldReturnStatusNotImplementedUnknownCommand() {
         final BatchRequest unknownCommandRequest = new BatchRequest().requestId(4711L).relativeUrl("/nirvana").method("POST");
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(List.of(unknownCommandRequest));
+        final List<BatchResponse> responses = executeSubmittingDrafts(List.of(unknownCommandRequest));
 
         assertEquals(1, responses.size());
         // Verify that only 501 is returned as the status code
@@ -181,9 +231,9 @@ public class BatchApiTest extends FeignLoanTestBase {
      */
     @Test
     public void shouldReturnOkStatusForCreateClientCommand() {
-        final BatchRequest createClientRequest = BatchRequestBuilders.createClient(4712L, "");
+        final BatchRequest createClientRequest = onboarded(BatchRequestBuilders.createClient(4712L, ""));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(List.of(createClientRequest));
+        final List<BatchResponse> responses = executeSubmittingDrafts(List.of(createClientRequest));
 
         assertEquals(1, responses.size());
         // Verify that a 200 response is returned as the status code
@@ -206,10 +256,10 @@ public class BatchApiTest extends FeignLoanTestBase {
         final String secondExternalId = UUID.randomUUID().toString();
 
         // Create second client request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(4713L, firstExternalId),
-                BatchRequestBuilders.createClient(4714L, secondExternalId),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(4713L, firstExternalId)),
+                onboarded(BatchRequestBuilders.createClient(4714L, secondExternalId)),
                 // Duplicates the first external id, which is what makes the batch fail
-                BatchRequestBuilders.createClient(4715L, firstExternalId));
+                onboarded(BatchRequestBuilders.createClient(4715L, firstExternalId)));
 
         // Create third client request, having same externalID as second client, hence cause of error
         final List<BatchResponse> responses = batchHelper.executeEnclosingTransaction(batchRequests);
@@ -236,12 +286,12 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long updateClientRequestId = 4717L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Get the changes parameter from updateClient Response
                 BatchRequestBuilders.updateClient(updateClientRequestId, createClientRequestId));
 
         // Create a clientUpdate Request
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         final JsonObject changes = bodyAsObject(responses.get(1)).getAsJsonObject("changes");
         assertEquals("TestFirstName", changes.get("firstname").getAsString());
@@ -266,13 +316,13 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long applyLoanRequestId = 4720L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create a activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId),
                 // Create a ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, activateClientRequestId, productId, clientCollateralId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Create Client");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Activate Client");
@@ -296,13 +346,13 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long applySavingsRequestId = 4722L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create a activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId),
                 // Create a applySavings Request
                 BatchRequestBuilders.applySavings(applySavingsRequestId, activateClientRequestId, productId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Create Client");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Activate Client");
@@ -328,14 +378,14 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long collectChargesRequestId = 4725L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create a activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId),
                 // Create a ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, activateClientRequestId, productId, clientCollateralId),
                 BatchRequestBuilders.collectChargesByLoanId(collectChargesRequestId, applyLoanRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         // Create a Collect Charges Request
         assertEquals(SC_OK, responses.get(3).getStatusCode(), "Verify Status Code 200 for Collect Charges");
@@ -371,7 +421,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.getChargeByLoanIdChargeId(getChargeByIdRequestId, createChargeRequestId));
 
         // Create batch responses list
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Approve Loan");
@@ -410,7 +460,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.getTransactionById(getTransactionRequestId, adjustChargeRequestId, true));
 
         // Create client
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         // Create charge object and get id
@@ -457,7 +507,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.createChargeByLoanExternalId(createChargeRequestId, getLoanRequestId, chargeId),
                 BatchRequestBuilders.collectChargesByLoanExternalId(collectChargesRequestId, getLoanRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Approve Loan");
@@ -484,7 +534,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                         loanExternalId, chargeExternalId));
 
         // Create batch responses list
-        final List<BatchResponse> adjustChargeResponses = batchHelper.executeWithoutEnclosingTransaction(adjustChargeRequests);
+        final List<BatchResponse> adjustChargeResponses = executeSubmittingDrafts(adjustChargeRequests);
 
         assertEquals(SC_OK, adjustChargeResponses.get(0).getStatusCode(), "Verify Status Code 200 for Adjust Charge By External Id");
         // Create charge object and get id
@@ -516,7 +566,7 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long secondRepaymentRequestId = 4736L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create a activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId),
                 // Create a ApplyLoan Request
@@ -530,7 +580,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Create a loanRepay Request
                 BatchRequestBuilders.repayLoan(secondRepaymentRequestId, disburseLoanRequestId, "500"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(5).getStatusCode(), "Verify Status Code 200 for Repayment");
         assertEquals(SC_OK, responses.get(6).getStatusCode(), "Verify Status Code 200 for Repayment");
@@ -555,7 +605,8 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long creditBalanceRefundRequestId = repayLoanRequestId + 1;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(
+                onboarded(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, "")),
                 // Create a ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, createActiveClientRequestId, productId, clientCollateralId),
                 // Create a approveLoan Request
@@ -567,7 +618,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Create a credit balance refund request
                 BatchRequestBuilders.creditBalanceRefund(creditBalanceRefundRequestId, repayLoanRequestId, "500"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(4).getStatusCode(), "Verify Status Code 200 for Repayment");
         // Create a loanRepay Request which will result in an overpay.
@@ -588,7 +639,8 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long fetchLoanInfoRequestId = approveLoanRequestId + 1;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(
+                onboarded(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, "")),
                 // Create a ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, createActiveClientRequestId, productId, clientCollateralId),
                 // Create a wrong approveLoan Request
@@ -596,7 +648,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Fetch loan info
                 BatchRequestBuilders.getLoanByReference(fetchLoanInfoRequestId, applyLoanRequestId, null));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_NOT_IMPLEMENTED, responses.get(2).getStatusCode(), "Resource does not exist");
         assertEquals(SC_OK, responses.get(3).getStatusCode(), "Verify Status Code 200 for fetch data after the error");
@@ -620,7 +672,8 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long goodwillCreditRequestId = disburseLoanRequestId + 1;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(
+                onboarded(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, "")),
                 // Create a ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, createActiveClientRequestId, productId, clientCollateralId),
                 // Create a approveLoan Request
@@ -630,7 +683,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Create a good will credit request.
                 BatchRequestBuilders.goodwillCredit(goodwillCreditRequestId, disburseLoanRequestId, "500"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(4).getStatusCode(), "Verify Status Code 200 for Goodwill credit");
     }
@@ -646,11 +699,11 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long activateClientRequestId = 4727L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create an activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Create Client");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Activate Client");
@@ -674,7 +727,7 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long disburseLoanRequestId = 4734L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create a activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId),
                 // Create an ApplyLoan Request
@@ -684,7 +737,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Create an disburseLoan Request
                 BatchRequestBuilders.disburseLoan(disburseLoanRequestId, approveLoanRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(3).getStatusCode(), "Verify Status Code 200 for Approve Loan");
         assertEquals(SC_OK, responses.get(4).getStatusCode(), "Verify Status Code 200 for Disburse Loan");
@@ -707,7 +760,8 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long approveLoanRequestId = 4743L;
         final Long disburseLoanRequestId = 4744L;
 
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(
+                onboarded(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, "")),
                 // Create an ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, createActiveClientRequestId, productId, clientCollateralId),
                 // Create an approveLoan Request
@@ -751,7 +805,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.getTransactionById(getTransactionRequestId, disburseLoanRequestId, true));
 
         // Create client
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         // Create an ApplyLoan Request
@@ -796,7 +850,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Approve reschedule loan request
                 BatchRequestBuilders.approveRescheduleLoan(approveRescheduleLoanRequestId, rescheduleLoanRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Approve Loan");
@@ -820,7 +874,8 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long getLoanByIdRequestId = 4733L;
 
         // Create product
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(
+                onboarded(BatchRequestBuilders.createActiveClient(createActiveClientRequestId, "")),
                 // Create an ApplyLoan Request
                 BatchRequestBuilders.applyLoan(applyLoanRequestId, createActiveClientRequestId, productId, null),
                 // Create an approveLoan Request
@@ -1092,7 +1147,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Get loan transactions request
                 BatchRequestBuilders.getLoanByReference(getLoanRequestId, applyLoanRequestId, "associations=transactions"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(4).getStatusCode(), "Verify Status Code 200 for repayment reversal");
 
@@ -1142,7 +1197,7 @@ public class BatchApiTest extends FeignLoanTestBase {
         // Because loanExternalId & transactionExternalId are coming from 2 different responses, there is no easy way to
         // use them as reference in 1 batch api call.
         // So we are splitting repayment & reversal into 2 different batch api invocations
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         final JsonObject loanBeforeTransaction = bodyAsObject(responses.get(3));
         final String loanExternalIdInResponse = loanBeforeTransaction.get("externalId").getAsString();
@@ -1160,7 +1215,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.getLoanByLoanId(getLoanAfterReversalRequestId, repayReversalRequestId, loanId,
                         "associations=transactions"));
 
-        final List<BatchResponse> reversalResponses = batchHelper.executeWithoutEnclosingTransaction(reversalRequests);
+        final List<BatchResponse> reversalResponses = executeSubmittingDrafts(reversalRequests);
 
         assertEquals(SC_OK, reversalResponses.get(0).getStatusCode(), "Verify Status Code 200 for repayment reversal");
 
@@ -1198,7 +1253,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 // Get loan transactions request
                 BatchRequestBuilders.getLoanByReference(getLoanRequestId, applyLoanRequestId, "associations=transactions"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(4).getStatusCode(), "Verify Status Code 200 for repayment chargeback");
 
@@ -1239,7 +1294,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.adjustTransaction(goodwillCreditReversalRequestId, goodwillCreditRequestId, "0", reversalDate),
                 BatchRequestBuilders.getLoanByReference(getLoanRequestId, applyLoanRequestId, "associations=transactions"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(4).getStatusCode(), "Verify Status Code 200 for goodwill credit reversal");
 
@@ -1488,7 +1543,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.disburseLoan(disburseLoanRequestId, approveLoanRequestId),
                 BatchRequestBuilders.markLoanAsFraud(updateLoanRequestId, disburseLoanRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(3).getStatusCode(), "Verify Status Code 200 for update loan application");
 
@@ -1525,7 +1580,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.getLoanByExternalIdReference(getLoanRequestId, approveLoanRequestId, "associations=all"));
 
         // Create client
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Approve Loan");
@@ -1630,7 +1685,7 @@ public class BatchApiTest extends FeignLoanTestBase {
         final Long chargeOffRequestId = 4737L;
 
         // Create a createClient Request
-        final List<BatchRequest> batchRequests = List.of(BatchRequestBuilders.createClient(createClientRequestId, ""),
+        final List<BatchRequest> batchRequests = List.of(onboarded(BatchRequestBuilders.createClient(createClientRequestId, "")),
                 // Create a activateClient Request
                 BatchRequestBuilders.activateClient(activateClientRequestId, createClientRequestId),
                 // Create a ApplyLoan Request
@@ -1645,7 +1700,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.repayLoan(secondRepaymentRequestId, disburseLoanRequestId, "500"),
                 BatchRequestBuilders.chargeOff(chargeOffRequestId, secondRepaymentRequestId));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(7).getStatusCode(), "Verify Status Code 200 for ChargeOff");
     }
@@ -1671,7 +1726,7 @@ public class BatchApiTest extends FeignLoanTestBase {
                 BatchRequestBuilders.transitionLoanStateByExternalId(disburseLoanRequestId, approveLoanRequestId, today().minusDays(8),
                         "disburse"));
 
-        final List<BatchResponse> responses = batchHelper.executeWithoutEnclosingTransaction(batchRequests);
+        final List<BatchResponse> responses = executeSubmittingDrafts(batchRequests);
 
         assertEquals(SC_OK, responses.get(0).getStatusCode(), "Verify Status Code 200 for Apply Loan");
         assertEquals(SC_OK, responses.get(1).getStatusCode(), "Verify Status Code 200 for Approve Loan");

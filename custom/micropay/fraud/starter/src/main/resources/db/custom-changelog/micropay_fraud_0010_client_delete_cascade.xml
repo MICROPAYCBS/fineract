@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  MICROPAY CBS: a client's computed risk score and its history go with the client. Every client is scored when it is
+  created, and only a draft or pending client can be deleted, so the score rows blocked every client delete with
+  "fk_client_risk_score_client". The scores are derived data (recomputed from the client), so they are removed with
+  the client instead of being checked like user-entered data (ClientDeleteAssociatedDataValidator).
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/fraud/parts/0010_client_delete_cascade.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="fraud-client-delete-cascade-001" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <foreignKeyConstraintExists foreignKeyTableName="m_client_risk_score" foreignKeyName="fk_client_risk_score_client"/>
+        </preConditions>
+        <dropForeignKeyConstraint baseTableName="m_client_risk_score" constraintName="fk_client_risk_score_client"/>
+        <addForeignKeyConstraint baseTableName="m_client_risk_score" baseColumnNames="client_id" constraintName="fk_client_risk_score_client"
+                                 referencedTableName="m_client" referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+
+    <changeSet id="fraud-client-delete-cascade-002" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <foreignKeyConstraintExists foreignKeyTableName="m_client_risk_score_history"
+                                        foreignKeyName="fk_m_client_risk_score_history_client_id"/>
+        </preConditions>
+        <dropForeignKeyConstraint baseTableName="m_client_risk_score_history" constraintName="fk_m_client_risk_score_history_client_id"/>
+        <addForeignKeyConstraint baseTableName="m_client_risk_score_history" baseColumnNames="client_id"
+                                 constraintName="fk_m_client_risk_score_history_client_id" referencedTableName="m_client"
+                                 referencedColumnNames="id" onDelete="CASCADE"/>
+    </changeSet>
+</databaseChangeLog>
