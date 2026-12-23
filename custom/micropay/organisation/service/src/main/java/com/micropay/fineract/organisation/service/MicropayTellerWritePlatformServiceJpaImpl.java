@@ -31,6 +31,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -381,7 +382,7 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
 
     private CommandProcessingResult doTransactionForCashier(final Long cashierId, final CashierTxnType txnType, JsonCommand command) {
         try {
-            final AppUser currentUser = this.context.authenticatedUser();
+            this.context.authenticatedUser();
 
             final Cashier cashier = this.cashierRepository.findById(cashierId).orElseThrow(() -> new CashierNotFoundException(cashierId));
 
@@ -423,9 +424,8 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
 
             final Office cashierOffice = cashier.getTeller().getOffice();
 
-            final Long time = System.currentTimeMillis();
-            final String uniqueVal = String.valueOf(time) + currentUser.getId() + cashierOffice.getId();
-            final String transactionId = Long.toHexString(Long.parseLong(uniqueVal));
+            // Random, so it neither overflows nor repeats however large the user and office ids are; fits VARCHAR(50)
+            final String transactionId = "CT-" + UUID.randomUUID().toString().replace("-", "");
 
             final JournalEntry debitJournalEntry = JournalEntry.createNew(cashierOffice, null, // payment
                                                                                                // detail

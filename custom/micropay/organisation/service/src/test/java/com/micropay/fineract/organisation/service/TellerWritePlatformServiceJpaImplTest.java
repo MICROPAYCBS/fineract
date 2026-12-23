@@ -10,11 +10,14 @@
 package com.micropay.fineract.organisation.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,6 +30,7 @@ import java.util.Optional;
 import org.apache.fineract.accounting.financialactivityaccount.domain.FinancialActivityAccount;
 import org.apache.fineract.accounting.financialactivityaccount.domain.FinancialActivityAccountRepositoryWrapper;
 import org.apache.fineract.accounting.glaccount.domain.GLAccount;
+import org.apache.fineract.accounting.journalentry.domain.JournalEntry;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryRepository;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -105,14 +109,17 @@ class TellerWritePlatformServiceJpaImplTest {
         ThreadLocalContextUtil.reset();
     }
 
-    @Test
-    void allocateFlushesCashierTransactionBeforeLinkingLegalTenderLines() {
+    /**
+     * A cashier transaction of 500 USD by the given user on a till in the given office. The ids are lenient because
+     * only some paths read them.
+     */
+    private JsonCommand cashierTransaction(final long userId, final long officeId) {
         final AppUser user = mock(AppUser.class);
-        when(user.getId()).thenReturn(1L);
+        lenient().when(user.getId()).thenReturn(userId);
         when(this.context.authenticatedUser()).thenReturn(user);
 
         final Office office = mock(Office.class);
-        when(office.getId()).thenReturn(1L);
+        lenient().when(office.getId()).thenReturn(officeId);
         final Teller teller = mock(Teller.class);
         when(teller.getOffice()).thenReturn(office);
         final Cashier cashier = mock(Cashier.class);
@@ -140,6 +147,22 @@ class TellerWritePlatformServiceJpaImplTest {
         when(activityAccount.getGlAccount()).thenReturn(mock(GLAccount.class));
         when(this.financialActivityAccountRepositoryWrapper.findByFinancialActivityTypeWithNotFoundDetection(anyInt()))
                 .thenReturn(activityAccount);
+        return command;
+    }
+
+    /** Checks both sides of the entry share one transaction id that fits the column, and returns it. */
+    private String journalTransactionId() {
+        final ArgumentCaptor<JournalEntry> entries = ArgumentCaptor.forClass(JournalEntry.class);
+        verify(this.glJournalEntryRepository, times(2)).saveAndFlush(entries.capture());
+        final String id = entries.getAllValues().get(0).getTransactionId();
+        assertEquals(id, entries.getAllValues().get(1).getTransactionId(), "both sides of the entry share one transaction id");
+        assertTrue(id.length() <= 50, id);
+        return id;
+    }
+
+    @Test
+    void allocateFlushesCashierTransactionBeforeLinkingLegalTenderLines() {
+        final JsonCommand command = cashierTransaction(1L, 1L);
 
         final CommandProcessingResult result = this.service.allocateCashToCashier(1L, command);
 
@@ -149,5 +172,20 @@ class TellerWritePlatformServiceJpaImplTest {
         assertEquals(77L, lines.getValue().get(0).getSourceId());
         assertEquals(77L, result.getSubResourceId());
         verify(this.cashierTxnRepository, never()).save(any());
+    }
+
+    @Test
+    void allocateWorksForLargeUserAndOfficeIds() {
+        // The id used to be the time, user id and office id joined and read as a long: 20 digits here, which overflowed
+        this.service.allocateCashToCashier(1L, cashierTransaction(1000L, 100L));
+
+        assertTrue(journalTransactionId().startsWith("CT-"));
+    }
+
+    @Test
+    void settleWorksForLargeUserAndOfficeIds() {
+        this.service.settleCashFromCashier(1L, cashierTransaction(1000L, 100L));
+
+        assertTrue(journalTransactionId().startsWith("CT-"));
     }
 }
