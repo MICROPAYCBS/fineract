@@ -1,0 +1,5 @@
+*
+!build/libs/micropay-fraud-engine-*.jar
+build/libs/*-plain.jar
+build/libs/*-sources.jar
+build/libs/*-javadoc.jar

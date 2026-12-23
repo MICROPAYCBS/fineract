@@ -1,0 +1,223 @@
+#
+# Copyright (c) 2026 Micropay. All rights reserved.
+#
+# PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+# proprietary software and is not licensed under the Apache License.
+# No part of it may be copied, modified, distributed, sublicensed or
+# used without the prior written permission of Micropay. See the
+# LICENSE file in the root of this repository.
+#
+# The whole Micropay stack on one Ubuntu 24.04 server, behind NGINX on the host.
+# Guide: Micropay docs, Developers > Installation > Run Micropay on a single VPS.
+#
+#   cp .env.example .env        # then fill in every value
+#   docker compose up -d
+#   docker compose ps           # every service "healthy"
+#
+# Only NGINX on the host is reachable from outside. Fineract and the staff app are published on
+# 127.0.0.1 for NGINX; the databases, Kafka and the fraud engine are on the internal network only.
+
+name: micropay
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  fineract-db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fineract
+      POSTGRES_PASSWORD: ${FINERACT_DB_PASSWORD:?set FINERACT_DB_PASSWORD in .env}
+      POSTGRES_DB: fineract_tenants
+    volumes:
+      - fineract-db-data:/var/lib/postgresql
+      - ./postgres/01-fineract-default.sql:/docker-entrypoint-initdb.d/01-fineract-default.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "fineract", "-d", "fineract_tenants"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 1g
+    logging: *logging
+
+  fraud-db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: ${FRAUD_DB_PASSWORD:?set FRAUD_DB_PASSWORD in .env}
+      POSTGRES_DB: fraud_engine
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    volumes:
+      - fraud-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "fraud", "-d", "fraud_engine"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 512m
+    logging: *logging
+
+  kafka:
+    image: apache/kafka:${KAFKA_VERSION:-4.1.1}
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Events hold customer data: keep them 7 days (see Data protection in deployment).
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 10
+    mem_limit: 768m
+    logging: *logging
+
+  # The Fineract image runs as nobody (65534); give it the documents volume once.
+  fineract-files-init:
+    image: busybox:1.37
+    command: ["chown", "-R", "65534:65534", "/var/lib/fineract"]
+    volumes:
+      - fineract-files:/var/lib/fineract
+    restart: "no"
+
+  fineract:
+    image: ${FINERACT_IMAGE:-fineract-custom:latest}
+    restart: unless-stopped
+    depends_on:
+      fineract-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      fineract-files-init:
+        condition: service_completed_successfully
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"
+      FINERACT_NODE_ID: "1"
+      # Plain HTTP inside the server; NGINX on the host terminates TLS.
+      FINERACT_SERVER_SSL_ENABLED: "false"
+      FINERACT_SERVER_PORT: "8080"
+      FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME: org.postgresql.Driver
+      FINERACT_HIKARI_JDBC_URL: jdbc:postgresql://fineract-db:5432/fineract_tenants
+      FINERACT_HIKARI_USERNAME: fineract
+      FINERACT_HIKARI_PASSWORD: ${FINERACT_DB_PASSWORD}
+      FINERACT_DEFAULT_TENANTDB_HOSTNAME: fineract-db
+      FINERACT_DEFAULT_TENANTDB_PORT: "5432"
+      FINERACT_DEFAULT_TENANTDB_UID: fineract
+      FINERACT_DEFAULT_TENANTDB_PWD: ${FINERACT_DB_PASSWORD}
+      FINERACT_DEFAULT_TENANTDB_NAME: fineract_default
+      FINERACT_DEFAULT_TENANTDB_TIMEZONE: ${TENANT_TIMEZONE:-Africa/Kampala}
+      FINERACT_DEFAULT_TENANTDB_MASTER_PASSWORD: ${FINERACT_MASTER_PASSWORD:?set FINERACT_MASTER_PASSWORD in .env}
+      FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER: /var/lib/fineract
+      FINERACT_INSECURE_HTTP_CLIENT: "false"
+      FINERACT_MANAGEMENT_ENDPOINT_WEB_EXPOSURE_INCLUDE: health
+      FINERACT_SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS: https://${APP_DOMAIN:?set APP_DOMAIN in .env}
+      # Business events to Kafka, for the fraud engine
+      FINERACT_EXTERNAL_EVENTS_ENABLED: "true"
+      FINERACT_EXTERNAL_EVENTS_KAFKA_ENABLED: "true"
+      FINERACT_EXTERNAL_EVENTS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      FINERACT_EXTERNAL_EVENTS_KAFKA_TOPIC_NAME: external-events
+      # Server-wide fallback for the engine's address and key. A value saved under
+      # System > External services > Fraud monitoring wins over these.
+      FINERACT_MODULE_FRAUD_ENGINE_URL: http://fraud-engine:8090
+      FINERACT_MODULE_FRAUD_ENGINE_API_KEY: ${FRAUD_API_KEY:?set FRAUD_API_KEY in .env}
+    volumes:
+      - fineract-files:/var/lib/fineract
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/fineract-provider/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      # The first start runs every database migration and can take several minutes.
+      start_period: 10m
+      retries: 5
+    mem_limit: 3g
+    logging: *logging
+
+  fraud-engine:
+    image: ${FRAUD_ENGINE_IMAGE:-micropay-fraud-engine:latest}
+    restart: unless-stopped
+    depends_on:
+      fraud-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      fineract:
+        condition: service_started
+    environment:
+      JAVA_OPTS: "-Xmx512m"
+      FRAUD_API_KEY: ${FRAUD_API_KEY}
+      FRAUD_DB_URL: jdbc:postgresql://fraud-db:5432/fraud_engine
+      FRAUD_DB_USERNAME: fraud
+      FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD}
+      FRAUD_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      FRAUD_KAFKA_TOPIC: external-events
+      FRAUD_TIME_ZONE: ${TENANT_TIMEZONE:-Africa/Kampala}
+      FRAUD_FINERACT_ENABLED: "true"
+      FRAUD_FINERACT_BASE_URL: http://fineract:8080/fineract-provider/api/v1
+      FRAUD_FINERACT_USERNAME: ${FRAUD_FINERACT_USERNAME:-fraud.engine}
+      FRAUD_FINERACT_PASSWORD: ${FRAUD_FINERACT_PASSWORD:?set FRAUD_FINERACT_PASSWORD in .env}
+      FRAUD_WATCHLIST_TENANTS: default
+      # Alert emails (optional)
+      FRAUD_NOTIFY_ENABLED: ${FRAUD_NOTIFY_ENABLED:-false}
+      FRAUD_NOTIFY_TO: ${FRAUD_NOTIFY_TO:-}
+      FRAUD_NOTIFY_FROM: ${FRAUD_NOTIFY_FROM:-}
+      FRAUD_NOTIFY_ALERT_URL: https://${APP_DOMAIN}/fraud/alerts/{id}
+      FRAUD_NOTIFY_SMTP_HOST: ${FRAUD_NOTIFY_SMTP_HOST:-}
+      FRAUD_NOTIFY_SMTP_PORT: ${FRAUD_NOTIFY_SMTP_PORT:-587}
+      FRAUD_NOTIFY_SMTP_USERNAME: ${FRAUD_NOTIFY_SMTP_USERNAME:-}
+      FRAUD_NOTIFY_SMTP_PASSWORD: ${FRAUD_NOTIFY_SMTP_PASSWORD:-}
+    mem_limit: 768m
+    logging: *logging
+
+  web:
+    image: ${WEB_IMAGE:-micropay-web:latest}
+    restart: unless-stopped
+    depends_on:
+      fineract:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${WEB_APP_ENV:-production}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      # The staff app's server calls core banking through NGINX, with the real certificate.
+      FINERACT_SERVERS: '[{"id":"micropay","name":"Micropay","baseUrl":"https://${APP_DOMAIN}/fineract-provider/api/v1","tenantId":"default"}]'
+      FINERACT_TENANT_ID: default
+    extra_hosts:
+      # Reach NGINX on this server rather than going out to the internet and back.
+      - "${APP_DOMAIN}:host-gateway"
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 768m
+    logging: *logging
+
+networks:
+  default:
+    ipam:
+      config:
+        # Fixed so NGINX can allow the staff app's calls to /fineract-provider/ and refuse everyone else.
+        - subnet: ${DOCKER_SUBNET:-10.203.17.0/24}
+
+volumes:
+  fineract-db-data:
+  fraud-db-data:
+  kafka-data:
+  fineract-files:
