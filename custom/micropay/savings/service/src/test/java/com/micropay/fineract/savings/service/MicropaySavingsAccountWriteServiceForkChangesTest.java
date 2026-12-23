@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
@@ -55,6 +57,7 @@ import org.apache.fineract.portfolio.note.domain.NoteRepository;
 import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
 import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
 import org.apache.fineract.portfolio.paymenttype.domain.PaymentType;
+import org.apache.fineract.portfolio.savings.SavingsAccountTransactionType;
 import org.apache.fineract.portfolio.savings.SavingsTransactionBooleanValues;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionDataValidator;
 import org.apache.fineract.portfolio.savings.domain.GSIMRepositoy;
@@ -65,9 +68,12 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountCharge;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransactionRepository;
+import org.apache.fineract.portfolio.savings.domain.SavingsChannelLimitDirection;
 import org.apache.fineract.portfolio.savings.domain.SavingsProduct;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountDomainService;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountPaymentChannelAllowListService;
+import org.apache.fineract.portfolio.savings.service.SavingsChannelLimitCommand;
+import org.apache.fineract.portfolio.savings.service.SavingsChannelLimitHold;
 import org.apache.fineract.portfolio.savings.service.SavingsPaymentChannelFeeHoldService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -516,5 +522,224 @@ class MicropaySavingsAccountWriteServiceForkChangesTest {
         assertNull(this.service.applyChargeDue(7L, SAVINGS_ID));
 
         verify(this.paymentChannelFeeHoldService, never()).advancePastClosedHolds(any());
+    }
+
+    // ---- undo and adjust: channel limits and GL substitution
+
+    private static final long OLD_TXN_ID = 400L;
+    private static final long NEW_TXN_ID = 600L;
+
+    /** The transaction being undone or adjusted, on an active account that allows changes. */
+    private SavingsAccountTransaction existing(final SavingsAccountTransactionType type) {
+        when(this.account.getId()).thenReturn(SAVINGS_ID);
+        when(this.account.allowModify()).thenReturn(true);
+        when(this.account.getOnHoldFunds()).thenReturn(BigDecimal.ZERO);
+        when(this.account.getTransactions()).thenReturn(List.of());
+        final SavingsAccountTransaction existing = mock(SavingsAccountTransaction.class);
+        when(existing.getId()).thenReturn(OLD_TXN_ID);
+        when(existing.getSavingsAccount()).thenReturn(this.account);
+        when(existing.getTransactionType()).thenReturn(type);
+        when(existing.getTransactionDate()).thenReturn(DATE.minusDays(3));
+        final boolean deposit = type == SavingsAccountTransactionType.DEPOSIT || type == SavingsAccountTransactionType.GL_TO_SAVINGS;
+        when(existing.isDeposit()).thenReturn(deposit);
+        when(existing.isWithdrawal()).thenReturn(!deposit);
+        when(existing.isGlToSavings()).thenReturn(type == SavingsAccountTransactionType.GL_TO_SAVINGS);
+        when(existing.isSavingsToGl()).thenReturn(type == SavingsAccountTransactionType.SAVINGS_TO_GL);
+        when(this.savingsAccountTransactionRepository.findOneByIdAndSavingsAccountId(OLD_TXN_ID, SAVINGS_ID)).thenReturn(existing);
+        return existing;
+    }
+
+    /** The replacement an adjustment creates; it gets its id when saved. */
+    private SavingsAccountTransaction replacement() {
+        final SavingsAccountTransaction replacement = mock(SavingsAccountTransaction.class);
+        when(replacement.getId()).thenReturn(NEW_TXN_ID);
+        when(this.account.deposit(any(), any(), anyBoolean(), any(), anyString())).thenReturn(replacement);
+        when(this.account.withdraw(any(), anyBoolean(), anyBoolean(), any(), anyString(), any())).thenReturn(replacement);
+        return replacement;
+    }
+
+    private SavingsChannelLimitHold limitHold() {
+        final SavingsChannelLimitHold hold = new SavingsChannelLimitHold(AMOUNT, List.of());
+        when(this.savingsChannelLimitService.authorize(any())).thenReturn(hold);
+        return hold;
+    }
+
+    private SavingsAccountTransaction feeSharing(final String refNo, final long id, final SavingsAccount owner) {
+        final SavingsAccountTransaction fee = mock(SavingsAccountTransaction.class);
+        when(fee.getId()).thenReturn(id);
+        when(fee.getSavingsAccount()).thenReturn(owner);
+        when(fee.isWithdrawalFeeAndNotReversed()).thenReturn(true);
+        return fee;
+    }
+
+    @Test
+    void undoReleasesTheChannelLimitBeforeUndoing() {
+        existing(SavingsAccountTransactionType.DEPOSIT);
+
+        this.service.undoTransaction(SAVINGS_ID, OLD_TXN_ID, false);
+
+        final InOrder order = inOrder(this.savingsChannelLimitService, this.account);
+        order.verify(this.savingsChannelLimitService).release(OLD_TXN_ID);
+        order.verify(this.account).undoTransaction(OLD_TXN_ID);
+    }
+
+    @Test
+    void undoOfAnInactiveAccountReleasesNothing() {
+        existing(SavingsAccountTransactionType.DEPOSIT);
+        when(this.account.isNotActive()).thenReturn(true);
+
+        assertThrows(RuntimeException.class, () -> this.service.undoTransaction(SAVINGS_ID, OLD_TXN_ID, false));
+
+        verifyNoInteractions(this.savingsChannelLimitService);
+    }
+
+    @Test
+    void undoingAWithdrawalAlsoReleasesItsFee() {
+        final SavingsAccountTransaction withdrawal = existing(SavingsAccountTransactionType.WITHDRAWAL);
+        when(withdrawal.getRefNo()).thenReturn("ref-1");
+        final SavingsAccountTransaction fee = feeSharing("ref-1", 401L, this.account);
+        when(this.savingsAccountTransactionRepository.findByRefNo("ref-1")).thenReturn(List.of(withdrawal, fee));
+
+        this.service.undoTransaction(SAVINGS_ID, OLD_TXN_ID, false);
+
+        verify(this.savingsChannelLimitService).release(401L);
+        verify(this.account).undoTransaction(401L);
+    }
+
+    @Test
+    void feeOfAnotherAccountWithTheSameReferenceIsLeftAlone() {
+        final SavingsAccountTransaction withdrawal = existing(SavingsAccountTransactionType.WITHDRAWAL);
+        when(withdrawal.getRefNo()).thenReturn("ref-1");
+        final SavingsAccount other = mock(SavingsAccount.class);
+        when(other.getId()).thenReturn(SAVINGS_ID + 1);
+        final SavingsAccountTransaction fee = feeSharing("ref-1", 401L, other);
+        when(this.savingsAccountTransactionRepository.findByRefNo("ref-1")).thenReturn(List.of(fee));
+
+        this.service.undoTransaction(SAVINGS_ID, OLD_TXN_ID, false);
+
+        verify(this.savingsChannelLimitService, never()).release(401L);
+        verify(this.account, never()).undoTransaction(401L);
+    }
+
+    @Test
+    void undoingAnOldWithdrawalWithoutReferenceReleasesTheFeeAfterIt() {
+        existing(SavingsAccountTransactionType.WITHDRAWAL);
+        final SavingsAccountTransaction fee = feeSharing(null, OLD_TXN_ID + 1, this.account);
+        when(this.savingsAccountTransactionRepository.findOneByIdAndSavingsAccountId(OLD_TXN_ID + 1, SAVINGS_ID)).thenReturn(fee);
+
+        this.service.undoTransaction(SAVINGS_ID, OLD_TXN_ID, false);
+
+        verify(this.savingsChannelLimitService).release(OLD_TXN_ID + 1);
+        verify(this.account).undoTransaction(OLD_TXN_ID + 1);
+    }
+
+    @Test
+    void adjustingADepositMovesTheChannelLimitToTheReplacement() {
+        existing(SavingsAccountTransactionType.DEPOSIT);
+        replacement();
+        final SavingsChannelLimitHold hold = limitHold();
+        final PaymentDetail detail = paidWith(false);
+
+        final CommandProcessingResult result = this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(null, null));
+
+        final ArgumentCaptor<SavingsChannelLimitCommand> limit = ArgumentCaptor.forClass(SavingsChannelLimitCommand.class);
+        final InOrder order = inOrder(this.savingsChannelLimitService, this.account);
+        order.verify(this.savingsChannelLimitService).release(OLD_TXN_ID);
+        order.verify(this.savingsChannelLimitService).authorize(limit.capture());
+        order.verify(this.account).undoTransaction(OLD_TXN_ID);
+        order.verify(this.savingsChannelLimitService).record(hold, NEW_TXN_ID);
+        assertEquals(SavingsChannelLimitDirection.CREDIT, limit.getValue().direction());
+        assertEquals(AMOUNT, limit.getValue().amount());
+        assertEquals(DATE, limit.getValue().transactionDate());
+        assertEquals(detail, limit.getValue().paymentDetail());
+        assertEquals(true, limit.getValue().regularTransaction());
+        assertEquals(NEW_TXN_ID, result.getResourceId());
+        verify(this.savingsAccountTransactionDataValidator).validate(any());
+        verify(this.savingsAccountTransactionDataValidator, never()).validateGlSubstitutionAdjustment(any());
+    }
+
+    @Test
+    void adjustingAWithdrawalAuthorizesADebitOfTheSameType() {
+        existing(SavingsAccountTransactionType.WITHDRAWAL);
+        replacement();
+        limitHold();
+
+        this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(null, null));
+
+        final ArgumentCaptor<SavingsChannelLimitCommand> limit = ArgumentCaptor.forClass(SavingsChannelLimitCommand.class);
+        verify(this.savingsChannelLimitService).authorize(limit.capture());
+        assertEquals(SavingsChannelLimitDirection.DEBIT, limit.getValue().direction());
+        verify(this.account).withdraw(any(), eq(true), eq(false), any(), anyString(), eq(SavingsAccountTransactionType.WITHDRAWAL));
+    }
+
+    @Test
+    void channelLimitRefusalStopsTheAdjustment() {
+        existing(SavingsAccountTransactionType.DEPOSIT);
+        when(this.savingsChannelLimitService.authorize(any()))
+                .thenThrow(new GeneralPlatformDomainRuleException("error.msg.limit", "over the limit"));
+
+        assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(null, null)));
+
+        verify(this.account, never()).undoTransaction(anyLong());
+        verify(this.savingsChannelLimitService, never()).record(any(), any());
+        verify(this.savingAccountRepositoryWrapper, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void adjustingGlToSavingsKeepsItsTypeAndGlAccount() {
+        final SavingsAccountTransaction original = existing(SavingsAccountTransactionType.GL_TO_SAVINGS);
+        when(original.getGlAccountId()).thenReturn(GL_ID);
+        final SavingsAccountTransaction replacement = replacement();
+        limitHold();
+        final GLAccount gl = gl(false, true);
+
+        this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(null, null));
+
+        verify(this.savingsAccountTransactionDataValidator).validateGlSubstitutionAdjustment(any());
+        verify(this.savingsAccountTransactionDataValidator, never()).validate(any());
+        verify(this.account).deposit(any(), eq(SavingsAccountTransactionType.GL_TO_SAVINGS), eq(false), any(), anyString());
+        verify(replacement).setGlAccount(gl);
+    }
+
+    @Test
+    void adjustingSavingsToGlCanMoveItToAnotherGlAccount() {
+        final SavingsAccountTransaction original = existing(SavingsAccountTransactionType.SAVINGS_TO_GL);
+        when(original.getGlAccountId()).thenReturn(GL_ID + 1);
+        final SavingsAccountTransaction replacement = replacement();
+        limitHold();
+        final GLAccount gl = gl(false, true);
+
+        this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(GL_ID, null));
+
+        verify(this.account).withdraw(any(), eq(true), eq(false), any(), anyString(), eq(SavingsAccountTransactionType.SAVINGS_TO_GL));
+        verify(replacement).setGlAccount(gl);
+        verify(this.glAccountRepository, never()).findById(GL_ID + 1);
+    }
+
+    @Test
+    void adjustingAGlTransactionOntoADisabledGlAccountFails() {
+        existing(SavingsAccountTransactionType.GL_TO_SAVINGS);
+        replacement();
+        limitHold();
+        gl(true, true);
+
+        assertThrows(JournalEntryInvalidException.class,
+                () -> this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(GL_ID, null)));
+
+        verify(this.savingsChannelLimitService, never()).record(any(), any());
+        verify(this.savingAccountRepositoryWrapper, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void plainDepositAdjustmentSetsNoGlAccount() {
+        existing(SavingsAccountTransactionType.DEPOSIT);
+        final SavingsAccountTransaction replacement = replacement();
+        limitHold();
+
+        this.service.adjustSavingsTransaction(SAVINGS_ID, OLD_TXN_ID, command(GL_ID, null));
+
+        verify(replacement, never()).setGlAccount(any());
+        verifyNoInteractions(this.glAccountRepository);
     }
 }
