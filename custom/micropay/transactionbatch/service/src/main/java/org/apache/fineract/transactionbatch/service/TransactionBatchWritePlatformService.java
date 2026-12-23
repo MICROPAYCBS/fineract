@@ -140,7 +140,8 @@ public class TransactionBatchWritePlatformService {
         item.setCreatedBy(this.access.user().getId());
         item.setCreatedOnUtc(DateUtils.getAuditOffsetDateTime());
         this.access.touch(item);
-        this.itemRepository.save(item);
+        // Flush so the new line has its id for the response.
+        this.itemRepository.saveAndFlush(item);
         return new CommandProcessingResultBuilder().withEntityId(item.getId()).withOfficeId(batch.getOfficeId()).build();
     }
 
