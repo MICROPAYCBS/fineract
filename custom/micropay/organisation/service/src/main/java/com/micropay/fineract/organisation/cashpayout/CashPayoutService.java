@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -317,8 +318,8 @@ public class CashPayoutService {
         }
         legalTenderWriteService.saveLines(lines);
 
-        final String journalId = in ? journal(user, office, tellerCash, account, currencyCode, txnDate, amount, note, reference)
-                : journal(user, office, account, tellerCash, currencyCode, txnDate, amount, note, reference);
+        final String journalId = in ? journal(office, tellerCash, account, currencyCode, txnDate, amount, note, reference)
+                : journal(office, account, tellerCash, currencyCode, txnDate, amount, note, reference);
         jdbcTemplate.update("UPDATE m_cashier_cash_payout SET cashier_txn_id = ?, journal_transaction_id = ? WHERE id = ?", txn.getId(),
                 journalId, payoutId);
 
@@ -346,10 +347,10 @@ public class CashPayoutService {
     }
 
     /** One balanced entry in the cashier's office. Returns its transaction id. */
-    private String journal(AppUser user, Office office, GLAccount debit, GLAccount credit, String currencyCode, LocalDate date,
-            BigDecimal amount, String description, String reference) {
-        final String unique = String.valueOf(System.currentTimeMillis()) + user.getId() + office.getId();
-        final String transactionId = Long.toHexString(Long.parseLong(unique));
+    private String journal(Office office, GLAccount debit, GLAccount credit, String currencyCode, LocalDate date, BigDecimal amount,
+            String description, String reference) {
+        // Random, so it neither overflows nor repeats however large the user and office ids are; fits VARCHAR(50)
+        final String transactionId = "CP-" + UUID.randomUUID().toString().replace("-", "");
         journalEntryRepository.saveAndFlush(JournalEntry.createNew(office, null, debit, currencyCode, transactionId, false, date,
                 JournalEntryType.DEBIT, amount, description, null, null, reference, null, null, null, null));
         journalEntryRepository.saveAndFlush(JournalEntry.createNew(office, null, credit, currencyCode, transactionId, false, date,

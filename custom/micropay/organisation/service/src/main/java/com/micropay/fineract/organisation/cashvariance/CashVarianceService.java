@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -286,11 +287,11 @@ public class CashVarianceService {
                 settleTxnId = tellerWriteService.settleCashFromCashier(cashierId, settleCommand).getSubResourceId();
             }
             varianceTxnId = cashierTxn(cashier, CashierTxnType.SHORTAGE, variance, currencyCode, txnDate, txnNote, varianceId);
-            journalId = journal(user, office, varianceAccount, tellerCash, currencyCode, txnDate, variance, txnNote);
+            journalId = journal(office, varianceAccount, tellerCash, currencyCode, txnDate, variance, txnNote);
         } else {
             // The overage goes onto the till first, so that the whole count can be settled
             varianceTxnId = cashierTxn(cashier, CashierTxnType.OVERAGE, variance, currencyCode, txnDate, txnNote, varianceId);
-            journalId = journal(user, office, tellerCash, varianceAccount, currencyCode, txnDate, variance, txnNote);
+            journalId = journal(office, tellerCash, varianceAccount, currencyCode, txnDate, variance, txnNote);
             settleTxnId = tellerWriteService.settleCashFromCashier(cashierId, settleCommand).getSubResourceId();
         }
         jdbcTemplate.update(
@@ -373,8 +374,8 @@ public class CashVarianceService {
         final String label = recover ? "Shortage recovered" : overage ? "Overage cleared" : "Shortage written off";
         final String description = StringUtils.left(label + ", count " + varianceId + (note == null ? "" : ": " + note),
                 CashVarianceConstants.TEXT_MAX_LENGTH);
-        final String journalId = overage ? journal(user, office, varianceAccount, other, currencyCode, txnDate, amount, description)
-                : journal(user, office, other, varianceAccount, currencyCode, txnDate, amount, description);
+        final String journalId = overage ? journal(office, varianceAccount, other, currencyCode, txnDate, amount, description)
+                : journal(office, other, varianceAccount, currencyCode, txnDate, amount, description);
 
         jdbcTemplate.update(
                 "INSERT INTO m_cashier_cash_variance_resolution (variance_id, resolution_type, amount, txn_date, gl_account_id, note, "
@@ -402,10 +403,10 @@ public class CashVarianceService {
     }
 
     /** One balanced entry in the cashier's office. Returns its transaction id. */
-    private String journal(AppUser user, Office office, GLAccount debit, GLAccount credit, String currencyCode, LocalDate date,
-            BigDecimal amount, String description) {
-        final String unique = String.valueOf(System.currentTimeMillis()) + user.getId() + office.getId();
-        final String transactionId = Long.toHexString(Long.parseLong(unique));
+    private String journal(Office office, GLAccount debit, GLAccount credit, String currencyCode, LocalDate date, BigDecimal amount,
+            String description) {
+        // Random, so it neither overflows nor repeats however large the user and office ids are; fits VARCHAR(50)
+        final String transactionId = "CV-" + UUID.randomUUID().toString().replace("-", "");
         journalEntryRepository.saveAndFlush(JournalEntry.createNew(office, null, debit, currencyCode, transactionId, false, date,
                 JournalEntryType.DEBIT, amount, description, null, null, null, null, null, null, null));
         journalEntryRepository.saveAndFlush(JournalEntry.createNew(office, null, credit, currencyCode, transactionId, false, date,
