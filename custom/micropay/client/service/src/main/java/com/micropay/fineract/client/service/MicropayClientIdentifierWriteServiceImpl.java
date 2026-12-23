@@ -15,10 +15,15 @@ import com.google.gson.JsonObject;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepositoryWrapper;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.ApiParameterError;
+import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
+import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
 import org.apache.fineract.portfolio.client.api.IdentityTypeConstants;
 import org.apache.fineract.portfolio.client.data.ClientIdentifierCreateRequest;
@@ -49,6 +54,11 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class MicropayClientIdentifierWriteServiceImpl implements ClientIdentifierWriteService {
+
+    private static final String DOCUMENT_TYPE_ID = "documentTypeId";
+    /** The fields read from each entry of a client create request's identifiers. */
+    private static final List<String> FIELDS = List.of(DOCUMENT_TYPE_ID, "documentKey", "status", "description", "issuanceDate",
+            "expiryDate", "locale", "dateFormat");
 
     private final ClientIdentifierWriteService delegate;
     private final ClientIdentifierRepository clientIdentifierRepository;
@@ -98,7 +108,9 @@ public class MicropayClientIdentifierWriteServiceImpl implements ClientIdentifie
 
     /**
      * Creates the identifiers in a client create request's {@code clientIdentifiers} array, with the same rules as
-     * {@link #createClientIdentifier}. The client must already be saved.
+     * {@link #createClientIdentifier}. The client must already be saved. Every entry is read before any is saved: an
+     * entry that is not an object, a field that is not a single value, or a document type that is not a number is
+     * reported as a validation error (it used to fail with an HTTP 500).
      */
     @Transactional
     public void addClientIdentifiers(final Client client, final JsonCommand command) {
@@ -106,8 +118,7 @@ public class MicropayClientIdentifierWriteServiceImpl implements ClientIdentifie
         if (identifiers == null) {
             return;
         }
-        for (final JsonElement element : identifiers) {
-            final ClientIdentifierCreateRequest request = toCreateRequest(client.getId(), element.getAsJsonObject());
+        for (final ClientIdentifierCreateRequest request : readCreateRequests(client.getId(), identifiers)) {
             final Set<ConstraintViolation<ClientIdentifierCreateRequest>> violations = this.validator.validate(request);
             if (!violations.isEmpty()) {
                 throw new ConstraintViolationException(violations);
@@ -121,8 +132,52 @@ public class MicropayClientIdentifierWriteServiceImpl implements ClientIdentifie
                 documentTypeId);
     }
 
+    private static List<ClientIdentifierCreateRequest> readCreateRequests(final Long clientId, final JsonArray identifiers) {
+        final List<ApiParameterError> errors = new ArrayList<>();
+        final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource("client");
+        final List<ClientIdentifierCreateRequest> requests = new ArrayList<>();
+        for (int i = 0; i < identifiers.size(); i++) {
+            final JsonElement element = identifiers.get(i);
+            if (element == null || !element.isJsonObject()) {
+                validator.reset().parameter(ClientApiConstants.clientIdentifiers).failWithCode("must.contain.objects", i);
+                continue;
+            }
+            final JsonObject json = element.getAsJsonObject();
+            final int errorsBefore = errors.size();
+            for (final String field : FIELDS) {
+                final JsonElement value = json.get(field);
+                if (value != null && !value.isJsonNull() && !value.isJsonPrimitive()) {
+                    validator.reset().parameter(field).failWithCode("must.be.a.single.value", i);
+                }
+            }
+            if (errors.size() == errorsBefore && !isLongOrBlank(stringValue(json, DOCUMENT_TYPE_ID))) {
+                validator.reset().parameter(DOCUMENT_TYPE_ID).value(stringValue(json, DOCUMENT_TYPE_ID)).failWithCode("must.be.a.number",
+                        i);
+            }
+            if (errors.size() == errorsBefore) {
+                requests.add(toCreateRequest(clientId, json));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new PlatformApiDataValidationException(errors);
+        }
+        return requests;
+    }
+
+    private static boolean isLongOrBlank(final String value) {
+        if (value == null || value.isBlank()) {
+            return true;
+        }
+        try {
+            Long.parseLong(value.trim());
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
+    }
+
     private static ClientIdentifierCreateRequest toCreateRequest(final Long clientId, final JsonObject json) {
-        return ClientIdentifierCreateRequest.builder().clientId(clientId).documentTypeId(longValue(json, "documentTypeId"))
+        return ClientIdentifierCreateRequest.builder().clientId(clientId).documentTypeId(longValue(json, DOCUMENT_TYPE_ID))
                 .documentKey(stringValue(json, "documentKey")).status(stringValue(json, "status"))
                 .description(stringValue(json, "description")).issuanceDate(stringValue(json, "issuanceDate"))
                 .expiryDate(stringValue(json, "expiryDate")).locale(stringValue(json, "locale")).dateFormat(stringValue(json, "dateFormat"))
