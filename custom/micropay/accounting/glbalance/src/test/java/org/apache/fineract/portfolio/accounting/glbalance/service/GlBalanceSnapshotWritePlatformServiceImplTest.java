@@ -24,6 +24,8 @@ import static org.mockito.Mockito.when;
 
 import com.micropay.fineract.platform.configuration.MicropayConfigurationService;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -229,6 +231,48 @@ class GlBalanceSnapshotWritePlatformServiceImplTest {
         }
 
         @Test
+        void rebuildsTheDaysFromAnEntryPostedLateWithAnEarlierDate() {
+            lastDaily(YESTERDAY);
+            lastSealed(MAY_END);
+            lateEntry(LocalDate.of(2026, 6, 12));
+
+            underTest.updateSnapshotsIncrementally(JOB);
+
+            assertThat(built()).containsExactly("DAILY 2026-06-12", "DAILY 2026-06-13", "DAILY 2026-06-14");
+        }
+
+        @Test
+        void rebuildsSealedMonthsAndTheWholeWindowForAMuchOlderDate() {
+            lastDaily(YESTERDAY);
+            lastSealed(MAY_END);
+            lateEntry(LocalDate.of(2026, 4, 20));
+
+            underTest.updateSnapshotsIncrementally(JOB);
+
+            assertThat(tracked()).containsExactly("MONTHLY 2026-04-01 2026-05-31", "DAILY 2026-06-05 2026-06-14");
+        }
+
+        @Test
+        void rebuildsNothingWhenNoEntryWasAddedSinceTheLastRun() {
+            lastDaily(YESTERDAY);
+            lastSealed(MAY_END);
+            lateEntry(null);
+
+            assertThat(underTest.updateSnapshotsIncrementally(JOB)).isZero();
+        }
+
+        @Test
+        void stillAddsTheNewDaysWhenTheEntriesSinceTheLastRunAreNotLate() {
+            lastDaily(LocalDate.of(2026, 6, 13));
+            lastSealed(MAY_END);
+            lateEntry(YESTERDAY);
+
+            underTest.updateSnapshotsIncrementally(JOB);
+
+            assertThat(built()).containsExactly("DAILY 2026-06-14");
+        }
+
+        @Test
         void removesDailySnapshotsThatHaveLeftTheWindowOnEveryRun() {
             lastDaily(YESTERDAY);
             lastSealed(MAY_END);
@@ -237,6 +281,13 @@ class GlBalanceSnapshotWritePlatformServiceImplTest {
 
             verify(jdbcTemplate).update(contains("snapshot_date < ?"), eq(DAILY), eq(WINDOW_START));
         }
+    }
+
+    private void lateEntry(final LocalDate date) {
+        final OffsetDateTime lastRun = OffsetDateTime.of(2026, 6, 14, 2, 30, 0, 0, ZoneOffset.UTC);
+        when(glBalanceSnapshotTrackingRepository.findLastRunTime()).thenReturn(Optional.of(lastRun));
+        when(jdbcTemplate.queryForObject(contains("created_on_utc >= ?"), eq(LocalDate.class), eq(lastRun.minusHours(1)), eq(YESTERDAY)))
+                .thenReturn(date);
     }
 
     private void businessDate(final LocalDate date) {

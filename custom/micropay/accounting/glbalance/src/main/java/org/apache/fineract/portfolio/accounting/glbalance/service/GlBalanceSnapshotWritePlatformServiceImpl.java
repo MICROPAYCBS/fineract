@@ -10,6 +10,7 @@
 package org.apache.fineract.portfolio.accounting.glbalance.service;
 
 import com.micropay.fineract.platform.configuration.MicropayConfigurationService;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
@@ -32,6 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnapshotWritePlatformService {
 
     private static final LocalDate FALLBACK_START_DATE = LocalDate.of(2010, 1, 1);
+
+    /** Covers entries that were being saved while the last run read the journal, and so were not in its snapshots. */
+    private static final Duration LAST_RUN_OVERLAP = Duration.ofHours(1);
 
     /**
      * The shared bean, which joins the transaction of the repositories. A template on the tenant's own data source
@@ -72,10 +76,13 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
         final LocalDate dailyWindowStart = businessDate.minusDays(resolveDailyRetentionDays());
 
         purgeDailySnapshotsBefore(dailyWindowStart);
+        final Optional<LocalDate> earliestLateEntry = findEarliestEntryDateSinceLastRun(targetDate);
+
         final LocalDate nextDaily = glBalanceSnapshotTrackingRepository
                 .findMaxSnapshotDateToByGranularity(GlBalanceSnapshotConstants.GRANULARITY_DAILY).map(last -> last.plusDays(1))
                 .orElse(dailyWindowStart);
-        final LocalDate dailyFrom = nextDaily.isBefore(dailyWindowStart) ? dailyWindowStart : nextDaily;
+        final LocalDate firstStaleDay = earliestLateEntry.filter(date -> date.isBefore(nextDaily)).orElse(nextDaily);
+        final LocalDate dailyFrom = firstStaleDay.isBefore(dailyWindowStart) ? dailyWindowStart : firstStaleDay;
 
         // The months already sealed are read from the snapshots: older tracking rows also cover months that were still
         // inside the daily window and so were never sealed.
@@ -83,8 +90,10 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
                 .findMaxSnapshotDateByGranularity(GlBalanceSnapshotConstants.GRANULARITY_MONTHLY)
                 .map(last -> YearMonth.from(last).plusMonths(1))
                 .orElseGet(() -> YearMonth.from(findEarliestEntryDate().orElse(dailyWindowStart)));
+        final YearMonth firstStaleMonth = earliestLateEntry.map(YearMonth::from).filter(month -> month.isBefore(firstOpenMonth))
+                .orElse(firstOpenMonth);
 
-        final int rowsAffected = sealMonths(firstOpenMonth, dailyWindowStart, jobExecutionId)
+        final int rowsAffected = sealMonths(firstStaleMonth, dailyWindowStart, jobExecutionId)
                 + buildDailySnapshots(dailyFrom, targetDate, jobExecutionId);
         log.info("GL balance snapshot incremental update through {} ({} sparse rows written/updated)", targetDate, rowsAffected);
         return rowsAffected;
@@ -154,6 +163,18 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
             return Optional.empty();
         }
         return Optional.of(results.getFirst());
+    }
+
+    /**
+     * The earliest date of the entries saved since the last run. Snapshots from that date on may lack them. The
+     * creation time is enough: an entry's amount, date, account and office never change, and a correction is a new
+     * entry.
+     */
+    private Optional<LocalDate> findEarliestEntryDateSinceLastRun(final LocalDate targetDate) {
+        return glBalanceSnapshotTrackingRepository.findLastRunTime()
+                .map(lastRun -> jdbcTemplate.queryForObject(
+                        "SELECT MIN(entry_date) FROM acc_gl_journal_entry WHERE created_on_utc >= ? AND entry_date <= ?", LocalDate.class,
+                        lastRun.minus(LAST_RUN_OVERLAP), targetDate));
     }
 
     private void recordTracking(final String granularity, final LocalDate from, final LocalDate to, final Long jobExecutionId) {

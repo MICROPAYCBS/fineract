@@ -10,6 +10,7 @@
 package org.apache.fineract.portfolio.accounting.glbalance.domain;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -19,4 +20,7 @@ public interface GlBalanceSnapshotTrackingRepository extends JpaRepository<GlBal
 
     @Query("SELECT MAX(t.snapshotDateTo) FROM GlBalanceSnapshotTracking t WHERE t.snapshotGranularity = :granularity")
     Optional<LocalDate> findMaxSnapshotDateToByGranularity(@Param("granularity") String granularity);
+
+    @Query("SELECT MAX(t.createdOnUtc) FROM GlBalanceSnapshotTracking t")
+    Optional<OffsetDateTime> findLastRunTime();
 }

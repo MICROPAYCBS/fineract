@@ -30,9 +30,11 @@ public class GlBalanceSnapshotIntegrationTest extends FeignIntegrationTest {
 
     private static final String BACKFILL = "GLB_BBFL";
     private static final String NIGHTLY_UPDATE = "GLB_SNAP";
+    /** Reads the sealed month-end snapshot of January 2024. */
+    private static final String MONTH_AFTER_ENTRY = "2024-02-10";
 
     @Test
-    void theBackfillCanBeRepeatedAndPicksUpEntriesPostedWithAnEarlierDate() {
+    void theBackfillAndTheNightlyUpdateBothPickUpEntriesPostedWithAnEarlierDate() {
         final Long office = new FeignOfficeHelper(fineractClient()).createOffice(LocalDate.of(2007, 7, 1)).getOfficeId();
         final FeignAccountHelper accounts = new FeignAccountHelper(fineractClient());
         final Long debit = accounts.createAssetAccount(Utils.uniqueRandomStringGenerator("GLB_A_", 6)).getAccountID().longValue();
@@ -46,8 +48,10 @@ public class GlBalanceSnapshotIntegrationTest extends FeignIntegrationTest {
         SchedulerJobHelper.executeAndAwaitJobByShortName(BACKFILL);
         assertThat(balance(office, debit)).isEqualByComparingTo("20");
 
+        post(office, debit, credit);
         SchedulerJobHelper.executeAndAwaitJobByShortName(NIGHTLY_UPDATE);
-        assertThat(balance(office, debit)).isEqualByComparingTo("20");
+        assertThat(balance(office, debit)).isEqualByComparingTo("30");
+        assertThat(balance(office, debit, MONTH_AFTER_ENTRY)).isEqualByComparingTo("30");
     }
 
     private void post(final Long officeId, final Long debit, final Long credit) {
@@ -61,6 +65,10 @@ public class GlBalanceSnapshotIntegrationTest extends FeignIntegrationTest {
     }
 
     private BigDecimal balance(final Long officeId, final Long accountId) {
+        return balance(officeId, accountId, null);
+    }
+
+    private BigDecimal balance(final Long officeId, final Long accountId, final String asOfDate) {
         return ok(() -> fineractClient().create(AdvancedGlAccountEnquiryApi.class).enquire(null, null, officeId, null, "USD", null, null,
                 null, null, null)).stream().filter(row -> accountId.equals(row.getGlAccountId()))
                 .map(GetGlAccountEnquiryResponse::getBalance).findFirst().orElseThrow();

@@ -27,9 +27,9 @@ import org.springframework.stereotype.Component;
  * <p>
  * The balance is summed straight from {@code acc_gl_journal_entry} for the account's GL account, office and currency
  * (debits less credits), rather than taken from the latest {@code m_gl_balance_snapshot} plus the entries after it. The
- * GL balance snapshot of a day is not rebuilt when an entry is later posted with an earlier date, or when a Micropay
- * journal entry update changes an amount in place, so snapshot plus later entries can drift from the GL. A sum over the
- * entries of one GL account always equals the GL, and treasury accounts are few.
+ * GL balance snapshot of a day is rebuilt only by the next nightly run when an entry is later posted with an earlier
+ * date, so until then snapshot plus later entries can differ from the GL. A sum over the entries of one GL account
+ * always equals the GL, and treasury accounts are few.
  * </p>
  */
 @Component
