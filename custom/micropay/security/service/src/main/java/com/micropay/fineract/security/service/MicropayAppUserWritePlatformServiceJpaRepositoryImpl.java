@@ -37,6 +37,8 @@ import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.apache.fineract.commands.domain.CommandSource;
+import org.apache.fineract.commands.domain.CommandSourceRepository;
 import org.apache.fineract.commands.service.CommandWrapperBuilder;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -98,6 +100,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
     private final AppUserPreviousPasswordRepository appUserPreviewPasswordRepository;
     private final StaffRepository staffRepository;
     private final ConfigurationDomainService configurationDomainService;
+    private final CommandSourceRepository commandSourceRepository;
 
     @Override
     @Transactional
@@ -206,7 +209,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
         try {
             final AppUser currentUser = this.context.authenticatedUser(new CommandWrapperBuilder().updateUser(null).build());
 
-            this.fromApiJsonDeserializer.validateForUpdate(command.json(), currentUser);
+            this.fromApiJsonDeserializer.validateForUpdate(command.json(), requesterOf(command, currentUser));
 
             final AppUser userToUpdate = this.appUserRepository.findById(userId).orElseThrow(() -> new UserNotFoundException(userId));
             requireMayUpdate(currentUser, userToUpdate);
@@ -500,6 +503,17 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
     /**
      * Everyone may update their own details and password; {@link #updateUser} keeps them from changing their access.
      */
+    /**
+     * Who asked for the change: the maker when a checker approves it, else the signed-in user. A checker needs only the
+     * checker permission, so the right to update the fields is the maker's.
+     */
+    private AppUser requesterOf(final JsonCommand command, final AppUser signedIn) {
+        if (command.commandId() == null) {
+            return signedIn;
+        }
+        return this.commandSourceRepository.findById(command.commandId()).map(CommandSource::getMaker).orElse(signedIn);
+    }
+
     private static void requireMayUpdate(final AppUser currentUser, final AppUser user) {
         if (!currentUser.getId().equals(user.getId())) {
             MicropayUserAccessRules.requireMayManage(currentUser, user);

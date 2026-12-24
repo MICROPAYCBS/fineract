@@ -171,6 +171,13 @@ User and role changes follow `MicropayUserAccessRules` (security/service), also 
   put `CHANGEPWD_USER` in ordinary roles: users change their own password without it.
 - Without `ALL_FUNCTIONS`, nobody adds permissions to a role they hold.
 
+Users under maker-checker (`CREATE_USER`, `UPDATE_USER`, `CHANGEPWD_USER`), with approval workflows if they are enabled:
+
+- A request without a password waits for approval. One with a password for someone else is refused, because passwords are
+  not stored. Users always change their own details and password without approval.
+- A new user must be sent with `sendPasswordToEmail: true`. The password is generated and emailed when the user is approved.
+- An approved update is checked against the maker's `UPDATE_USER`, and against the access rules of the checker.
+
 Re-sync procedure after an upstream merge: run
 `.\custom\micropay\tools\Show-TwinDrift.ps1 -From <prev-step> -To <step>`
 then `git diff <old-upstream>:<upstream path> <new-upstream>:<upstream path>`
@@ -342,9 +349,9 @@ FINERACT Jira ticket. Ordered by independence from Micropay-specific code.
 | 4 | `GenericDataServiceImpl`, `LoanScheduleHistoryReadPlatformServiceImpl` | `Timestamp` to `LocalDate`/`OffsetDateTime` conversion, logging | `9b854d56c` |
 | 5 | `DateUtils` | `parseLocalDateTime` handles offset-bearing strings (`OffsetDateTime.from(parsed)`) and shares one `parseDateTimeString` helper | `58e857f4f` |
 | 6 | ~~`UpdateTrialBalanceDetailsTasklet`~~ | no longer patched: the file matches upstream; check the trial balance job on PostgreSQL in §6 | `96df01ed3` |
-| 7 | `JpaUserDomainService` | catch `PlatformEmailSendException` so an SMTP outage does not roll back user creation | `cae497044` |
+| 7 | `JpaUserDomainService` | send the welcome email after the commit, so a user held for approval gets none and a mail problem does not undo or fail the creation | `cae497044` |
 | 8 | `ClientMapper` | NPE on null code values | `76fbc45fe` |
-| 9 | `CommandSourceService` | stamp office/client/loan ids (`updateForAudit`) on held maker-checker commands so the inbox can scope by office (the `ApprovalWorkflowHook` call in the same hunk is Micropay-specific) | `14ce0c201` |
+| 9 | `CommandSourceService` | stamp office/client/loan ids (`updateForAudit`) on held maker-checker commands so the inbox can scope by office (the `ApprovalWorkflowHook` call in the same hunk is Micropay-specific); mark a command as sanitized only if a value was masked, so user requests without a password can be held | `14ce0c201` |
 | 10 | `DatabaseSpecificSQLGenerator` | `caseInsensitiveLike(column)` (ILIKE on PostgreSQL, `LOWER() LIKE LOWER()` on MySQL) | `3bfd0154d` |
 | 11 | `JournalEntryRunningBalanceUpdateServiceImpl` | constructor-arity follow-up of the `JournalEntryData` change; not a standalone PR | — |
 | 12 | `UpdateNpaTasklet`, `SavingsSchedularInterestPoster` | job robustness fixes (partly Micropay-specific: deliberate NPA, GL accounts, see §3.3). `PostInterestForSavingTasklet` is upstream's again: it now collects the worker errors itself | — |

@@ -228,7 +228,7 @@ public class CommandSourceService {
             } else {
                 if (commandSource.isSanitized()) {
                     throw new GeneralPlatformDomainRuleException("error.msg.invalid.sanitization",
-                            "Maker-checker command can not be sanitized, please change the permission configuration", permission);
+                            "A request with a password or another value that is not stored cannot wait for approval", permission);
                 }
                 // Stamp office/client/loan ids from the handler result before hold. Held commands never reach the
                 // success-path updateForAudit, and the maker-checker inbox scopes by office_id for branch users.
@@ -243,6 +243,10 @@ public class CommandSourceService {
     public record CommandExecutionResult(CommandProcessingResult result, CommandSource commandSource) {
     }
 
+    /**
+     * Masks the secrets of a command. Only a command that lost a value is marked as sanitized: one sent without any of
+     * the secrets is stored complete, so it can wait for approval and be run again later.
+     */
     private void sanitizeJson(@NonNull CommandSource commandSource, Set<String> sanitizeKeys) {
         if (sanitizeKeys == null || sanitizeKeys.isEmpty()) {
             return;
@@ -260,6 +264,9 @@ public class CommandSourceService {
             sanitizedJson = "";
         } else {
             JsonObject jsonObject = parsedCommand.getAsJsonObject();
+            if (sanitizeKeys.stream().noneMatch(jsonObject::has)) {
+                return;
+            }
             for (String key : sanitizeKeys) {
                 if (jsonObject.has(key)) {
                     jsonObject.addProperty(key, COMMAND_MASK_VALUE);

@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.fineract.commands.domain.CommandSource;
+import org.apache.fineract.commands.domain.CommandSourceRepository;
 import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
@@ -108,6 +110,8 @@ class MicropayAppUserWritePlatformServiceTest {
     private StaffRepository staffRepository;
     @Mock
     private ConfigurationDomainService configuration;
+    @Mock
+    private CommandSourceRepository commandSources;
 
     @InjectMocks
     private MicropayAppUserWritePlatformServiceJpaRepositoryImpl service;
@@ -554,6 +558,23 @@ class MicropayAppUserWritePlatformServiceTest {
 
         assertThat(itAdministrator.getFirstname()).isEqualTo("Ida");
         assertThat(itAdministrator.getPassword()).isEqualTo(NEW_HASH);
+    }
+
+    /** A checker holds only the checker permission, so the right to update the fields is the maker's. */
+    @Test
+    void anApprovedUpdateIsCheckedAgainstTheMakersPermission() {
+        final AppUser maker = user(30L, "it", role(9L, "UPDATE_USER"));
+        signIn(user(31L, "checker", role(10L, "READ_USER")));
+        final CommandSource submitted = mock(CommandSource.class);
+        when(submitted.getMaker()).thenReturn(maker);
+        when(this.commandSources.findById(900L)).thenReturn(Optional.of(submitted));
+        final String body = "{\"firstname\":\"Janet\"}";
+
+        this.service.updateUser(USER_ID, JsonCommand.fromExistingCommand(900L, body, this.json.parse(body), this.json, "USER", USER_ID,
+                null, null, null, null, null, null, null));
+
+        verify(this.validator).validateForUpdate(body, maker);
+        assertThat(this.user.getFirstname()).isEqualTo("Janet");
     }
 
     // helpers

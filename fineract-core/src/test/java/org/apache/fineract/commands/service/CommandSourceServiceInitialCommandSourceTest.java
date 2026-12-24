@@ -102,6 +102,18 @@ class CommandSourceServiceInitialCommandSourceTest {
         assertTrue(source.isSanitized());
     }
 
+    /** Such a command is complete, so it can wait for approval. */
+    @Test
+    void aCommandWithoutTheSanitizedKeysIsKeptAsItIs() {
+        final String json = "{\"name\": \"value\"}";
+
+        final CommandSource source = underTest.getInitialCommandSource(wrapper(json, Set.of("password")), command(json),
+                mock(AppUser.class), "key-1");
+
+        assertEquals(json, source.getCommandAsJson());
+        assertFalse(source.isSanitized());
+    }
+
     @Test
     void storesAnEmptyObjectWhenTheCommandHasNoJson() {
         final CommandSource source = underTest.getInitialCommandSource(wrapper(null, null), command(null), mock(AppUser.class), null);
