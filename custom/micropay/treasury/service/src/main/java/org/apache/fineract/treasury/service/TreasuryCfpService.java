@@ -21,7 +21,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -335,9 +334,8 @@ public class TreasuryCfpService {
 
     @Transactional(readOnly = true)
     public List<TreasuryCfpActivationData> retrieveActivations(final String status) {
-        return (status == null ? this.activationRepository.findAllByOrderByIdDesc()
-                : this.activationRepository.findByStatusOrderByIdDesc(ActivationStatus.valueOf(status.trim().toUpperCase(Locale.ROOT))))
-                .stream().map(this::data).toList();
+        return this.activationRepository.findAllByOrderByIdDesc().stream()
+                .filter(a -> status == null || a.getStatus().name().equalsIgnoreCase(status.trim())).map(this::data).toList();
     }
 
     @Transactional(readOnly = true)
@@ -406,6 +404,7 @@ public class TreasuryCfpService {
                     request.limitId());
         }
         final Set<Long> roles = new LinkedHashSet<>();
+        final Set<Long> users = new LinkedHashSet<>();
         if (request.notifyRoleId() != null) {
             roles.add(request.notifyRoleId());
         }
@@ -413,17 +412,29 @@ public class TreasuryCfpService {
             if (action.ownerRoleId() != null) {
                 roles.add(action.ownerRoleId());
             }
+            if (action.ownerUserId() != null) {
+                users.add(action.ownerUserId());
+            }
             if (action.fundingLineId() != null && !this.fundingLineRepository.existsById(action.fundingLineId())) {
                 throw new TreasuryWorkflowException(ENTITY, "funding.line.not.found",
                         "Funding line " + action.fundingLineId() + " does not exist", action.fundingLineId());
             }
         }
         for (final Long role : roles) {
-            if (Objects.requireNonNullElse(this.jdbcTemplate.queryForObject("SELECT COUNT(1) FROM m_role WHERE id = :id",
-                    new MapSqlParameterSource("id", role), Integer.class), 0) == 0) {
+            if (!exists("SELECT COUNT(1) FROM m_role WHERE id = :id", role)) {
                 throw new TreasuryWorkflowException(ENTITY, "role.not.found", "Role " + role + " does not exist", role);
             }
         }
+        for (final Long user : users) {
+            if (!exists("SELECT COUNT(1) FROM m_appuser WHERE id = :id", user)) {
+                throw new TreasuryWorkflowException(ENTITY, "owner.not.found", "User " + user + " does not exist", user);
+            }
+        }
+    }
+
+    private boolean exists(final String countSql, final Long id) {
+        return Objects.requireNonNullElse(this.jdbcTemplate.queryForObject(countSql, new MapSqlParameterSource("id", id), Integer.class),
+                0) > 0;
     }
 
     private static void apply(final TreasuryCfpTrigger trigger, final TriggerRequest r) {

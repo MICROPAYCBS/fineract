@@ -17,7 +17,5 @@ public interface TreasuryCfpActivationRepository extends JpaRepository<TreasuryC
 
     List<TreasuryCfpActivation> findByTriggerIdAndStatus(Long triggerId, ActivationStatus status);
 
-    List<TreasuryCfpActivation> findByStatusOrderByIdDesc(ActivationStatus status);
-
     List<TreasuryCfpActivation> findAllByOrderByIdDesc();
 }

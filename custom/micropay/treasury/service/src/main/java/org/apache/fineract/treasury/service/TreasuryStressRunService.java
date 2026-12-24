@@ -227,6 +227,7 @@ public class TreasuryStressRunService {
         copy.setLiquid(rule.isLiquid());
         copy.setInstrumentKinds(rule.getInstrumentKinds());
         copy.setDealTypeIds(rule.getDealTypeIds());
+        copy.setClassifications(rule.getClassifications());
         copy.setMaxMaturityDays(rule.getMaxMaturityDays());
         copy.setHaircut(rule.getHaircut());
         return copy;
