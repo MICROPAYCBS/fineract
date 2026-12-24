@@ -27,6 +27,7 @@ import java.util.List;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepository;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
+import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.portfolio.address.data.AddressCreateRequest;
 import org.apache.fineract.portfolio.address.data.AddressCreateResponse;
 import org.apache.fineract.portfolio.address.data.AddressUpdateRequest;
@@ -63,6 +64,8 @@ class MicropayAddressDomainServiceImplTest {
     private ClientAddressRepository repository;
     @Mock
     private AddressDomainService delegate;
+    @Mock
+    private ClientRepositoryWrapper clients;
 
     private MicropayAddressDomainServiceImpl service;
     private Client client;
@@ -75,8 +78,7 @@ class MicropayAddressDomainServiceImplTest {
     @BeforeEach
     void setUp() {
         this.service = new MicropayAddressDomainServiceImpl(mock(Validator.class), mock(FieldConfigurationReadPlatformService.class),
-                mock(AddressRepository.class), this.repository, mock(ClientRepositoryWrapper.class), mock(CodeValueRepository.class),
-                mock(AddressMapper.class));
+                mock(AddressRepository.class), this.repository, this.clients, mock(CodeValueRepository.class), mock(AddressMapper.class));
         // upstream's service is built inside the constructor; the tests put a mock in its place
         ReflectionTestUtils.setField(this.service, "delegate", this.delegate);
 
@@ -155,6 +157,21 @@ class MicropayAddressDomainServiceImplTest {
             assertThat(error.getUserMessageGlobalisationCode()).isEqualTo("validation.msg.Address.isPrimary." + code);
             assertThat(error.getParameterName()).isEqualTo("isPrimary");
         });
+    }
+
+    // ---- office limit
+
+    @Test
+    void addressesOfAClientOfAnotherOfficeCannotBeAddedOrChanged() {
+        final ClientAddress home = existing(true, true);
+        when(this.clients.findOneInUserScope(CLIENT_ID, false)).thenThrow(new NoAuthorizationException("other office"));
+
+        assertThrows(NoAuthorizationException.class, () -> this.service.create(newAddress(null, null)));
+        assertThrows(NoAuthorizationException.class, () -> this.service.update(change(home, false, null)));
+
+        verify(this.delegate, never()).create(any());
+        verify(this.delegate, never()).update(any());
+        assertThat(this.flushes).isEmpty();
     }
 
     // ---- create

@@ -52,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <li>an inactive address cannot be primary, and the primary flag cannot be taken off the customer's only address;</li>
  * <li>after every change, if no active address is primary, the first active one becomes primary.</li>
  * </ul>
+ * An address can be added or changed only for a client of the user's own offices.
+ * <p>
  * Create returns the address id (not the client-address link id), which the update endpoint takes.
  */
 @Service
@@ -62,6 +64,7 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
 
     private final AddressDomainService delegate;
     private final ClientAddressRepository clientAddressRepository;
+    private final ClientRepositoryWrapper clientRepositoryWrapper;
     // the nested address objects of a client create are read into the typed request the address endpoint takes
     private static final Gson GSON = new Gson();
 
@@ -72,11 +75,17 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
         this.delegate = new AddressDomainServiceImpl(validator, fieldConfigurationReadPlatformService, addressRepository,
                 clientAddressRepository, clientRepositoryWrapper, codeValueRepository, addressMapper);
         this.clientAddressRepository = clientAddressRepository;
+        this.clientRepositoryWrapper = clientRepositoryWrapper;
     }
 
     @Override
     @Transactional
     public AddressCreateResponse create(final AddressCreateRequest request) {
+        requireClientInUserScope(request.getClientId());
+        return createAddress(request);
+    }
+
+    private AddressCreateResponse createAddress(final AddressCreateRequest request) {
         final AddressCreateResponse response = this.delegate.create(request);
 
         final ClientAddress clientAddress = this.clientAddressRepository.findById(response.getResourceId())
@@ -97,6 +106,7 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
     @Override
     @Transactional
     public AddressUpdateResponse update(final AddressUpdateRequest request) {
+        requireClientInUserScope(request.getClientId());
         final AddressUpdateResponse response = this.delegate.update(request);
 
         final ClientAddress clientAddress = this.clientAddressRepository.findByClientIdAndAddressId(request.getClientId(),
@@ -144,8 +154,13 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
             throw inactiveAddressCannotBePrimary();
         }
         for (final AddressCreateRequest request : requests) {
-            create(request);
+            createAddress(request);
         }
+    }
+
+    /** As for a client update: only clients of the user's own offices, even where the user may view other branches. */
+    private void requireClientInUserScope(final Long clientId) {
+        this.clientRepositoryWrapper.findOneInUserScope(clientId, false);
     }
 
     private AddressCreateRequest readAddressCreateRequest(final JsonElement address) {

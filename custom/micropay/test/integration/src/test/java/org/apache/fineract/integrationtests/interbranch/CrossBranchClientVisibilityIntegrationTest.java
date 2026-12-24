@@ -18,10 +18,16 @@ import java.util.List;
 import java.util.Map;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.models.AddressData;
+import org.apache.fineract.client.models.ClientAddressRequest;
+import org.apache.fineract.client.models.ClientFamilyMembersData;
+import org.apache.fineract.client.models.FamilyMemberCreateRequest;
+import org.apache.fineract.client.models.FamilyMemberUpdateRequest;
 import org.apache.fineract.client.models.GetClientsClientIdResponse;
 import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
 import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.client.models.PostClientsResponse;
+import org.apache.fineract.client.models.PostCodeValuesDataRequest;
 import org.apache.fineract.client.models.PostOfficesResponse;
 import org.apache.fineract.client.models.PostRolesRequest;
 import org.apache.fineract.client.models.PostUsersRequest;
@@ -120,6 +126,54 @@ public class CrossBranchClientVisibilityIntegrationTest extends FeignIntegration
         final FineractFeignClient otherBranch = createCashierClient(branchA.getOfficeId(), readOnly);
         assertThat(fail(() -> otherBranch.clientFamilyMember().retrieveAllClientFamilyMembers(clientId)).getStatus()).isEqualTo(404);
         assertThat(fail(() -> otherBranch.clientsAddress().retrieveAllClientAddresses(clientId, Map.of())).getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void familyAndAddressesCanBeChangedOnlyFromTheClientsOwnBranch() {
+        final PostOfficesResponse branchA = officeHelper.createOffice(OFFICE_OPENING_DATE);
+        final PostOfficesResponse branchB = officeHelper.createOffice(OFFICE_OPENING_DATE);
+        final Long clientId = createClientAtOffice(branchB.getOfficeId()).getClientId();
+        final Long relationshipId = createCodeValue("RELATIONSHIP");
+        final Long addressTypeId = createCodeValue("ADDRESS_TYPE");
+        final Map<String, Boolean> permissions = Map.of("READ_CLIENT", true, "CREATE_FAMILYMEMBERS", true, "UPDATE_FAMILYMEMBERS", true,
+                "DELETE_FAMILYMEMBERS", true, "CREATE_ADDRESS", true, "UPDATE_ADDRESS", true,
+                CrossBranchServicingConstants.VIEW_OTHER_BRANCH_CLIENT_PERMISSION, true);
+        final FineractFeignClient own = createCashierClient(branchB.getOfficeId(), permissions);
+        final FineractFeignClient other = createCashierClient(branchA.getOfficeId(), permissions);
+        final FamilyMemberCreateRequest member = new FamilyMemberCreateRequest().firstName("Ada").lastName("Lovelace")
+                .relationshipId(relationshipId);
+        final FamilyMemberUpdateRequest rename = new FamilyMemberUpdateRequest().firstName("Augusta");
+        final ClientAddressRequest address = new ClientAddressRequest().addressLine1("Plot 1").street("Kampala Road").city("Kampala");
+
+        final Long memberId = ok(() -> own.clientFamilyMember().createClientFamilyMember(clientId, member)).getResourceId();
+        final Long addressId = ok(() -> own.clientsAddress().createClientAddress(clientId, address, addressTypeId)).getResourceId();
+        final ClientAddressRequest move = new ClientAddressRequest().addressId(addressId).city("Entebbe");
+
+        assertThat(fail(() -> other.clientFamilyMember().createClientFamilyMember(clientId, member)).getStatus()).isEqualTo(403);
+        assertThat(fail(() -> other.clientFamilyMember().updateClientFamilyMember(memberId, clientId, rename)).getStatus()).isEqualTo(403);
+        assertThat(fail(() -> other.clientFamilyMember().deleteClientFamilyMember(memberId, clientId)).getStatus()).isEqualTo(403);
+        assertThat(fail(() -> other.clientsAddress().createClientAddress(clientId, address, addressTypeId)).getStatus()).isEqualTo(403);
+        assertThat(fail(() -> other.clientsAddress().updateClientAddress(clientId, move)).getStatus()).isEqualTo(403);
+        assertThat(ok(() -> fineractClient().clientFamilyMember().retrieveAllClientFamilyMembers(clientId)).stream()
+                .map(ClientFamilyMembersData::getFirstName).toList()).isEqualTo(List.of("Ada"));
+        assertThat(cities(clientId)).isEqualTo(List.of("Kampala"));
+
+        ok(() -> own.clientFamilyMember().updateClientFamilyMember(memberId, clientId, rename));
+        ok(() -> own.clientsAddress().updateClientAddress(clientId, move));
+        assertThat(cities(clientId)).isEqualTo(List.of("Entebbe"));
+        ok(() -> own.clientFamilyMember().deleteClientFamilyMember(memberId, clientId));
+        assertThat(ok(() -> fineractClient().clientFamilyMember().retrieveAllClientFamilyMembers(clientId))).isEmpty();
+    }
+
+    private List<String> cities(final Long clientId) {
+        return ok(() -> fineractClient().clientsAddress().retrieveAllClientAddresses(clientId, Map.of())).stream().map(AddressData::getCity)
+                .toList();
+    }
+
+    private Long createCodeValue(final String codeName) {
+        return ok(() -> fineractClient().codeValues().createCodeValueByCodeName(codeName,
+                new PostCodeValuesDataRequest().name(Utils.uniqueRandomStringGenerator("IT_", 8)).position(1).isActive(true)))
+                .getSubResourceId();
     }
 
     private PostClientsResponse createClientAtOffice(final Long officeId) {
