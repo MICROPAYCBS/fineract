@@ -18,6 +18,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,6 +30,7 @@ import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepository;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
+import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
@@ -37,8 +41,7 @@ import org.apache.fineract.infrastructure.security.service.PlatformSecurityConte
 import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientFamilyMembers;
 import org.apache.fineract.portfolio.client.domain.ClientFamilyMembersRepository;
-import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
-import org.apache.fineract.portfolio.client.serialization.ClientFamilyMemberCommandFromApiJsonDeserializer;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +62,8 @@ class MicropayClientFamilyMembersWritePlatformServiceImplTest {
             + "\"address\":\"Plot 1\",\"age\":36,\"isDependent\":true,\"relationshipId\":1,\"maritalStatusId\":2,\"genderId\":3,"
             + "\"professionId\":4,\"dateOfBirth\":\"17 May 1990\",\"dateFormat\":\"dd MMMM yyyy\",\"locale\":\"en\"}";
 
+    private static final ValidatorFactory VALIDATORS = Validation.buildDefaultValidatorFactory();
+
     @Mock
     private PlatformSecurityContext context;
     @Mock
@@ -78,7 +83,7 @@ class MicropayClientFamilyMembersWritePlatformServiceImplTest {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 12, 23))));
         this.service = new MicropayClientFamilyMembersWritePlatformServiceImpl(this.context, this.codeValues, this.repository,
-                mock(ClientRepositoryWrapper.class), new ClientFamilyMemberCommandFromApiJsonDeserializer(this.jsonHelper));
+                VALIDATORS.getValidator());
         lenient().when(this.codeValues.getReferenceById(anyLong()))
                 .thenAnswer(call -> this.codes.computeIfAbsent(call.getArgument(0), id -> mock(CodeValue.class)));
         lenient().when(this.repository.saveAndFlush(any(ClientFamilyMembers.class))).thenAnswer(call -> {
@@ -87,6 +92,11 @@ class MicropayClientFamilyMembersWritePlatformServiceImplTest {
             ReflectionTestUtils.setField(member, "id", 500L + this.saved.size());
             return member;
         });
+    }
+
+    @AfterAll
+    static void closeValidators() {
+        VALIDATORS.close();
     }
 
     @AfterEach
@@ -186,5 +196,66 @@ class MicropayClientFamilyMembersWritePlatformServiceImplTest {
                 + "\"dateOfBirth\":\"1990-05-17\",\"dateFormat\":\"dd MMMM yyyy\",\"locale\":\"en\"}"));
 
         verify(this.repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void theEndpointsRulesApply() {
+        assertThrows(ConstraintViolationException.class, () -> add("{\"relationshipId\":5}"));
+        assertThrows(ConstraintViolationException.class, () -> add("{\"firstName\":\" \",\"relationshipId\":5}"));
+        assertThrows(ConstraintViolationException.class, () -> add("{\"firstName\":\"Musa\"}"));
+        assertThrows(ConstraintViolationException.class, () -> add("{\"firstName\":\"Musa\",\"relationshipId\":0}"));
+        assertThrows(ConstraintViolationException.class, () -> add(musaWith("age", "-1")));
+        assertThrows(ConstraintViolationException.class, () -> add(musaWith("genderId", "0")));
+        assertThrows(ConstraintViolationException.class, () -> add(musaWith("lastName", "\"" + "x".repeat(101) + "\"")));
+        assertThrows(ConstraintViolationException.class, () -> add(musaWith("emailAddress", "\"" + "x".repeat(51) + "\"")));
+
+        verify(this.repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void oneWrongMemberStopsAllOfThem() {
+        assertThrows(ConstraintViolationException.class, () -> add(FULL_MEMBER, "{\"firstName\":\"Musa\"}"));
+
+        verify(this.repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void valuesOfTheWrongKindAreNamed() {
+        assertRefused("familyMembers", "\"Musa\"");
+        assertRefused("firstName", "{\"firstName\":{},\"relationshipId\":5}");
+        assertRefused("age", musaWith("age", "\"old\""));
+        assertRefused("age", musaWith("age", "1.5"));
+        assertRefused("genderId", musaWith("genderId", "[3]"));
+        assertRefused("isDependent", musaWith("isDependent", "\"maybe\""));
+
+        verify(this.repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aDateOfBirthInTheFutureIsRefused() {
+        final String format = "\",\"dateFormat\":\"yyyy-MM-dd\",\"locale\":\"en";
+        assertRefused("dateOfBirth", musaWith("dateOfBirth", "\"2026-12-24" + format + "\""));
+
+        add(musaWith("dateOfBirth", "\"2026-12-23" + format + "\""));
+        assertThat(this.saved.get(0).getDateOfBirth()).isEqualTo(LocalDate.of(2026, 12, 23));
+    }
+
+    @Test
+    void anInfantAndBlankOptionalDetailsAreAccepted() {
+        add("{\"firstName\":\"Musa\",\"relationshipId\":\"5\",\"age\":0,\"middleName\":\"\",\"mobileNumber\":\"\",\"genderId\":\"\",\"dateOfBirth\":\"\"}");
+
+        assertThat(this.saved.get(0).getAge()).isZero();
+        assertThat(this.saved.get(0).getMiddleName()).isEmpty();
+        assertThat(this.saved.get(0).getGender()).isNull();
+        assertThat(this.saved.get(0).getDateOfBirth()).isNull();
+    }
+
+    private static String musaWith(final String field, final String value) {
+        return "{\"firstName\":\"Musa\",\"relationshipId\":5,\"" + field + "\":" + value + "}";
+    }
+
+    private void assertRefused(final String field, final String member) {
+        final PlatformApiDataValidationException refused = assertThrows(PlatformApiDataValidationException.class, () -> add(member));
+        assertThat(refused.getErrors()).extracting(ApiParameterError::getParameterName).containsExactly(field);
     }
 }
