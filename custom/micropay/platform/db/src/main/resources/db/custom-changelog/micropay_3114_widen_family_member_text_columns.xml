@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  The family member rules allow 100 characters for these fields, but the columns held 50, so a longer value failed
+  with a database error. Widening a VARCHAR changes no data and does not rewrite the table on PostgreSQL.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3114_widen_family_member_text_columns.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="3114-widen-family-member-text-columns" author="micropay">
+        <modifyDataType tableName="m_family_members" columnName="firstname" newDataType="VARCHAR(100)"/>
+        <modifyDataType tableName="m_family_members" columnName="middlename" newDataType="VARCHAR(100)"/>
+        <modifyDataType tableName="m_family_members" columnName="lastname" newDataType="VARCHAR(100)"/>
+        <modifyDataType tableName="m_family_members" columnName="qualification" newDataType="VARCHAR(100)"/>
+        <modifyDataType tableName="m_family_members" columnName="mobile_number" newDataType="VARCHAR(100)"/>
+    </changeSet>
+
+    <!-- On MySQL a type change drops NOT NULL, so firstname gets it back. -->
+    <changeSet id="3114-family-member-firstname-not-null-mysql" author="micropay" context="mysql">
+        <addNotNullConstraint tableName="m_family_members" columnName="firstname" columnDataType="VARCHAR(100)"/>
+    </changeSet>
+
+</databaseChangeLog>

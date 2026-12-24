@@ -12,9 +12,11 @@ package org.apache.fineract.integrationtests.client;
 import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 
 import com.micropay.fineract.integrationtests.MicropayClientHelper;
+import java.util.Collections;
 import java.util.List;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.ClientFamilyMembersData;
+import org.apache.fineract.client.models.FamilyMemberCreateRequest;
 import org.apache.fineract.client.models.PostClientsFamilyMember;
 import org.apache.fineract.client.models.PostClientsRequest;
 import org.apache.fineract.client.models.PostCodeValuesDataRequest;
@@ -54,6 +56,24 @@ public class ClientCreateFamilyMemberIntegrationTest extends FeignIntegrationTes
                 () -> fineractClient().clientFamilyMember().retrieveAllClientFamilyMembers(clientId));
         assertThat(members.stream().map(ClientFamilyMembersData::getFirstName).toList()).isEqualTo(List.of("Ada"));
         assertThat(members.getFirst().getAge()).isEqualTo(0L);
+    }
+
+    @Test
+    void textsOfTheLongestAllowedLengthAreSaved() {
+        final Long relationshipId = createRelationship();
+        final String longest = "x".repeat(100);
+
+        final Long clientId = MicropayClientHelper.createClient(clientWith(new PostClientsFamilyMember().firstName(longest)
+                .middleName(longest).lastName(longest).qualification(longest).mobileNumber(longest).relationshipId(relationshipId)))
+                .getClientId();
+        ok(() -> fineractClient().clientFamilyMember().createClientFamilyMember(clientId, new FamilyMemberCreateRequest().firstName(longest)
+                .middleName(longest).lastName(longest).qualification(longest).mobileNumber(longest).relationshipId(relationshipId)));
+
+        final List<ClientFamilyMembersData> members = ok(
+                () -> fineractClient().clientFamilyMember().retrieveAllClientFamilyMembers(clientId));
+        assertThat(members.size()).isEqualTo(2);
+        members.forEach(member -> assertThat(List.of(member.getFirstName(), member.getMiddleName(), member.getLastName(),
+                member.getQualification(), member.getMobileNumber())).isEqualTo(Collections.nCopies(5, longest)));
     }
 
     private CallFailedRuntimeException createExpectingError(final PostClientsFamilyMember member) {
