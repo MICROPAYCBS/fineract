@@ -194,7 +194,7 @@ re-synced `ClientWritePlatformServiceJpaRepositoryImpl`, `ClientIdentifierReadPl
 `JournalEntryWritePlatformServiceJpaRepositoryImpl` (DTO package move +
 `createJournalEntriesForLoanTransaction(AccountingBridgeDataDTO, boolean)`; upstream of
 `JournalEntryWritePlatformServiceImpl`). Step 3 (`origin/develop` / JDK 25) re-synced
-`ReadReportingServiceImpl` (untyped integer bind), `AppUserWritePlatformServiceJpaRepositoryImpl`
+`ReadReportingServiceImpl` (untyped integer bind; below head office, `officeId` must be the user's own office or one under it, and defaults to the own office), `AppUserWritePlatformServiceJpaRepositoryImpl`
 (office/staff check), `SearchReadServiceImpl` (transaction-search SQL/columns),
 `ChargeReadPlatformServiceImpl` (WC loan charge-time filter),
 `ChargeWritePlatformServiceJpaRepositoryImpl` (exists SQL),

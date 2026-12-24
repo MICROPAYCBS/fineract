@@ -50,6 +50,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
@@ -70,6 +71,7 @@ import org.apache.fineract.infrastructure.dataqueries.service.PreparedQuery;
 import org.apache.fineract.infrastructure.dataqueries.service.ReadReportingService;
 import org.apache.fineract.infrastructure.report.service.ReportParameterTypeResolver;
 import org.apache.fineract.infrastructure.security.exception.InputValidationException;
+import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.infrastructure.security.service.SqlInjectionPreventerService;
 import org.apache.fineract.infrastructure.security.utils.LogParameterEscapeUtil;
@@ -97,6 +99,11 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
 
     /** Matches any {@code ${placeholderName}} token in a report SQL template. */
     private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\$\\{([^}]+)\\}");
+
+    /** The report parameter that names the office. */
+    private static final String OFFICE_PARAM = "officeId";
+
+    private static final String HEAD_OFFICE_HIERARCHY = ".";
 
     /** A plain integer with no leading zeros, so identifiers like {@code 000123} stay strings. */
     private static final Pattern UNTYPED_INTEGER = Pattern.compile("-?(0|[1-9]\\d*)");
@@ -281,15 +288,45 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
             normalisedParams.put(key, entry.getValue());
         }
 
-        // Step 4 — apply stretchy parameter defaults for registered params omitted from the request
-        for (Map.Entry<String, String> entry : this.reportParameterTypeResolver.loadParamDefaults(name).entrySet()) {
+        // Step 4 — apply stretchy parameter defaults for registered params omitted from the request. The office
+        // defaults
+        // to the office of the user: the stored default is head office.
+        final Map<String, String> storedDefaults = this.reportParameterTypeResolver.loadParamDefaults(name);
+        if (storedDefaults.containsKey(OFFICE_PARAM)) {
+            normalisedParams.putIfAbsent(OFFICE_PARAM, currentUser.getOffice().getId().toString());
+        }
+        for (Map.Entry<String, String> entry : storedDefaults.entrySet()) {
             final String defaultValue = usableDefault(entry.getValue(), paramFormatTypes.get(entry.getKey()));
             if (defaultValue != null) {
                 normalisedParams.putIfAbsent(entry.getKey(), defaultValue);
             }
         }
+        if (normalisedParams.containsKey(OFFICE_PARAM)) {
+            validateOfficeAccess(normalisedParams.get(OFFICE_PARAM), currentUser);
+        }
 
         return buildPreparedQuery(name, normalisedParams, sql, paramFormatTypes);
+    }
+
+    /**
+     * Many report queries take the office as given, so the office is checked here for all of them. Below head office,
+     * only the office of the user and the offices under it are accepted; values such as -1, which some reports read as
+     * "all offices", are refused too.
+     */
+    private void validateOfficeAccess(final String officeId, final AppUser currentUser) {
+        final String userHierarchy = currentUser.getOffice().getHierarchy();
+        if (HEAD_OFFICE_HIERARCHY.equals(userHierarchy)) {
+            return;
+        }
+        final String requestedHierarchy = NumberUtils.isParsable(officeId) ? findOfficeHierarchy(officeId) : null;
+        if (requestedHierarchy == null || !requestedHierarchy.startsWith(userHierarchy)) {
+            throw new NoAuthorizationException("Reports can only be run for your own office and the offices under it");
+        }
+    }
+
+    private String findOfficeHierarchy(final String officeId) {
+        return this.jdbcTemplate.queryForList("SELECT hierarchy FROM m_office WHERE id = ?", String.class, new BigDecimal(officeId))
+                .stream().findFirst().orElse(null);
     }
 
     /**
