@@ -51,6 +51,7 @@ import org.springframework.stereotype.Component;
         Search GL accounts with hybrid running balances (snapshot + journal delta through an as-of date).
         All search filters are optional but at least one must be provided (description and type count; asOfDate and excludeZeroBalance do not).
         By default zero-balance rows are excluded unless excludeZeroBalance=false.
+        Only the user's own branch and those under it are searched.
         Each result row is one office × department × GL account × currency.
         """)
 @RequiredArgsConstructor

@@ -23,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.accounting.glaccount.exception.GLAccountNotFoundException;
 import org.apache.fineract.accounting.journalentry.domain.JournalEntryType;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.office.exception.OfficeNotFoundException;
 import org.apache.fineract.portfolio.accounting.glbalance.GlBalanceSnapshotConstants;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountLedgerData;
@@ -38,6 +39,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerReadPlatformService {
 
+    private final PlatformSecurityContext context;
     private final JdbcTemplate jdbcTemplate;
     private final GlAccountLedgerDataValidator dataValidator;
 
@@ -46,7 +48,7 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
         this.dataValidator.validate(request);
 
         final AccountMeta account = loadAccount(request.getGlAccountId());
-        final String officeName = loadOfficeName(request.getOfficeId());
+        final String officeName = loadNameOfAllowedOffice(request.getOfficeId());
         final String departmentName = loadDepartmentName(request.getDepartmentId());
         final String currencyCode = request.getCurrencyCode().trim();
 
@@ -105,9 +107,13 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
         }
     }
 
-    private String loadOfficeName(final Long officeId) {
+    /** The user may read their own branch and those under it, as in the journal entry list. */
+    private String loadNameOfAllowedOffice(final Long officeId) {
         try {
-            return this.jdbcTemplate.queryForObject("SELECT name FROM m_office WHERE id = ?", String.class, officeId);
+            final OfficeMeta office = this.jdbcTemplate.queryForObject("SELECT name, hierarchy FROM m_office WHERE id = ?",
+                    (rs, rowNum) -> new OfficeMeta(rs.getString("name"), rs.getString("hierarchy")), officeId);
+            this.context.validateAccessRights(office.hierarchy());
+            return office.name();
         } catch (final EmptyResultDataAccessException ex) {
             throw new OfficeNotFoundException(officeId, ex);
         }
@@ -273,6 +279,9 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
             sql.append("AND ").append(columnExpression).append(" = ? ");
             params.add(departmentId);
         }
+    }
+
+    private record OfficeMeta(String name, String hierarchy) {
     }
 
     private record AccountMeta(Long id, String glCode, String name, Integer classification) {

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  Journal entry type 1 is a credit and type 2 a debit. The General Ledger report read them the other way round, so its
+  debit and credit columns were swapped and its balances had the wrong sign.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3115_general_ledger_report_debit_credit_fix.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet author="micropay" id="3115-postgresql-general-ledger-debit-credit" context="postgresql">
+        <sqlFile path="db/custom-sql/micropay/V3115__general_ledger_report_debit_credit_fix.postgresql.sql"
+            splitStatements="false"
+            stripComments="false"/>
+    </changeSet>
+
+    <changeSet author="micropay" id="3115-mysql-general-ledger-debit-credit" context="mysql">
+        <sqlFile path="db/custom-sql/micropay/V3115__general_ledger_report_debit_credit_fix.mysql.sql"
+            splitStatements="false"
+            stripComments="false"/>
+    </changeSet>
+
+</databaseChangeLog>

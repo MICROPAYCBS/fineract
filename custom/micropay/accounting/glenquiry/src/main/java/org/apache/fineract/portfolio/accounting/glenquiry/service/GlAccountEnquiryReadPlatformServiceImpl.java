@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.accounting.glbalance.GlBalanceSnapshotConstants;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountEnquiryData;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountEnquiryRequest;
@@ -32,6 +33,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class GlAccountEnquiryReadPlatformServiceImpl implements GlAccountEnquiryReadPlatformService {
 
+    private final PlatformSecurityContext context;
     private final JdbcTemplate jdbcTemplate;
     private final GlAccountEnquiryDataValidator dataValidator;
 
@@ -94,7 +96,8 @@ public class GlAccountEnquiryReadPlatformServiceImpl implements GlAccountEnquiry
         sql.append("LEFT JOIN acc_gl_account parent ON parent.id = aga.parent_id ");
         sql.append("INNER JOIN m_office o ON o.id = balances.office_id ");
         sql.append("LEFT JOIN m_department d ON d.id = balances.department_id ");
-        sql.append("WHERE 1 = 1 ");
+        sql.append("WHERE o.hierarchy LIKE ? ");
+        params.add(this.context.officeHierarchy() + "%");
 
         appendAccountAndDimensionFilters(sql, params, request);
         sql.append("ORDER BY o.name, d.department_name, aga.gl_code, balances.currency_code ");

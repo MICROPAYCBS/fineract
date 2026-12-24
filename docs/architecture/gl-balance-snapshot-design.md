@@ -51,7 +51,7 @@ Enquiry **details** (period movement + balances) use `GET /v1/glaccounts/{glAcco
 
 Response always includes `summary` (`openingBalance`, `totalDebit`, `totalCredit`, `closingBalance`, `lastUpdated`) plus `entries` (newest-first, each with `runningBalance`). Opening uses the same hybrid watermark + JE delta as GeneralLedgerReport Table. Balances have the same sign as the GL enquiry: assets and expenses are positive when in debit, liabilities, equity and income when in credit. Empty periods return `entries: []`, `totalDebit`/`totalCredit` = 0, `closingBalance` = `openingBalance`, and `lastUpdated` = `null`. `lastUpdated` is `MAX(created_on_utc)` over matching period lines when activity exists.
 
-Permission: `READ_GLACCOUNT`. List enquiry (`GET /v1/glaccounts/enquiry`) is unchanged. UI wiring: [`docs/prompts/gl-account-ledger-details-ui-agent-prompt.md`](../prompts/gl-account-ledger-details-ui-agent-prompt.md).
+Permission: `READ_GLACCOUNT`. As in the journal entry list, a user reads only their own branch and those under it: the ledger refuses another office with 403, and the list enquiry (`GET /v1/glaccounts/enquiry`) leaves its rows out. UI wiring: [`docs/prompts/gl-account-ledger-details-ui-agent-prompt.md`](../prompts/gl-account-ledger-details-ui-agent-prompt.md).
 
 ## Archiving contract
 

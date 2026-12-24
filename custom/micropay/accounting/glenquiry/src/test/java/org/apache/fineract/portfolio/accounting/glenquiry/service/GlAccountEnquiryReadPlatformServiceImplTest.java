@@ -29,6 +29,7 @@ import java.util.Map;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountEnquiryData;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountEnquiryRequest;
 import org.junit.jupiter.api.AfterEach;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -50,6 +52,9 @@ import org.springframework.jdbc.core.RowMapper;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class GlAccountEnquiryReadPlatformServiceImplTest {
+
+    @Mock
+    private PlatformSecurityContext context;
 
     @Mock
     private JdbcTemplate jdbcTemplate;
@@ -65,6 +70,7 @@ class GlAccountEnquiryReadPlatformServiceImplTest {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Asia/Kampala", null));
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 7, 19))));
         doNothing().when(this.dataValidator).validate(any());
+        when(this.context.officeHierarchy()).thenReturn(".3.");
     }
 
     @AfterEach
@@ -227,8 +233,8 @@ class GlAccountEnquiryReadPlatformServiceImplTest {
         this.service.enquire(GlAccountEnquiryRequest.builder().officeId(1L).build());
 
         final ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
-        verify(this.jdbcTemplate).query(anyString(), any(RowMapper.class), params.capture());
+        verify(this.jdbcTemplate).query(ArgumentMatchers.contains("WHERE o.hierarchy LIKE ?"), any(RowMapper.class), params.capture());
         assertThat(params.getValue()).containsExactly(Date.valueOf(monthEnd), "MONTHLY", Date.valueOf(LocalDate.of(2026, 7, 19)),
-                Date.valueOf(monthEnd), 1L);
+                Date.valueOf(monthEnd), ".3.%", 1L);
     }
 }

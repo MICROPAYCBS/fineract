@@ -12,9 +12,12 @@ package org.apache.fineract.portfolio.accounting.glenquiry.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,6 +32,8 @@ import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
 import org.apache.fineract.accounting.glaccount.exception.GLAccountNotFoundException;
+import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.office.exception.OfficeNotFoundException;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountLedgerData;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountLedgerRequest;
@@ -54,6 +59,9 @@ import org.springframework.jdbc.core.RowMapper;
 class GlAccountLedgerReadPlatformServiceImplTest {
 
     private static final LocalDate SNAPSHOT_DATE = LocalDate.of(2026, 6, 29);
+
+    @Mock
+    private PlatformSecurityContext context;
 
     @Mock
     private JdbcTemplate jdbcTemplate;
@@ -192,9 +200,20 @@ class GlAccountLedgerReadPlatformServiceImplTest {
 
         reset(this.jdbcTemplate);
         stubAccountOfficeAndDepartment();
-        when(this.jdbcTemplate.queryForObject(eq("SELECT name FROM m_office WHERE id = ?"), eq(String.class), any()))
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("FROM m_office WHERE id"), any(RowMapper.class), any()))
                 .thenThrow(new EmptyResultDataAccessException(1));
         assertThatThrownBy(() -> this.service.retrieveLedger(request())).isInstanceOf(OfficeNotFoundException.class);
+    }
+
+    @Test
+    void anOfficeOutsideTheUsersOwnIsRefusedBeforeAnyBalanceIsRead() throws Exception {
+        stubAccountOfficeAndDepartment();
+        doThrow(new NoAuthorizationException("no")).when(this.context).validateAccessRights(".");
+
+        assertThatThrownBy(() -> this.service.retrieveLedger(request())).isInstanceOf(NoAuthorizationException.class);
+
+        verify(this.jdbcTemplate, never()).queryForObject(anyString(), eq(BigDecimal.class), any(Object[].class));
+        verify(this.jdbcTemplate, never()).query(anyString(), any(RowMapper.class), any(Object[].class));
     }
 
     @Test
@@ -224,8 +243,13 @@ class GlAccountLedgerReadPlatformServiceImplTest {
                     when(rs.wasNull()).thenReturn(false);
                     return mapper.mapRow(rs, 0);
                 });
-        when(this.jdbcTemplate.queryForObject(eq("SELECT name FROM m_office WHERE id = ?"), eq(String.class), any()))
-                .thenReturn("Head Office");
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("FROM m_office WHERE id"), any(RowMapper.class), any()))
+                .thenAnswer(invocation -> {
+                    final ResultSet rs = mock(ResultSet.class);
+                    when(rs.getString("name")).thenReturn("Head Office");
+                    when(rs.getString("hierarchy")).thenReturn(".");
+                    return invocation.<RowMapper<?>>getArgument(1).mapRow(rs, 0);
+                });
         when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("FROM m_department"), eq(String.class), any()))
                 .thenReturn("Information Technology");
     }
