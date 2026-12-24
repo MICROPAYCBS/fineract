@@ -511,10 +511,11 @@ public class TreasuryTrustService {
         int rows = 0;
         final List<Long> deals = this.holdingRepository.findAllByOrderByIdAsc().stream().map(TreasuryTrustHolding::getDealId).toList();
         if (!deals.isEmpty()) {
+            // an accrual runs up to, not including, its to_date: the one for this date ends the day after it
             final List<Map<String, Object>> accruals = this.jdbcTemplate.queryForList("""
                     SELECT a.deal_id, SUM(a.interest) AS interest FROM m_treasury_deal_accrual a JOIN m_treasury_deal d ON d.id = a.deal_id
-                    WHERE a.deal_id IN (:deals) AND a.to_date = :date AND d.currency_code = :currency GROUP BY a.deal_id
-                    """, new MapSqlParameterSource("deals", deals).addValue("date", date).addValue("currency", currency));
+                    WHERE a.deal_id IN (:deals) AND a.to_date = :toDate AND d.currency_code = :currency GROUP BY a.deal_id
+                    """, new MapSqlParameterSource("deals", deals).addValue("toDate", date.plusDays(1)).addValue("currency", currency));
             for (final Map<String, Object> a : accruals) {
                 rows += record(date, currency, SOURCE_DEAL, ((Number) a.get("deal_id")).longValue(), null, (BigDecimal) a.get("interest"));
             }
