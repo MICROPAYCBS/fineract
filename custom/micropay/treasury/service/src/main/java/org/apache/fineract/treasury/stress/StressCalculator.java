@@ -17,7 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import org.apache.fineract.treasury.liquidity.Bucket;
 import org.apache.fineract.treasury.liquidity.LadderSourceCode;
 
@@ -28,8 +28,8 @@ import org.apache.fineract.treasury.liquidity.LadderSourceCode;
  * <p>
  * Capacity is the liquid holdings that can be sold (the rule set's instrument asset classes after their haircuts and
  * the scenario's) plus the funding lines that count as capacity, each from the first bucket whose last day is at or
- * after its days to access. Holdings counted as capacity are monetised: their deal types' inflows leave the stressed
- * ladder, so the cash is not counted twice.
+ * after its days to access. Holdings counted as capacity are monetised: their own inflows leave the stressed ladder, so
+ * the cash is not counted twice; those of holdings that are not counted stay.
  * </p>
  *
  * <p>
@@ -47,17 +47,21 @@ public final class StressCalculator {
 
     /**
      * @param monetised
-     *            ladder lines whose inflows are replaced by capacity: their stressed inflow is zero
+     *            how much of a ladder line's contractual inflow comes from holdings counted as capacity: that share of
+     *            the line, with its rollover, leaves the stressed ladder
      */
     public static List<StressLine> shock(final List<Bucket> buckets, final List<LadderLine> lines, final List<Shock> shocks,
-            final Predicate<LadderLine> monetised, final int scale) {
+            final Function<LadderLine, BigDecimal> monetised, final int scale) {
         final List<StressLine> result = new ArrayList<>();
         final Map<LadderLine, StressLine> byLine = new LinkedHashMap<>();
         for (final LadderLine line : lines) {
             final StressLine stress = new StressLine(line.bucketSeq(), line.bucketCode(), line.source(), line.lineCode(), line.productId(),
                     line.productName(), line.total());
-            if (monetised.test(line) && line.total().signum() > 0) {
-                stress.change(BigDecimal.ZERO.setScale(scale, RoundingMode.HALF_UP), "Monetised as counterbalancing capacity");
+            final BigDecimal sold = line.contractual().signum() > 0 ? monetised.apply(line).min(line.contractual()) : BigDecimal.ZERO;
+            if (sold.signum() > 0) {
+                stress.change(
+                        line.total().multiply(line.contractual().subtract(sold)).divide(line.contractual(), scale, RoundingMode.HALF_UP),
+                        "Monetised as counterbalancing capacity");
             }
             result.add(stress);
             byLine.put(line, stress);

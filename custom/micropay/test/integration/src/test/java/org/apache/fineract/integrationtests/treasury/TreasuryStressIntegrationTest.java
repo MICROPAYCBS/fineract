@@ -44,8 +44,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * A stress test of a branch with cash, one placement and a payment due in five days: the placement counts as capacity
- * once, the branch survives 7.38 days, and the contingency funding plan's trigger opens, is worked through and closed.
+ * A stress test of a branch with cash, two placements and a payment due in five days: the one held for trading is sold,
+ * so it counts as capacity once; the one held to maturity still pays in. The branch survives 7.09 days, and the
+ * contingency funding plan's trigger opens, is worked through and closed.
  */
 public class TreasuryStressIntegrationTest extends FeignIntegrationTest {
 
@@ -92,8 +93,9 @@ public class TreasuryStressIntegrationTest extends FeignIntegrationTest {
     @Test
     void aBranchThatRunsOutOfCashOpensItsContingencyPlan() {
         new FeignBusinessDateHelper(fineractClient()).runAt("02 March 2026", "dd MMMM yyyy", () -> {
-            // 1,000 in the bank, of which 600 is placed until the 30th; 1,300 to pay in five days
-            settledPlacement();
+            // 1,000 in the bank, of which 600 is placed for trading and 200 to maturity on the 6th; 1,300 to pay on the
+            // 7th
+            settledPlacements();
             ok(() -> commands().create("ladder-items", Map.of("name", "IT payment", "direction", "OUTFLOW", "amount", 1300, "currencyCode",
                     CURRENCY, "officeId", this.office, "oneOffDate", "2026-03-07", "activeFrom", TODAY)));
             final Long ruleSet = ruleSet();
@@ -117,8 +119,11 @@ public class TreasuryStressIntegrationTest extends FeignIntegrationTest {
                 final Map<String, Object> result = ok(() -> commands().stress(run));
                 assertThat(eligible(result, "TRADING")).isEqualByComparingTo("600");
                 assertThat(eligible(result, "FOR_SALE")).as("the placement is held for trading").isEqualByComparingTo("0");
-                // 1,000 at the start of day 2, 300 short at the end of day 8: 2 + 7 x 1,000 / 1,300
-                assertThat(decimal(result.get("survivalDays"))).isEqualByComparingTo("7.38");
+                assertThat(stressedDeals(result, "D8")).as("held to maturity, so its 200 and interest still come in")
+                        .isEqualByComparingTo("200.26");
+                assertThat(stressedDeals(result, "REST")).as("sold, so it does not also mature").isEqualByComparingTo("0");
+                // 800 at the start of day 2, 299.74 short at the end of day 8: 2 + 7 x 800 / 1,099.74
+                assertThat(decimal(result.get("survivalDays"))).isEqualByComparingTo("7.09");
 
                 Map<String, Object> activation = openActivation(trigger);
                 assertThat(activation.get("stage")).isEqualTo("ALERT");
@@ -194,7 +199,7 @@ public class TreasuryStressIntegrationTest extends FeignIntegrationTest {
         return id;
     }
 
-    private void settledPlacement() {
+    private void settledPlacements() {
         final Long bankGl = this.glAccounts.createAssetAccount("TRS_ST_BANK").getAccountID().longValue();
         final Long placedGl = this.glAccounts.createAssetAccount("TRS_ST_PLACED").getAccountID().longValue();
         final Long receivableGl = this.glAccounts.createAssetAccount("TRS_ST_RECV").getAccountID().longValue();
@@ -216,14 +221,21 @@ public class TreasuryStressIntegrationTest extends FeignIntegrationTest {
                 new PostTreasuryDealTypesRequest().code(code("MM")).name("Placement").instrumentKind("MONEY_MARKET_PLACEMENT")
                         .principalGlAccountId(placedGl).interestReceivableGlAccountId(receivableGl).interestIncomeGlAccountId(incomeGl)))
                 .getResourceId();
-        final Long deal = ok(() -> deals().captureDeal(new PostTreasuryDealsRequest().dealTypeId(type).counterpartyId(counterparty)
-                .settlementAccountId(settlement).tradeDate(TODAY).valueDate(TODAY).maturityDate("2026-03-30").amount(new BigDecimal("600"))
-                .rate(new BigDecimal("12")).classification("FVTPL"))).getResourceId();
         final TreasuryDealsApi approver = userWith("APPROVE_TREASURYDEAL").create(TreasuryDealsApi.class);
-        ok(() -> approver.actOnDeal(deal, "approve", new PostTreasuryDealsDealIdRequest()));
         final TreasuryDealsApi confirmer = userWith("CONFIRM_TREASURYDEAL").create(TreasuryDealsApi.class);
-        ok(() -> confirmer.actOnDeal(deal, "confirm", new PostTreasuryDealsDealIdRequest().confirmationReference("C1")));
         final TreasuryDealsApi settler = userWith("SETTLE_TREASURYDEAL").create(TreasuryDealsApi.class);
+        final PostTreasuryDealsRequest placement = new PostTreasuryDealsRequest().dealTypeId(type).counterpartyId(counterparty)
+                .settlementAccountId(settlement).tradeDate(TODAY).valueDate(TODAY).rate(new BigDecimal("12"));
+        settle(placement.maturityDate("2026-03-30").amount(new BigDecimal("600")).classification("FVTPL"), approver, confirmer, settler);
+        settle(placement.maturityDate("2026-03-06").amount(new BigDecimal("200")).classification("AMORTISED_COST"), approver, confirmer,
+                settler);
+    }
+
+    private void settle(final PostTreasuryDealsRequest request, final TreasuryDealsApi approver, final TreasuryDealsApi confirmer,
+            final TreasuryDealsApi settler) {
+        final Long deal = ok(() -> deals().captureDeal(request)).getResourceId();
+        ok(() -> approver.actOnDeal(deal, "approve", new PostTreasuryDealsDealIdRequest()));
+        ok(() -> confirmer.actOnDeal(deal, "confirm", new PostTreasuryDealsDealIdRequest().confirmationReference("C1")));
         ok(() -> settler.actOnDeal(deal, "settle", new PostTreasuryDealsDealIdRequest()));
     }
 
@@ -246,6 +258,11 @@ public class TreasuryStressIntegrationTest extends FeignIntegrationTest {
     private static BigDecimal eligible(final Map<String, Object> stress, final String assetClass) {
         return list(stress, "capacity").stream().filter(c -> assetClass.equals(c.get("reference")))
                 .map(c -> decimal(c.get("eligibleAmount"))).findFirst().orElseThrow();
+    }
+
+    private static BigDecimal stressedDeals(final Map<String, Object> stress, final String bucket) {
+        return list(stress, "lines").stream().filter(l -> "DEALS".equals(l.get("source")) && bucket.equals(l.get("bucketCode")))
+                .map(l -> decimal(l.get("stressedAmount"))).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     @SuppressWarnings("unchecked")

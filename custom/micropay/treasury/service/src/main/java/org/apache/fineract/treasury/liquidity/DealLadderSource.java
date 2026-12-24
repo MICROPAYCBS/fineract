@@ -14,6 +14,7 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,15 @@ public class DealLadderSource implements LadderSource {
             JOIN m_treasury_deal_type t ON t.id = d.deal_type_id
             WHERE d.status IN ('APPROVED', 'CONFIRMED', 'SETTLED') AND f.status IN ('EXPECTED', 'PARTIAL') AND d.currency_code = :currency
               AND (:officeId IS NULL OR d.office_id = :officeId)
+            ORDER BY d.id, f.sequence_number
+            """;
+
+    private static final String INFLOWS_SQL = """
+            SELECT d.deal_type_id, t.code AS type_code, f.flow_type, f.due_date, f.amount - f.settled_amount AS amount
+            FROM m_treasury_deal_cashflow f
+            JOIN m_treasury_deal d ON d.id = f.deal_id
+            JOIN m_treasury_deal_type t ON t.id = d.deal_type_id
+            WHERE d.id IN (:dealIds) AND f.status IN ('EXPECTED', 'PARTIAL') AND f.amount > f.settled_amount
             ORDER BY d.id, f.sequence_number
             """;
 
@@ -88,6 +98,15 @@ public class DealLadderSource implements LadderSource {
                     kind.isAsset() ? rs.getBigDecimal("consideration") : rs.getBigDecimal("amount"));
         });
         return flows(context, flows, settlements);
+    }
+
+    /** The open contractual flows of the asset deals given, as they stand on the ladder before any rollover. */
+    public List<LadderFlow> inflows(final Collection<Long> dealIds) {
+        return dealIds.isEmpty() ? List.of()
+                : this.jdbcTemplate.query(INFLOWS_SQL, new MapSqlParameterSource("dealIds", dealIds),
+                        (rs, i) -> LadderFlow.contractual(LadderSourceCode.DEALS,
+                                "PRINCIPAL".equals(rs.getString("flow_type")) ? PRINCIPAL : INTEREST, rs.getLong("deal_type_id"),
+                                rs.getString("type_code"), rs.getObject("due_date", LocalDate.class), rs.getBigDecimal("amount")));
     }
 
     public static List<LadderFlow> flows(final LadderContext context, final List<DealFlow> dealFlows, final List<Settlement> settlements) {

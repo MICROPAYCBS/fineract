@@ -95,11 +95,23 @@ class StressCalculatorTest {
     void monetisedHoldingsLeaveTheirInflowsToTheCapacity() {
         final List<LadderLine> lines = List.of(line(WEEK, LadderSourceCode.DEALS, "DEAL_PRINCIPAL", 24L, "500", "0"),
                 line(WEEK, LadderSourceCode.DEALS, "DEAL_PRINCIPAL", 11L, "-500", "0"));
-        final List<StressLine> stressed = StressCalculator.shock(BUCKETS, lines, List.of(),
-                l -> l.productId() == 24L || l.productId() == 11L, 2);
+        final List<StressLine> stressed = StressCalculator.shock(BUCKETS, lines, List.of(), l -> new BigDecimal("500"), 2);
         assertEquals(0, stressed.get(1).getStressed().signum());
         assertEquals("Monetised as counterbalancing capacity", stressed.get(1).shockLabels());
         assertEquals(new BigDecimal("-500"), stressed.get(0).getStressed(), "outflows stay");
+    }
+
+    @Test
+    void onlyTheShareOfTheHoldingsSoldLeavesALineWithItsRollover() {
+        // 500 due, 40% expected to roll; holdings of 200 are sold, the other 300 pay in 60%
+        final List<LadderLine> lines = List.of(line(WEEK, LadderSourceCode.DEALS, "DEAL_PRINCIPAL", 24L, "500", "-200"));
+        assertEquals(new BigDecimal("180.00"),
+                StressCalculator.shock(BUCKETS, lines, List.of(), l -> new BigDecimal("200"), 2).getFirst().getStressed());
+        assertEquals(0, StressCalculator.shock(BUCKETS, lines, List.of(), l -> new BigDecimal("900"), 2).getFirst().getStressed().signum(),
+                "never more than the line");
+        final StressLine kept = StressCalculator.shock(BUCKETS, lines, List.of(), l -> BigDecimal.ZERO, 2).getFirst();
+        assertEquals(new BigDecimal("300"), kept.getStressed());
+        assertEquals(false, kept.isShocked());
     }
 
     @Test
@@ -168,15 +180,15 @@ class StressCalculatorTest {
     }
 
     private static List<StressLine> shock(final List<LadderLine> lines, final Shock shock) {
-        return StressCalculator.shock(BUCKETS, lines, List.of(shock), l -> false, 2);
+        return StressCalculator.shock(BUCKETS, lines, List.of(shock), l -> BigDecimal.ZERO, 2);
     }
 
     private static List<BucketResult> results(final List<String> nets, final String liquid, final List<FundingAccess> funding) {
         final List<LadderLine> lines = List.of(line(ON, LadderSourceCode.FIXED, "X", null, nets.get(0), "0"),
                 line(WEEK, LadderSourceCode.FIXED, "X", null, nets.get(1), "0"),
                 line(LAST, LadderSourceCode.FIXED, "X", null, nets.get(2), "0"));
-        return StressCalculator.buckets(BUCKETS, StressCalculator.shock(BUCKETS, lines, List.of(), l -> false, 2), new BigDecimal(liquid),
-                funding, new BigDecimal(liquid), funding);
+        return StressCalculator.buckets(BUCKETS, StressCalculator.shock(BUCKETS, lines, List.of(), l -> BigDecimal.ZERO, 2),
+                new BigDecimal(liquid), funding, new BigDecimal(liquid), funding);
     }
 
     private static LadderLine line(final Bucket bucket, final LadderSourceCode source, final String code, final Long product,

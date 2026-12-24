@@ -10,6 +10,7 @@
 package org.apache.fineract.treasury.liquidity;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -103,8 +104,15 @@ public final class LadderBuilder {
 
     /** The bucket of the flow, or null beyond a bounded last bucket. */
     static Bucket bucketOf(final LadderContext context, final LadderFlow flow) {
-        final long day = flow.date() == null ? 0 : Math.max(0, ChronoUnit.DAYS.between(context.asOf(), flow.date()));
-        for (final Bucket bucket : context.buckets()) {
+        return bucketOf(context.buckets(), context.asOf(), flow.date());
+    }
+
+    /**
+     * The bucket of a date, the first for one that has passed or is not known, or null beyond a bounded last bucket.
+     */
+    public static Bucket bucketOf(final List<Bucket> buckets, final LocalDate asOf, final LocalDate date) {
+        final long day = date == null ? 0 : Math.max(0, ChronoUnit.DAYS.between(asOf, date));
+        for (final Bucket bucket : buckets) {
             if (bucket.contains(day)) {
                 return bucket;
             }

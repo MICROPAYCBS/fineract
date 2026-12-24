@@ -14,6 +14,7 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,8 +70,13 @@ public class TreasuryRatioInputs {
     private final TreasuryPledgeService pledgeService;
     private final TreasuryRunLineRepository runLineRepository;
 
-    /** A holding total and what is excluded from it. */
-    public record AssetValue(BigDecimal source, BigDecimal excludedMaturity, BigDecimal excludedPledged) {
+    /**
+     * A holding total and what is excluded from it.
+     *
+     * @param dealIds
+     *            the deals counted: those of the class held on the date and maturing within its cut-off
+     */
+    public record AssetValue(BigDecimal source, BigDecimal excludedMaturity, BigDecimal excludedPledged, List<Long> dealIds) {
     }
 
     public BigDecimal gl(final TreasuryRatioComponent component, final LocalDate asOf, final String currency, final Long officeId) {
@@ -117,6 +123,7 @@ public class TreasuryRatioInputs {
         BigDecimal source = BigDecimal.ZERO;
         BigDecimal excludedMaturity = BigDecimal.ZERO;
         BigDecimal excludedPledged = BigDecimal.ZERO;
+        final List<Long> counted = new ArrayList<>();
         if (!accountTypes.isEmpty()) {
             final List<TreasuryAccount> accounts = this.accountRepository.findByStatusOrderByIdAsc(TreasuryAccountStatus.ACTIVE).stream()
                     .filter(a -> accountTypes.contains(a.getAccountType().name()) && a.getCurrencyCode().equals(currency)
@@ -149,15 +156,18 @@ public class TreasuryRatioInputs {
                 final BigDecimal value = DealLifecyclePlanner.carrying(deal, entry.getValue()).assetTotal()
                         .add(deal.getFairValueAdjustment())
                         .subtract(deal.getClassification() == DealClassification.AMORTISED_COST ? deal.getEclAllowance() : BigDecimal.ZERO);
+                final long daysLeft = ChronoUnit.DAYS.between(asOf, deal.getMaturityDate());
                 final RatioCalculator.HoldingValue holding = RatioCalculator.holding(value, TreasuryPledgeService.outstanding(deal),
-                        encumbered.getOrDefault(deal.getId(), BigDecimal.ZERO), ChronoUnit.DAYS.between(asOf, deal.getMaturityDate()),
-                        rule.getMaxMaturityDays(), scale);
+                        encumbered.getOrDefault(deal.getId(), BigDecimal.ZERO), daysLeft, rule.getMaxMaturityDays(), scale);
+                if (rule.getMaxMaturityDays() == null || daysLeft <= rule.getMaxMaturityDays()) {
+                    counted.add(deal.getId());
+                }
                 source = source.add(holding.value());
                 excludedMaturity = excludedMaturity.add(holding.excludedMaturity());
                 excludedPledged = excludedPledged.add(holding.excludedPledged());
             }
         }
-        return new AssetValue(source, excludedMaturity, excludedPledged);
+        return new AssetValue(source, excludedMaturity, excludedPledged, counted);
     }
 
     /** Ladder metric over the buckets ending within the component's days, opening stock and totals left out. */

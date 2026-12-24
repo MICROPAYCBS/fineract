@@ -14,18 +14,18 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.treasury.data.TreasuryStressData;
 import org.apache.fineract.treasury.domain.TreasuryAssetClassRule;
-import org.apache.fineract.treasury.domain.TreasuryDealType;
-import org.apache.fineract.treasury.domain.TreasuryDealTypeRepository;
 import org.apache.fineract.treasury.domain.TreasuryFundingLine;
 import org.apache.fineract.treasury.domain.TreasuryFundingLineRepository;
 import org.apache.fineract.treasury.domain.TreasuryRun;
@@ -38,6 +38,9 @@ import org.apache.fineract.treasury.domain.TreasuryRunStressLine;
 import org.apache.fineract.treasury.domain.TreasuryRunStressLineRepository;
 import org.apache.fineract.treasury.domain.TreasuryScenario;
 import org.apache.fineract.treasury.liquidity.Bucket;
+import org.apache.fineract.treasury.liquidity.DealLadderSource;
+import org.apache.fineract.treasury.liquidity.LadderBuilder;
+import org.apache.fineract.treasury.liquidity.LadderFlow;
 import org.apache.fineract.treasury.liquidity.LadderSourceCode;
 import org.apache.fineract.treasury.stress.LadderLine;
 import org.apache.fineract.treasury.stress.Shock;
@@ -57,11 +60,12 @@ import org.springframework.stereotype.Service;
  * <p>
  * Capacity: the liquid asset classes of the ladder run's rule set that hold instruments (instrument kinds or deal
  * types), at their P3.2 value (carrying amount, less holdings beyond the cut-off and the pledged share) after the
- * class's haircut and the scenario's further haircut; their deal types' inflows within the cut-off leave the stressed
- * ladder as they are sold instead. Treasury account classes are left out: the ladder's opening stock already holds
- * those balances. And, for an institution run, the active funding lines in the currency not expired on the date that
- * count as capacity (committed lines received by default), available from the first bucket ending on or after their
- * days to access, unless the scenario freezes them.
+ * class's haircut and the scenario's further haircut; the inflows of the holdings counted leave the stressed ladder as
+ * they are sold instead, while those of holdings not counted (another classification, beyond the cut-off, not settled)
+ * stay. Treasury account classes are left out: the ladder's opening stock already holds those balances. And, for an
+ * institution run, the active funding lines in the currency not expired on the date that count as capacity (committed
+ * lines received by default), available from the first bucket ending on or after their days to access, unless the
+ * scenario freezes them.
  * </p>
  */
 @Service
@@ -72,7 +76,7 @@ public class TreasuryStressRunService {
     private final TreasuryRuleSetService ruleSetService;
     private final TreasuryScenarioService scenarioService;
     private final TreasuryRatioInputs inputs;
-    private final TreasuryDealTypeRepository dealTypeRepository;
+    private final DealLadderSource dealLadderSource;
     private final TreasuryFundingLineRepository fundingLineRepository;
     private final TreasuryRunLineRepository ladderLineRepository;
     private final TreasuryRunStressLineRepository lineRepository;
@@ -81,17 +85,15 @@ public class TreasuryStressRunService {
 
     public Survival compute(final TreasuryRun run, final TreasuryRun ladderRun, final TreasuryScenario scenario, final int scale) {
         final List<Bucket> buckets = this.ruleSetService.buckets(ladderRun.getRuleSetId());
-        final Map<Integer, Bucket> bySeq = buckets.stream().collect(Collectors.toMap(Bucket::seq, b -> b));
         final List<Shock> shocks = this.scenarioService.shocks(scenario.getId());
         final List<LadderLine> lines = this.ladderLineRepository.findByRunIdOrderByBucketSeqAscIdAsc(ladderRun.getId()).stream()
                 .filter(l -> l.getSource() != LadderSourceCode.TOTAL).map(l -> new LadderLine(l.getBucketSeq(), l.getBucketCode(),
                         l.getSource(), l.getLineCode(), l.getProductId(), l.getProductName(), l.getContractual(), l.getBehavioural()))
                 .toList();
         final List<TreasuryRunStressCapacity> items = new ArrayList<>();
-        final Map<Long, Integer> monetised = new HashMap<>();
+        final Set<Long> sold = new LinkedHashSet<>();
         BigDecimal liquid = BigDecimal.ZERO;
         BigDecimal baselineLiquid = BigDecimal.ZERO;
-        final List<TreasuryDealType> dealTypes = this.dealTypeRepository.findAll();
         for (final TreasuryAssetClassRule rule : this.ruleSetService.assetClasses(ladderRun.getRuleSetId())) {
             final List<String> kinds = TreasuryRuleSetService.split(rule.getInstrumentKinds());
             final List<String> typeIds = TreasuryRuleSetService.split(rule.getDealTypeIds());
@@ -111,12 +113,7 @@ public class TreasuryStressRunService {
             items.add(capacity(run, "ASSET_CLASS", rule.getCode(), rule.getLabel(), value.source(), excluded, rule.getHaircut(),
                     shockHaircut, eligible, null, false, "Beyond the cut-off " + value.excludedMaturity().toPlainString() + ", pledged "
                             + value.excludedPledged().toPlainString()));
-            for (final TreasuryDealType type : dealTypes) {
-                if (kinds.contains(type.getInstrumentKind().name()) || typeIds.contains(String.valueOf(type.getId()))) {
-                    final int cutoff = rule.getMaxMaturityDays() == null ? Integer.MAX_VALUE : rule.getMaxMaturityDays();
-                    monetised.merge(type.getId(), cutoff, Math::max);
-                }
-            }
+            sold.addAll(value.dealIds());
         }
         final List<FundingAccess> funding = new ArrayList<>();
         final List<FundingAccess> baselineFunding = new ArrayList<>();
@@ -138,9 +135,12 @@ public class TreasuryStressRunService {
                         line.getSourceType().name() + (frozen ? ", frozen by the scenario" : "")));
             }
         }
-        final Predicate<LadderLine> isMonetised = line -> line.source() == LadderSourceCode.DEALS && line.productId() != null
-                && monetised.containsKey(line.productId()) && bySeq.get(line.bucketSeq()).fromDay() <= monetised.get(line.productId());
-        final List<StressLine> stressed = StressCalculator.shock(buckets, lines, shocks, isMonetised, scale);
+        final Map<List<Object>, BigDecimal> soldInflows = soldInflows(sold, buckets, run.getAsOfDate());
+        final List<StressLine> stressed = StressCalculator.shock(buckets, lines, shocks,
+                line -> line.source() == LadderSourceCode.DEALS
+                        ? soldInflows.getOrDefault(Arrays.asList(line.bucketSeq(), line.lineCode(), line.productId()), BigDecimal.ZERO)
+                        : BigDecimal.ZERO,
+                scale);
         final List<BucketResult> results = StressCalculator.buckets(buckets, stressed, liquid, funding, baselineLiquid, baselineFunding);
         final Survival survival = StressCalculator.survival(results, true);
         final Survival baseline = StressCalculator.survival(results, false);
@@ -187,6 +187,18 @@ public class TreasuryStressRunService {
         run.setBaselineSurvivalDays(baseline.days());
         run.setConfigSnapshot(snapshot(scenario, shocks));
         return survival;
+    }
+
+    /** What the holdings sold would have paid in, by the bucket, line and deal type of the ladder. */
+    private Map<List<Object>, BigDecimal> soldInflows(final Set<Long> dealIds, final List<Bucket> buckets, final LocalDate asOf) {
+        final Map<List<Object>, BigDecimal> inflows = new HashMap<>();
+        for (final LadderFlow flow : this.dealLadderSource.inflows(dealIds)) {
+            final Bucket bucket = LadderBuilder.bucketOf(buckets, asOf, flow.date());
+            if (bucket != null) {
+                inflows.merge(Arrays.asList(bucket.seq(), flow.lineCode(), flow.productId()), flow.amount(), BigDecimal::add);
+            }
+        }
+        return inflows;
     }
 
     public void deleteRun(final Long runId) {

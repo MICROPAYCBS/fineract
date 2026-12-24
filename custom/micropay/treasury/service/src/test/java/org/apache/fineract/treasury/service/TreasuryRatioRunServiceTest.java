@@ -103,9 +103,9 @@ class TreasuryRatioRunServiceTest {
                         component(RatioPart.DENOMINATOR, 1, ComponentType.GL_ACCOUNT, null)));
         lenient().when(this.ruleSetService.assetClasses(1L)).thenReturn(List.of(rule("CASH", "0"), rule("GOVT_BOND", "10")));
         lenient().when(this.inputs.asset(eq(rule("CASH", "0")), any(), any(), any(), anyInt()))
-                .thenReturn(new TreasuryRatioInputs.AssetValue(new BigDecimal("2500"), BigDecimal.ZERO, BigDecimal.ZERO));
-        lenient().when(this.inputs.asset(eq(rule("GOVT_BOND", "10")), any(), any(), any(), anyInt()))
-                .thenReturn(new TreasuryRatioInputs.AssetValue(new BigDecimal("300000"), new BigDecimal("50000"), new BigDecimal("25000")));
+                .thenReturn(new TreasuryRatioInputs.AssetValue(new BigDecimal("2500"), BigDecimal.ZERO, BigDecimal.ZERO, List.of()));
+        lenient().when(this.inputs.asset(eq(rule("GOVT_BOND", "10")), any(), any(), any(), anyInt())).thenReturn(
+                new TreasuryRatioInputs.AssetValue(new BigDecimal("300000"), new BigDecimal("50000"), new BigDecimal("25000"), List.of()));
         lenient().when(this.inputs.gl(any(), any(), any(), any())).thenReturn(new BigDecimal("1000000"));
         lenient().when(this.ratios.save(any())).thenAnswer(call -> {
             this.savedRatios.add(call.getArgument(0));

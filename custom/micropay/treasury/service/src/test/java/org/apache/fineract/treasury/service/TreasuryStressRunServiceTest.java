@@ -22,6 +22,7 @@ import com.google.gson.JsonParser;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import org.apache.fineract.treasury.data.TreasuryStressData;
 import org.apache.fineract.treasury.deal.DealClassification;
@@ -32,7 +33,6 @@ import org.apache.fineract.treasury.domain.TreasuryAssetClassRule;
 import org.apache.fineract.treasury.domain.TreasuryDeal;
 import org.apache.fineract.treasury.domain.TreasuryDealRepository;
 import org.apache.fineract.treasury.domain.TreasuryDealType;
-import org.apache.fineract.treasury.domain.TreasuryDealTypeRepository;
 import org.apache.fineract.treasury.domain.TreasuryFundingLine;
 import org.apache.fineract.treasury.domain.TreasuryFundingLineRepository;
 import org.apache.fineract.treasury.domain.TreasuryRun;
@@ -47,6 +47,8 @@ import org.apache.fineract.treasury.domain.TreasuryRunStressLineRepository;
 import org.apache.fineract.treasury.domain.TreasuryScenario;
 import org.apache.fineract.treasury.limits.LimitFixtures;
 import org.apache.fineract.treasury.liquidity.Bucket;
+import org.apache.fineract.treasury.liquidity.DealLadderSource;
+import org.apache.fineract.treasury.liquidity.LadderFlow;
 import org.apache.fineract.treasury.liquidity.LadderSourceCode;
 import org.apache.fineract.treasury.liquidity.RunType;
 import org.apache.fineract.treasury.stress.FundingLineStatus;
@@ -71,7 +73,7 @@ class TreasuryStressRunServiceTest {
     private final TreasuryRuleSetService ruleSets = mock(TreasuryRuleSetService.class);
     private final TreasuryScenarioService scenarios = mock(TreasuryScenarioService.class);
     private final TreasuryDealTypeService dealTypeService = mock(TreasuryDealTypeService.class);
-    private final TreasuryDealTypeRepository dealTypes = mock(TreasuryDealTypeRepository.class);
+    private final DealLadderSource dealFlows = mock(DealLadderSource.class);
     private final TreasuryDealRepository deals = mock(TreasuryDealRepository.class);
     private final TreasuryFundingLineRepository fundingLines = mock(TreasuryFundingLineRepository.class);
     private final TreasuryRunLineRepository ladderLines = mock(TreasuryRunLineRepository.class);
@@ -81,7 +83,7 @@ class TreasuryStressRunServiceTest {
     private final TreasuryRatioInputs inputs = new TreasuryRatioInputs(null, mock(TreasuryAccountRepository.class),
             mock(TreasuryBalanceReader.class), this.deals, this.dealTypeService, mock(TreasuryPledgeService.class), this.ladderLines);
     private final TreasuryStressRunService service = new TreasuryStressRunService(this.ruleSets, this.scenarios, this.inputs,
-            this.dealTypes, this.fundingLines, this.ladderLines, this.lines, this.buckets, this.capacity);
+            this.dealFlows, this.fundingLines, this.ladderLines, this.lines, this.buckets, this.capacity);
     private final List<TreasuryDeal> settled = new ArrayList<>();
     private final List<TreasuryRunLine> ladder = new ArrayList<>();
     private final List<TreasuryAssetClassRule> classes = new ArrayList<>();
@@ -97,15 +99,17 @@ class TreasuryStressRunServiceTest {
         when(this.lines.findByRunIdOrderByBucketSeqAscIdAsc(11L)).thenReturn(savedLines);
         when(this.buckets.findByRunIdOrderByBucketSeqAscIdAsc(11L)).thenReturn(savedBuckets);
         when(this.capacity.findByRunIdOrderByIdAsc(11L)).thenReturn(savedCapacity);
-        final List<TreasuryDealType> types = new ArrayList<>();
         for (final InstrumentKind kind : InstrumentKind.values()) {
             final TreasuryDealType type = new TreasuryDealType();
             type.setId((long) kind.ordinal());
             type.setInstrumentKind(kind);
-            types.add(type);
             when(this.dealTypeService.find(type.getId())).thenReturn(type);
         }
-        when(this.dealTypes.findAll()).thenReturn(types);
+        // each holding pays its amount in at maturity
+        when(this.dealFlows.inflows(any())).thenAnswer(call -> this.settled.stream()
+                .filter(d -> call.<Collection<Long>>getArgument(0).contains(d.getId())).map(d -> LadderFlow
+                        .contractual(LadderSourceCode.DEALS, "LINE", d.getDealTypeId(), "TYPE", d.getMaturityDate(), d.getAmount()))
+                .toList());
         when(this.deals.findByStatusAndCurrencyCodeOrderByIdAsc(DealStatus.SETTLED, "UGX")).thenReturn(this.settled);
         when(this.ruleSets.buckets(RULE_SET)).thenReturn(List.of(new Bucket(1, "ON", "Overnight", 0, 1),
                 new Bucket(2, "D8", "Two to eight days", 2, 8), new Bucket(3, "REST", "Beyond", 9, null)));
@@ -128,6 +132,17 @@ class TreasuryStressRunServiceTest {
         assertThat(item(data, "GOVT_SEC_AFS").sourceAmount()).isEqualByComparingTo("500");
         assertThat(item(data, "GOVT_SEC_AFS").eligibleAmount()).isEqualByComparingTo("450");
         assertThat(data.buckets().getFirst().liquidCapacity()).isEqualByComparingTo("1450");
+    }
+
+    @Test
+    void aHoldingThatIsNotCountedStillPaysIn() {
+        bond("1000", DealClassification.FVTPL);
+        bond("70", DealClassification.AMORTISED_COST);
+        assetClass("GOVT_SEC_TRADING", "GOVERNMENT_BOND", "0").setClassifications("FVTPL");
+        ladder(3, "REST", LadderSourceCode.DEALS, (long) InstrumentKind.GOVERNMENT_BOND.ordinal(), "1070", "0");
+        final TreasuryStressData data = compute();
+        assertThat(data.lines().getFirst().stressedAmount()).as("held to maturity").isEqualByComparingTo("70");
+        assertThat(data.buckets().getLast().position()).as("every shilling once").isEqualByComparingTo("1070");
     }
 
     @Test
