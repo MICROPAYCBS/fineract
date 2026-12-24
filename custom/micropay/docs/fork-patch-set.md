@@ -159,7 +159,17 @@ email/address, `AddressData.instance(...)` 23-arg, `ClientData.instance(...)` 31
 | loan/service | `LoanReadPlatformServiceImpl` (thin facade, like upstream's), `LoanProductWritePlatformServiceJpaRepositoryImpl` |
 | organisation/service | `OfficeReadPlatformServiceImpl`, `OfficeWriteServiceImpl` (decorator), `TellerManagementReadPlatformServiceImpl`, `TellerWritePlatformServiceJpaImpl`, `ChargeReadServiceImpl` (copy + tiers), `ChargeWriteServiceImpl` (decorator, rules in `ChargeTierRules`), `PaymentTypeWriteServiceImpl`, `SearchReadServiceImpl` |
 | savings/service | `SavingsAccountWritePlatformServiceJpaRepositoryImpl`, `SavingsAccountReadPlatformServiceImpl`, `SavingsAccountDomainServiceJpa`, `SavingsProductWritePlatformServiceJpaRepositoryImpl`, `SavingsProductReadPlatformServiceImpl`, `DepositProductReadPlatformServiceImpl`, `FixedDepositProductWritePlatformServiceJpaRepositoryImpl`, `RecurringDepositProductWritePlatformServiceJpaRepositoryImpl`, `ShareAccountWritePlatformServiceJpaRepositoryImpl` |
-| security/service | `AppUserReadPlatformServiceImpl`, `AppUserWritePlatformServiceJpaRepositoryImpl`, `AuditReadPlatformServiceImpl`, `TwoFactorServiceImpl`, `TwoFactorConfigurationServiceImpl` |
+| security/service | `AppUserReadPlatformServiceImpl`, `AppUserWritePlatformServiceJpaRepositoryImpl`, `RoleWritePlatformServiceJpaRepositoryImpl` (subclass; copy of `updateRolePermissions` only), `AuditReadPlatformServiceImpl`, `TwoFactorServiceImpl`, `TwoFactorConfigurationServiceImpl` |
+
+User and role changes follow `MicropayUserAccessRules` (security/service), also when a checker approves them:
+
+- Users are managed only within the caller's office and the offices below it.
+- Any ordinary role or permission may be given, held or not. Upstream lets a user add only permissions they hold
+  (FINERACT-3340), which does not fit IT administrators; the twin replaces that rule.
+- Protected: `ALL_FUNCTIONS`, `CHECKER_SUPER_USER`, `BYPASS_TWOFACTOR` and every non-`READ_` permission on users, roles and
+  permissions (with their `_CHECKER`). Only `ALL_FUNCTIONS` may give these, or change a role or user that has one. Do not
+  put `CHANGEPWD_USER` in ordinary roles: users change their own password without it.
+- Without `ALL_FUNCTIONS`, nobody adds permissions to a role they hold.
 
 Re-sync procedure after an upstream merge: run
 `.\custom\micropay\tools\Show-TwinDrift.ps1 -From <prev-step> -To <step>`

@@ -104,7 +104,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
     @Caching(evict = { @CacheEvict(value = "users", allEntries = true), @CacheEvict(value = "usersByUsername", allEntries = true) })
     public CommandProcessingResult createUser(final JsonCommand command) {
         try {
-            this.context.authenticatedUser();
+            final AppUser currentUser = this.context.authenticatedUser();
 
             this.fromApiJsonDeserializer.validateForCreate(command.json());
 
@@ -112,9 +112,11 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
             final Long officeId = command.longValueOfParameterNamed(officeIdParamName);
 
             final Office userOffice = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);
+            MicropayUserAccessRules.requireOfficeInScope(currentUser, userOffice);
 
             final String[] roles = command.arrayValueOfParameterNamed("roles");
             final Set<Role> allRoles = assembleSetOfRoles(roles);
+            MicropayUserAccessRules.requireMayGive(currentUser, allRoles);
 
             final String staffIdParamName = "staffId";
             final Long staffId = command.longValueOfParameterNamed(staffIdParamName);
@@ -164,10 +166,10 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
     @Caching(evict = { @CacheEvict(value = "users", allEntries = true), @CacheEvict(value = "usersByUsername", allEntries = true) })
     public CommandProcessingResult changeUserPassword(final Long userId, final JsonCommand command) {
         try {
-            this.context.authenticatedUser(new CommandWrapperBuilder().changeUserPassword(userId).build());
-            this.fromApiJsonDeserializer.validateForChangePassword(command.json(),
-                    this.context.authenticatedUser(new CommandWrapperBuilder().changeUserPassword(userId).build()));
+            final AppUser currentUser = this.context.authenticatedUser(new CommandWrapperBuilder().changeUserPassword(userId).build());
+            this.fromApiJsonDeserializer.validateForChangePassword(command.json(), currentUser);
             final AppUser userToUpdate = this.appUserRepository.findById(userId).orElseThrow(() -> new UserNotFoundException(userId));
+            requireMayUpdate(currentUser, userToUpdate);
             final String encodedPassword = getEncodedPassword(userToUpdate, command);
             final AppUserPreviousPassword currentPasswordToSaveAsPreview = getCurrentPasswordToSaveAsPreview(userToUpdate, command,
                     encodedPassword);
@@ -207,6 +209,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
             this.fromApiJsonDeserializer.validateForUpdate(command.json(), currentUser);
 
             final AppUser userToUpdate = this.appUserRepository.findById(userId).orElseThrow(() -> new UserNotFoundException(userId));
+            requireMayUpdate(currentUser, userToUpdate);
 
             final String encodedPassword = getEncodedPassword(userToUpdate, command);
             final AppUserPreviousPassword currentPasswordToSaveAsPreview = getCurrentPasswordToSaveAsPreview(userToUpdate, command,
@@ -223,6 +226,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
             if (changes.containsKey("officeId")) {
                 final Long officeId = (Long) changes.get("officeId");
                 final Office office = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);
+                MicropayUserAccessRules.requireOfficeInScope(currentUser, office);
                 userToUpdate.changeOffice(office);
             }
 
@@ -243,6 +247,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
             if (changes.containsKey("roles")) {
                 final String[] roleIds = (String[]) changes.get("roles");
                 final Set<Role> allRoles = assembleSetOfRoles(roleIds);
+                MicropayUserAccessRules.requireMayGive(currentUser, allRoles);
 
                 userToUpdate.updateRoles(allRoles);
             }
@@ -492,6 +497,15 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
         return roleIds.toArray(new String[0]);
     }
 
+    /**
+     * Everyone may update their own details and password; {@link #updateUser} keeps them from changing their access.
+     */
+    private static void requireMayUpdate(final AppUser currentUser, final AppUser user) {
+        if (!currentUser.getId().equals(user.getId())) {
+            MicropayUserAccessRules.requireMayManage(currentUser, user);
+        }
+    }
+
     private Set<Role> assembleSetOfRoles(final String[] rolesArray) {
         final Set<Role> allRoles = new HashSet<>();
 
@@ -514,6 +528,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
         if (user.isDeleted()) {
             throw new UserNotFoundException(userId);
         }
+        MicropayUserAccessRules.requireMayManage(this.context.authenticatedUser(), user);
 
         user.delete();
         this.appUserRepository.save(user);
@@ -532,6 +547,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
         if (user.isDeleted()) {
             throw new UserNotFoundException(userId);
         }
+        MicropayUserAccessRules.requireMayManage(this.context.authenticatedUser(), user);
 
         user.resetTotp();
         this.appUserRepository.save(user);

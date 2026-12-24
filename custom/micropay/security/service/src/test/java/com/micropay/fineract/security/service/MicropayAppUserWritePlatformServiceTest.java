@@ -122,7 +122,7 @@ class MicropayAppUserWritePlatformServiceTest {
     void setUp() {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "Africa/Kampala", null));
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 1, 15))));
-        this.office = office(OFFICE_ID);
+        this.office = office(OFFICE_ID, ".2.");
         this.tellerRole = role(TELLER_ROLE, "READ_CLIENT");
         this.managerRole = role(MANAGER_ROLE, "UPDATE_USER");
         this.admin = user(ADMIN_ID, "admin", role(1L, "ALL_FUNCTIONS"));
@@ -324,7 +324,7 @@ class MicropayAppUserWritePlatformServiceTest {
 
     @Test
     void aStaffMemberIsLookedUpInTheNewOfficeWhenBothChange() {
-        final Office newOffice = office(5L);
+        final Office newOffice = office(5L, ".2.5.");
         when(this.offices.findOneWithNotFoundDetection(5L)).thenReturn(newOffice);
         final Staff staff = staffInOffice(5L);
 
@@ -347,7 +347,7 @@ class MicropayAppUserWritePlatformServiceTest {
     @Test
     void theOfficeCannotChangeWhileTheStaffMemberBelongsToTheOldOne() {
         this.user.changeStaff(staff());
-        final Office newOffice = office(5L);
+        final Office newOffice = office(5L, ".2.5.");
         when(this.offices.findOneWithNotFoundDetection(5L)).thenReturn(newOffice);
         when(this.staffRepository.findByOffice(STAFF_ID, 5L)).thenReturn(Optional.empty());
 
@@ -485,7 +485,93 @@ class MicropayAppUserWritePlatformServiceTest {
         verify(this.users, never()).save(any());
     }
 
+    // who may manage whom
+
+    @Test
+    void anItAdministratorGivesOrdinaryRolesTheyDoNotHold() {
+        signInAsItAdministrator();
+        final Role loanOfficer = role(8L, "APPROVE_LOAN");
+
+        this.service.updateUser(USER_ID, command("{\"roles\":[\"8\"]}"));
+
+        assertThat(this.user.getRoles()).containsExactly(loanOfficer);
+    }
+
+    @Test
+    void anItAdministratorCannotGiveAProtectedRole() {
+        signInAsItAdministrator();
+        when(this.offices.findOneWithNotFoundDetection(OFFICE_ID)).thenReturn(this.office);
+
+        assertThatThrownBy(() -> this.service.updateUser(USER_ID, command("{\"roles\":[\"3\",\"4\"]}")))
+                .isInstanceOf(NoAuthorizationException.class);
+        assertThatThrownBy(() -> this.service.createUser(command("{\"officeId\":2,\"roles\":[\"1\"]}")))
+                .isInstanceOf(NoAuthorizationException.class);
+        assertThat(this.user.getRoles()).containsExactly(this.tellerRole);
+        verify(this.users, never()).saveAndFlush(any());
+        verifyNoInteractions(this.userDomainService);
+    }
+
+    @Test
+    void aUserWithAProtectedRoleIsLeftToHoldersOfAllFunctions() {
+        signInAsItAdministrator();
+        final AppUser manager = user(USER_ID, "manager", this.managerRole);
+        when(this.users.findById(USER_ID)).thenReturn(Optional.of(manager));
+
+        assertEveryChangeIsRefusedWith(NoAuthorizationException.class);
+
+        signIn(this.admin);
+        this.service.updateUser(USER_ID, command("{\"firstname\":\"Janet\"}"));
+        assertThat(manager.getFirstname()).isEqualTo("Janet");
+    }
+
+    @Test
+    void aUserOfAnotherOfficeIsNotFoundEvenWithAllFunctions() {
+        this.user.changeOffice(office(6L, ".6."));
+
+        assertEveryChangeIsRefusedWith(UserNotFoundException.class);
+    }
+
+    @Test
+    void usersCannotBeCreatedInOrMovedToAnOfficeOutsideTheCallersOwn() {
+        final Office parent = office(1L, ".");
+        when(this.offices.findOneWithNotFoundDetection(1L)).thenReturn(parent);
+
+        assertThatThrownBy(() -> this.service.createUser(command("{\"officeId\":1,\"roles\":[\"3\"]}")))
+                .isInstanceOf(NoAuthorizationException.class);
+        assertThatThrownBy(() -> this.service.updateUser(USER_ID, command("{\"officeId\":1}")))
+                .isInstanceOf(NoAuthorizationException.class);
+        assertThat(this.user.getOffice()).isSameAs(this.office);
+        verifyNoInteractions(this.userDomainService);
+    }
+
+    @Test
+    void anItAdministratorMayUpdateTheirOwnDetailsAndPassword() {
+        final AppUser itAdministrator = signInAsItAdministrator();
+        when(this.users.findById(30L)).thenReturn(Optional.of(itAdministrator));
+
+        this.service.updateUser(30L, command("{\"firstname\":\"Ida\"}"));
+        this.service.changeUserPassword(30L, command("{\"password\":\"new\"}"));
+
+        assertThat(itAdministrator.getFirstname()).isEqualTo("Ida");
+        assertThat(itAdministrator.getPassword()).isEqualTo(NEW_HASH);
+    }
+
     // helpers
+
+    private AppUser signInAsItAdministrator() {
+        final AppUser itAdministrator = user(30L, "it", role(9L, "UPDATE_USER"));
+        signIn(itAdministrator);
+        return itAdministrator;
+    }
+
+    private void assertEveryChangeIsRefusedWith(final Class<? extends Exception> expected) {
+        assertThatThrownBy(() -> this.service.updateUser(USER_ID, command("{\"password\":\"new\"}"))).isInstanceOf(expected);
+        assertThatThrownBy(() -> this.service.changeUserPassword(USER_ID, command("{\"password\":\"new\"}"))).isInstanceOf(expected);
+        assertThatThrownBy(() -> this.service.resetUserTotp(USER_ID)).isInstanceOf(expected);
+        assertThatThrownBy(() -> this.service.deleteUser(USER_ID)).isInstanceOf(expected);
+        verify(this.users, never()).save(any());
+        verify(this.users, never()).saveAndFlush(any());
+    }
 
     private void signIn(final AppUser signedIn) {
         lenient().when(this.context.authenticatedUser()).thenReturn(signedIn);
@@ -525,8 +611,9 @@ class MicropayAppUserWritePlatformServiceTest {
         return role;
     }
 
-    private static Office office(final long id) {
+    private static Office office(final long id, final String hierarchy) {
         final Office office = mock(Office.class);
+        lenient().when(office.getHierarchy()).thenReturn(hierarchy);
         lenient().when(office.getId()).thenReturn(id);
         return office;
     }
