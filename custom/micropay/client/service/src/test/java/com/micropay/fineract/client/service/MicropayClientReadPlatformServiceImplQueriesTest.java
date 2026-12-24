@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -300,8 +301,8 @@ class MicropayClientReadPlatformServiceImplQueriesTest {
                 eq((Object) GROUP_ID), eq((Object) 300))).thenReturn(ofGroup);
         assertThat(this.service.retrieveActiveClientMembersOfGroup(GROUP_ID)).isEqualTo(ofGroup);
 
-        when(this.jdbcTemplate.query(contains("g.parent_id = ? and c.status_enum = ?"), anyMapper(), eq((Object) ".2.%"),
-                eq((Object) GROUP_ID), eq((Object) 300))).thenReturn(ofCentre);
+        when(this.jdbcTemplate.query(matches("(?s)select distinct .* g\\.parent_id = \\? and c\\.status_enum = \\?"), anyMapper(),
+                eq((Object) ".2.%"), eq((Object) GROUP_ID), eq((Object) 300))).thenReturn(ofCentre);
         assertThat(this.service.retrieveActiveClientMembersOfCenter(GROUP_ID)).isEqualTo(ofCentre);
     }
 

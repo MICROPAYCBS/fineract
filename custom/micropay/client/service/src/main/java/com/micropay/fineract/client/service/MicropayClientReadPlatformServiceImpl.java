@@ -576,8 +576,9 @@ public class MicropayClientReadPlatformServiceImpl implements ClientReadPlatform
         final String hierarchy = currentUser.getOffice().getHierarchy();
         final String hierarchySearchString = hierarchy + "%";
 
-        final String sql = "select " + this.membersOfGroupMapper.schema()
-                + " left join m_group g on pgc.group_id=g.id where o.hierarchy like ? and g.parent_id = ? and c.status_enum = ? group by c.id";
+        // distinct: a client may be in more than one group of the centre
+        final String sql = "select distinct " + this.membersOfGroupMapper.schema()
+                + " left join m_group g on pgc.group_id=g.id where o.hierarchy like ? and g.parent_id = ? and c.status_enum = ?";
 
         return this.jdbcTemplate.query(sql, this.membersOfGroupMapper, // NOSONAR
                 hierarchySearchString, centerId, ClientStatus.ACTIVE.getValue());
