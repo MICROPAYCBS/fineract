@@ -10,6 +10,7 @@
 package org.apache.fineract.workflow.service;
 
 import static com.micropay.fineract.platform.configuration.MicropayGlobalConfigurationConstants.ENABLE_APPROVAL_WORKFLOWS;
+import static com.micropay.fineract.platform.configuration.MicropayGlobalConfigurationConstants.REQUIRE_DIFFERENT_APPROVER_PER_WORKFLOW_STAGE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +46,18 @@ class WorkflowTenantConfigurationTest {
                 .thenReturn(new GlobalConfigurationPropertyData().setEnabled(false));
 
         assertThat(tenantConfiguration.isApprovalWorkflowsEnabled()).isFalse();
+    }
+
+    @Test
+    void aDifferentApproverPerStageIsRequiredOnlyWhenTheSettingIsOn() {
+        when(globalConfigurationRepository.findOneByNameWithNotFoundDetection(REQUIRE_DIFFERENT_APPROVER_PER_WORKFLOW_STAGE))
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(true))
+                .thenReturn(new GlobalConfigurationPropertyData().setEnabled(false))
+                .thenThrow(new GlobalConfigurationPropertyNotFoundException(REQUIRE_DIFFERENT_APPROVER_PER_WORKFLOW_STAGE));
+
+        assertThat(tenantConfiguration.isDifferentApproverPerStageRequired()).isTrue();
+        assertThat(tenantConfiguration.isDifferentApproverPerStageRequired()).isFalse();
+        assertThat(tenantConfiguration.isDifferentApproverPerStageRequired()).isFalse();
     }
 
     @Test

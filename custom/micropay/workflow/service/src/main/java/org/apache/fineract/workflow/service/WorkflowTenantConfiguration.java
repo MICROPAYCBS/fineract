@@ -10,6 +10,7 @@
 package org.apache.fineract.workflow.service;
 
 import static com.micropay.fineract.platform.configuration.MicropayGlobalConfigurationConstants.ENABLE_APPROVAL_WORKFLOWS;
+import static com.micropay.fineract.platform.configuration.MicropayGlobalConfigurationConstants.REQUIRE_DIFFERENT_APPROVER_PER_WORKFLOW_STAGE;
 import static org.apache.fineract.workflow.api.WorkflowApiConstants.MODULE_ENABLED_PROPERTY;
 
 import lombok.RequiredArgsConstructor;
@@ -35,12 +36,20 @@ public class WorkflowTenantConfiguration {
     private final GlobalConfigurationRepositoryWrapper globalConfigurationRepository;
 
     public boolean isApprovalWorkflowsEnabled() {
+        return isEnabled(ENABLE_APPROVAL_WORKFLOWS);
+    }
+
+    /** Whether a user may approve only one stage of a request. Off by default, for teams with few approvers. */
+    public boolean isDifferentApproverPerStageRequired() {
+        return isEnabled(REQUIRE_DIFFERENT_APPROVER_PER_WORKFLOW_STAGE);
+    }
+
+    private boolean isEnabled(final String name) {
         try {
-            final GlobalConfigurationPropertyData config = globalConfigurationRepository
-                    .findOneByNameWithNotFoundDetection(ENABLE_APPROVAL_WORKFLOWS);
+            final GlobalConfigurationPropertyData config = globalConfigurationRepository.findOneByNameWithNotFoundDetection(name);
             return config.isEnabled();
         } catch (final GlobalConfigurationPropertyNotFoundException e) {
-            log.warn("Global configuration '{}' not found, defaulting to disabled", ENABLE_APPROVAL_WORKFLOWS);
+            log.warn("Global configuration '{}' not found, defaulting to disabled", name);
             return false;
         }
     }

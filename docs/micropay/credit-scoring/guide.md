@@ -250,6 +250,8 @@ ID=$(f "$FINERACT/configurations/name/enable-approval-workflows" | python -c 'im
 f -X PUT "$FINERACT/configurations/$ID" -d '{"enabled": true}'
 ```
 
+One person can approve several stages if their roles allow it. To require a different person at each stage, also turn on `require-different-approver-per-workflow-stage` (off by default). It applies to every workflow and needs at least as many approvers as stages, not counting the maker.
+
 Then create one workflow for `APPROVE_LOAN` with every stage, in rising authority. Put all the stages in one chain. Authority rules will skip the ones a loan does not need.
 
 ```bash

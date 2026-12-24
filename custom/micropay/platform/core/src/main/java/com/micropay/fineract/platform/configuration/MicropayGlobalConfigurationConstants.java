@@ -18,6 +18,7 @@ public final class MicropayGlobalConfigurationConstants {
     private MicropayGlobalConfigurationConstants() {}
 
     public static final String ENABLE_APPROVAL_WORKFLOWS = "enable-approval-workflows";
+    public static final String REQUIRE_DIFFERENT_APPROVER_PER_WORKFLOW_STAGE = "require-different-approver-per-workflow-stage";
     public static final String ENABLE_CROSS_BRANCH_SERVICING = "enable-cross-branch-servicing";
     public static final String SESSION_IDLE_TIMEOUT_MINUTES = "session-idle-timeout-minutes";
     public static final String SESSION_IDLE_WARNING_SECONDS = "session-idle-warning-seconds";

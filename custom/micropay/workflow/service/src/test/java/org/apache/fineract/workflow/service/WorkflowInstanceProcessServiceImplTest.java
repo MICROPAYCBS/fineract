@@ -200,6 +200,66 @@ class WorkflowInstanceProcessServiceImplTest {
     }
 
     @Test
+    void whoApprovedAnotherStageCannotApproveThisOneWhenTheSettingIsOn() {
+        checkerApprovedTheFirstOfTwoStages();
+        when(this.tenantConfiguration.isDifferentApproverPerStageRequired()).thenReturn(true);
+
+        final WorkflowRuntimeException exception = assertThrows(WorkflowRuntimeException.class,
+                () -> this.service.processCheckerApprove(commandSource, checker));
+
+        assertEquals("error.msg.workflow.instance.different.approver.required", exception.getGlobalisationMessageCode());
+        verify(this.workflowInstanceActionRepository, never()).saveAndFlush(any());
+        verify(this.terminalStageExecution, never()).arm(any());
+    }
+
+    @Test
+    void theSameUserMayApproveEveryStageWhenTheSettingIsOff() {
+        checkerApprovedTheFirstOfTwoStages();
+
+        assertEquals(ApprovalWorkflowDecision.PROCEED_TO_EXECUTE, this.service.processCheckerApprove(commandSource, checker));
+    }
+
+    @Test
+    void anotherUserMayApproveTheNextStageWhenTheSettingIsOn() {
+        checkerApprovedTheFirstOfTwoStages();
+        when(this.tenantConfiguration.isDifferentApproverPerStageRequired()).thenReturn(true);
+        when(checker.getId()).thenReturn(100L);
+
+        assertEquals(ApprovalWorkflowDecision.PROCEED_TO_EXECUTE, this.service.processCheckerApprove(commandSource, checker));
+    }
+
+    @Test
+    void whoApprovedAnotherStageMayStillRejectWhenTheSettingIsOn() {
+        checkerApprovedTheFirstOfTwoStages();
+        when(this.tenantConfiguration.isDifferentApproverPerStageRequired()).thenReturn(true);
+        when(this.workflowInstanceActionRepository.countByWorkflowInstanceIdAndStageCodeAndAction(1L, "HEAD_OFFICE",
+                WorkflowApprovalAction.REJECT)).thenReturn(1L);
+
+        assertEquals(ApprovalWorkflowDecision.WORKFLOW_REJECTED, this.service.processCheckerReject(commandSource, checker));
+    }
+
+    /** The last approval is already recorded, so only its failed execution is repeated. */
+    @Test
+    void aFailedExecutionCanBeRetriedEvenIfTheSettingWasTurnedOnLater() {
+        checkerApprovedTheFirstOfTwoStages();
+        when(this.tenantConfiguration.isDifferentApproverPerStageRequired()).thenReturn(true);
+        when(this.workflowInstanceActionRepository.existsByWorkflowInstanceIdAndStageCodeAndActionAndCreatedBy(1L, "HEAD_OFFICE",
+                WorkflowApprovalAction.APPROVE, 99L)).thenReturn(true);
+
+        assertEquals(ApprovalWorkflowDecision.PROCEED_TO_EXECUTE, this.service.processCheckerApprove(commandSource, checker));
+    }
+
+    private void checkerApprovedTheFirstOfTwoStages() {
+        instance.setCurrentStageCode("HEAD_OFFICE");
+        when(this.tenantConfiguration.isApprovalWorkflowsEnabled()).thenReturn(true);
+        when(this.workflowInstanceRepository.findByCommandSourceIdWithDefinitionGraph(42L)).thenReturn(Optional.of(instance));
+        when(this.workflowInstanceActionRepository.existsByWorkflowInstanceIdAndStageCodeNotAndActionAndCreatedBy(1L, "HEAD_OFFICE",
+                WorkflowApprovalAction.APPROVE, 99L)).thenReturn(true);
+        when(this.workflowInstanceActionRepository.countDistinctActorsByInstanceAndStageAndAction(1L, "HEAD_OFFICE",
+                WorkflowApprovalAction.APPROVE)).thenReturn(1L);
+    }
+
+    @Test
     void rejectWithAnyPolicyRejectsWorkflow() {
         when(this.tenantConfiguration.isApprovalWorkflowsEnabled()).thenReturn(true);
         when(this.workflowInstanceRepository.findByCommandSourceIdWithDefinitionGraph(42L)).thenReturn(Optional.of(instance));

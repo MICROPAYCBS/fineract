@@ -76,6 +76,7 @@ public class WorkflowInstanceProcessServiceImpl implements WorkflowInstanceProce
             throw new WorkflowRuntimeException("duplicate.approval", "User has already approved at stage " + instance.getCurrentStageCode(),
                     instance.getCurrentStageCode());
         }
+        requireDifferentApproverPerStage(instance, checker);
 
         recordAction(instance, instance.getCurrentStageCode(), WorkflowApprovalAction.APPROVE, null);
 
@@ -131,6 +132,18 @@ public class WorkflowInstanceProcessServiceImpl implements WorkflowInstanceProce
         }
 
         return ApprovalWorkflowDecision.STAGE_RECORDED;
+    }
+
+    /** Only approving is limited: whoever approved an earlier stage may still reject the request. */
+    private void requireDifferentApproverPerStage(final WorkflowInstance instance, final AppUser checker) {
+        if (this.tenantConfiguration.isDifferentApproverPerStageRequired()
+                && this.workflowInstanceActionRepository.existsByWorkflowInstanceIdAndStageCodeNotAndActionAndCreatedBy(instance.getId(),
+                        instance.getCurrentStageCode(), WorkflowApprovalAction.APPROVE, checker.getId())) {
+            throw new WorkflowRuntimeException("different.approver.required",
+                    "User has already approved another stage of this request, so a different user must approve stage "
+                            + instance.getCurrentStageCode(),
+                    instance.getCurrentStageCode());
+        }
     }
 
     private boolean isRetryableTerminalExecution(final CommandSource commandSource, final WorkflowDefinition definition,
