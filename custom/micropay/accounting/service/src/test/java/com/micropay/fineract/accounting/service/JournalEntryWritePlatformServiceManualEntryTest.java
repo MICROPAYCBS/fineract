@@ -22,6 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.google.gson.JsonParser;
 import com.micropay.fineract.platform.configuration.MicropayGlobalConfigurationConstants;
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -41,6 +42,7 @@ import org.apache.fineract.accounting.journalentry.exception.JournalEntriesNotFo
 import org.apache.fineract.accounting.rule.domain.AccountingRule;
 import org.apache.fineract.accounting.rule.exception.AccountingRuleNotFoundException;
 import org.apache.fineract.infrastructure.configuration.api.GlobalConfigurationConstants;
+import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
@@ -228,6 +230,54 @@ class JournalEntryWritePlatformServiceManualEntryTest extends JournalEntryWriteS
 
             assertThat(savedEntries()).hasSize(4);
             verifyNoInteractions(crossBranchTransactionAccessService);
+        }
+
+        @Test
+        void anEntryThatTouchesAnotherBranchCannotBeReversedOrRenarrated() {
+            stored(entry(1L, office, JournalEntryType.DEBIT, null), entry(2L, office(OTHER_OFFICE_ID), JournalEntryType.CREDIT, null));
+
+            for (final Runnable change : changes()) {
+                assertThatThrownBy(change::run).isInstanceOf(NoAuthorizationException.class);
+            }
+            verify(helper, never()).persistJournalEntry(any());
+        }
+
+        @Test
+        void anEntryOfAnotherBranchCanBeChangedWithCrossBranchAccess() {
+            final Office other = office(OTHER_OFFICE_ID);
+            stored(entry(1L, other, JournalEntryType.DEBIT, null), entry(2L, other, JournalEntryType.CREDIT, null));
+            when(crossBranchTransactionAccessService.isCrossBranchTransactionEnabledForCurrentUser()).thenReturn(true);
+
+            for (final Runnable change : changes()) {
+                change.run();
+            }
+
+            assertThat(savedEntries()).hasSize(4);
+        }
+
+        @Test
+        void anOpeningBalanceOfAnotherBranchIsRefused() {
+            final GLAccount contra = storedAccount(CONTRA, GLAccountType.EQUITY);
+            when(financialActivityAccountRepositoryWrapper.findByFinancialActivityTypeWithNotFoundDetection(300))
+                    .thenReturn(FinancialActivityAccount.createNew(contra, 300));
+
+            assertThatThrownBy(() -> underTest.defineOpeningBalance(command(otherInHeader))).isInstanceOf(NoAuthorizationException.class);
+            verify(helper, never()).persistJournalEntry(any());
+        }
+
+        private void stored(final JournalEntry debit, final JournalEntry credit) {
+            when(glJournalEntryRepository.findUnReversedManualJournalEntriesByTransactionId("TXN")).thenReturn(List.of(debit, credit));
+            when(glJournalEntryRepository.findById(2L)).thenReturn(Optional.of(credit));
+        }
+
+        /** The three narration changes, and the reversal last because it closes the entry. */
+        private List<Runnable> changes() {
+            final String line = "{\"comments\":\"x\"}";
+            return List.of(() -> underTest.updateJournalEntryNarration(command("{\"transactionComments\":\"x\"}", "TXN")),
+                    () -> underTest.updateJournalEntryLineNarrations(command("{\"entries\":[{\"id\":1,\"comments\":\"x\"}]}", "TXN")),
+                    () -> underTest.updateJournalEntryLineNarration(JsonCommand.from(line, JsonParser.parseString(line), fromJsonHelper,
+                            "JOURNALENTRY", 2L, null, null, null, null, null, null, "/journalentries", null, null, null, null, null)),
+                    () -> underTest.revertJournalEntry(command("{}", "TXN")));
         }
     }
 

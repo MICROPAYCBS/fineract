@@ -403,6 +403,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         if (journalEntries.size() <= 1) {
             throw new JournalEntriesNotFoundException(command.getTransactionId());
         }
+        validateOfficesOfEntriesAllowed(journalEntries);
         final String reversalTransactionId = revertJournalEntry(journalEntries, reversalComment);
         return new CommandProcessingResultBuilder() //
                 .withTransactionId(reversalTransactionId) //
@@ -423,6 +424,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         if (journalEntries == null || journalEntries.isEmpty()) {
             throw new JournalEntriesNotFoundException(transactionId);
         }
+        validateOfficesOfEntriesAllowed(journalEntries);
 
         for (final JournalEntry journalEntry : journalEntries) {
             journalEntry.updateTransactionComment(transactionComments);
@@ -443,6 +445,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         final JournalEntry journalEntry = this.glJournalEntryRepository.findById(journalEntryId)
                 .orElseThrow(() -> new JournalEntriesNotFoundException(journalEntryId));
         validateManualUnreversedLine(journalEntry, journalEntryId);
+        validateOfficesOfEntriesAllowed(List.of(journalEntry));
 
         journalEntry.updateDescription(comments);
         this.helper.persistJournalEntry(journalEntry);
@@ -462,6 +465,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         if (manualEntries == null || manualEntries.isEmpty()) {
             throw new JournalEntriesNotFoundException(transactionId);
         }
+        validateOfficesOfEntriesAllowed(manualEntries);
 
         final Map<Long, JournalEntry> byId = new HashMap<>();
         for (final JournalEntry entry : manualEntries) {
@@ -921,9 +925,9 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     }
 
     /**
-     * A manual journal entry, in one office or several, is allowed without extra checks when every target office falls
-     * inside the posting user's office hierarchy. Otherwise cross-branch servicing must be enabled and the user needs
-     * the TRANSACT_CROSSOFFICE permission.
+     * Posting, reversing or re-narrating a manual journal entry, in one office or several, is allowed without extra
+     * checks when every office of the entry falls inside the user's office hierarchy. Otherwise cross-branch servicing
+     * must be enabled and the user needs the TRANSACT_CROSSOFFICE permission.
      */
     private void validateJournalEntryOfficesAllowed(final Collection<Office> offices) {
         final AppUser user = this.context.authenticatedUser();
@@ -942,6 +946,10 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             throw new NoAuthorizationException(
                     "Journal entries targeting offices outside the user's hierarchy require cross-branch servicing and the TRANSACT_CROSSOFFICE permission.");
         }
+    }
+
+    private void validateOfficesOfEntriesAllowed(final Collection<JournalEntry> journalEntries) {
+        validateJournalEntryOfficesAllowed(journalEntries.stream().map(JournalEntry::getOffice).toList());
     }
 
     /**
@@ -1102,6 +1110,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             // check office is valid
             final Long officeId = command.longValueOfParameterNamed(JournalEntryJsonInputParams.OFFICE_ID.getValue());
             final Office office = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);
+            validateJournalEntryOfficesAllowed(List.of(office));
             final String currencyCode = command.stringValueOfParameterNamed(JournalEntryJsonInputParams.CURRENCY_CODE.getValue());
 
             validateBusinessRulesForJournalEntries(journalEntryCommand);

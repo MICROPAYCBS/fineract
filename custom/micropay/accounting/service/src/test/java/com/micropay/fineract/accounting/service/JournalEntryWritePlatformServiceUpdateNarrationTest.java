@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -64,6 +65,7 @@ import org.apache.fineract.portfolio.department.service.OfficeDepartmentMappingV
 import org.apache.fineract.portfolio.loanaccount.domain.LoanAmortizationAllocationMappingRepository;
 import org.apache.fineract.portfolio.loanaccount.domain.LoanTransactionRepository;
 import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
+import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -126,6 +128,9 @@ class JournalEntryWritePlatformServiceUpdateNarrationTest {
     @Mock
     private CrossBranchTransactionAccessService crossBranchTransactionAccessService;
 
+    @Mock
+    private AppUser user;
+
     private MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl underTest;
     private final FromJsonHelper fromApiJsonHelper = new FromJsonHelper();
 
@@ -141,6 +146,8 @@ class JournalEntryWritePlatformServiceUpdateNarrationTest {
                 financialActivityAccountRepositoryWrapper, accountingProcessorForClientTransactions, configurationReadPlatformService,
                 accountingService, externalAssetOwnerRepository, loanAmortizationAllocationMappingRepository, loanTransactionRepository,
                 officeDepartmentMappingValidator, interBranchGlAccountReadService, crossBranchTransactionAccessService);
+        lenient().when(context.authenticatedUser()).thenReturn(user);
+        lenient().when(user.getOffice()).thenReturn(headOffice());
     }
 
     @AfterEach
@@ -248,9 +255,15 @@ class JournalEntryWritePlatformServiceUpdateNarrationTest {
                 null, null, null, "/journalentries/entries/" + journalEntryId, null, null, null, null, null);
     }
 
+    private static Office headOffice() {
+        final Office office = Office.headOffice("HO", LocalDate.now(ZoneId.systemDefault()), null);
+        ReflectionTestUtils.setField(office, "hierarchy", ".");
+        return office;
+    }
+
     private JournalEntry journalEntry(final Long id, final JournalEntryType type, final String description,
             final String transactionComment) {
-        final Office office = Office.headOffice("HO", LocalDate.now(ZoneId.systemDefault()), null);
+        final Office office = headOffice();
         final GLAccount glAccount = mock(GLAccount.class);
         final JournalEntry entry = JournalEntry.createNew(office, null, glAccount, "USD", TRANSACTION_ID, true,
                 LocalDate.now(ZoneId.systemDefault()), type, BigDecimal.TEN, description, null, null, null, null, null, null, null);
