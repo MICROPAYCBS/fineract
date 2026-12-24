@@ -76,25 +76,6 @@ public class MicropayClientFamilyMembersWritePlatformServiceImpl implements Clie
     @Override
     public CommandProcessingResult addClientFamilyMember(final Client client, final JsonCommand command) {
 
-        Long relationshipId = null;
-        CodeValue relationship = null;
-        CodeValue maritalStatus = null;
-        Long maritalStatusId = null;
-        Long genderId = null;
-        CodeValue gender = null;
-        Long professionId = null;
-        CodeValue profession = null;
-        String firstName = "";
-        String middleName = "";
-        String lastName = "";
-        String qualification = "";
-        LocalDate dateOfBirth = null;
-        String mobileNumber = "";
-        String emailAddress = null;
-        String address = null;
-        Long age = null;
-        Boolean isDependent = false;
-
         this.context.authenticatedUser();
 
         // Client
@@ -110,10 +91,29 @@ public class MicropayClientFamilyMembersWritePlatformServiceImpl implements Clie
 
             apiJsonDeserializer.validateForCreate(members.toString());
 
-            JsonObject member = members.getAsJsonObject();
-            // Micropay: the optional contact fields start empty for each member (they used to carry over).
-            emailAddress = null;
-            address = null;
+            // Micropay: a field sent as null counts as left out.
+            JsonObject member = members.getAsJsonObject().deepCopy();
+            member.entrySet().removeIf(field -> field.getValue().isJsonNull());
+
+            // Micropay: every field starts empty for each member (they used to carry over from the member before).
+            Long relationshipId = null;
+            CodeValue relationship = null;
+            CodeValue maritalStatus = null;
+            Long maritalStatusId = null;
+            Long genderId = null;
+            CodeValue gender = null;
+            Long professionId = null;
+            CodeValue profession = null;
+            String firstName = "";
+            String middleName = "";
+            String lastName = "";
+            String qualification = "";
+            LocalDate dateOfBirth = null;
+            String mobileNumber = "";
+            String emailAddress = null;
+            String address = null;
+            Long age = null;
+            Boolean isDependent = false;
 
             if (member.get("firstName") != null) {
                 firstName = member.get("firstName").getAsString();
