@@ -21,6 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.accounting.glaccount.exception.GLAccountNotFoundException;
+import org.apache.fineract.accounting.journalentry.domain.JournalEntryType;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.organisation.office.exception.OfficeNotFoundException;
 import org.apache.fineract.portfolio.accounting.glbalance.GlBalanceSnapshotConstants;
@@ -96,11 +97,9 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
     private AccountMeta loadAccount(final Long glAccountId) {
         try {
             return this.jdbcTemplate.queryForObject("SELECT id, gl_code, name, classification_enum FROM acc_gl_account WHERE id = ?",
-                    (rs, rowNum) -> {
-                        final int classification = rs.getInt("classification_enum");
-                        return new AccountMeta(rs.getLong("id"), rs.getString("gl_code"), rs.getString("name"),
-                                rs.wasNull() ? null : classification);
-                    }, glAccountId);
+                    (rs, rowNum) -> new AccountMeta(rs.getLong("id"), rs.getString("gl_code"), rs.getString("name"),
+                            JdbcSupport.getInteger(rs, "classification_enum")),
+                    glAccountId);
         } catch (final EmptyResultDataAccessException ex) {
             throw new GLAccountNotFoundException(glAccountId, ex);
         }
@@ -130,11 +129,13 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
         final BigDecimal snapshotNet = querySnapshotNet(request, watermark);
         final BigDecimal deltaNet = queryJournalDeltaNet(request, asOfDate, watermark);
         final BigDecimal rawNet = snapshotNet.add(deltaNet);
-        // Match GeneralLedgerReport Table presentation: asset/expense negate raw credit-positive net
-        if (classification != null && (classification == 1 || classification == 5)) {
-            return rawNet.negate();
-        }
-        return rawNet;
+        // The raw net is debits less credits. As in the GL enquiry, liability, equity and income show credits as
+        // positive.
+        return isCreditNatured(classification) ? rawNet.negate() : rawNet;
+    }
+
+    private static boolean isCreditNatured(final Integer classification) {
+        return classification != null && (classification == 2 || classification == 3 || classification == 4);
     }
 
     private BigDecimal querySnapshotNet(final GlAccountLedgerRequest request, final SnapshotWatermark watermark) {
@@ -186,12 +187,11 @@ public class GlAccountLedgerReadPlatformServiceImpl implements GlAccountLedgerRe
         final List<Object> params = new ArrayList<>();
         sql.append("SELECT je.id AS id, je.entry_date AS entryDate, je.transaction_id AS transactionId, ");
         sql.append("je.description AS description, je.manual_entry AS manualEntry, ");
-        sql.append("CASE WHEN je.type_enum = 1 THEN je.amount ELSE 0 END AS debit, ");
-        sql.append("CASE WHEN je.type_enum = 2 THEN je.amount ELSE 0 END AS credit, ");
+        sql.append("CASE WHEN je.type_enum = 2 THEN je.amount ELSE 0 END AS debit, ");
+        sql.append("CASE WHEN je.type_enum = 1 THEN je.amount ELSE 0 END AS credit, ");
         sql.append("je.created_on_utc AS createdOnUtc, ");
-        sql.append("CASE WHEN ? IN (1, 5) THEN CASE WHEN je.type_enum = 1 THEN je.amount ELSE -je.amount END ");
-        sql.append("ELSE CASE WHEN je.type_enum = 2 THEN je.amount ELSE -je.amount END END AS movement ");
-        params.add(classification == null ? -1 : classification);
+        sql.append("CASE WHEN je.type_enum = ? THEN je.amount ELSE -je.amount END AS movement ");
+        params.add(isCreditNatured(classification) ? JournalEntryType.CREDIT.getValue() : JournalEntryType.DEBIT.getValue());
         sql.append("FROM acc_gl_journal_entry je ");
         sql.append("INNER JOIN m_office ounder ON je.office_id = ounder.id ");
         sql.append("INNER JOIN m_office o ON o.id = ? AND ounder.hierarchy LIKE CONCAT(o.hierarchy, '%') ");

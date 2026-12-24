@@ -49,7 +49,7 @@ Enquiry **details** (period movement + balances) use `GET /v1/glaccounts/{glAcco
 | `currencyCode` | Yes | Exact currency (same grain as list enquiry) |
 | `departmentId` | No | Omit = all departments aggregated; set = filter that dept (`0` = unassigned) |
 
-Response always includes `summary` (`openingBalance`, `totalDebit`, `totalCredit`, `closingBalance`, `lastUpdated`) plus `entries` (newest-first, each with `runningBalance`). Opening uses the same hybrid watermark + JE delta and classification sign flip as GeneralLedgerReport Table. Empty periods return `entries: []`, `totalDebit`/`totalCredit` = 0, `closingBalance` = `openingBalance`, and `lastUpdated` = `null`. `lastUpdated` is `MAX(created_on_utc)` over matching period lines when activity exists.
+Response always includes `summary` (`openingBalance`, `totalDebit`, `totalCredit`, `closingBalance`, `lastUpdated`) plus `entries` (newest-first, each with `runningBalance`). Opening uses the same hybrid watermark + JE delta as GeneralLedgerReport Table. Balances have the same sign as the GL enquiry: assets and expenses are positive when in debit, liabilities, equity and income when in credit. Empty periods return `entries: []`, `totalDebit`/`totalCredit` = 0, `closingBalance` = `openingBalance`, and `lastUpdated` = `null`. `lastUpdated` is `MAX(created_on_utc)` over matching period lines when activity exists.
 
 Permission: `READ_GLACCOUNT`. List enquiry (`GET /v1/glaccounts/enquiry`) is unchanged. UI wiring: [`docs/prompts/gl-account-ledger-details-ui-agent-prompt.md`](../prompts/gl-account-ledger-details-ui-agent-prompt.md).
 

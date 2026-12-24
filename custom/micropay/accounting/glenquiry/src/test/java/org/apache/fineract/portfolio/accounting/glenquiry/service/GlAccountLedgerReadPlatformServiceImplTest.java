@@ -10,10 +10,13 @@
 package org.apache.fineract.portfolio.accounting.glenquiry.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -25,11 +28,16 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
+import org.apache.fineract.accounting.glaccount.exception.GLAccountNotFoundException;
+import org.apache.fineract.organisation.office.exception.OfficeNotFoundException;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountLedgerData;
 import org.apache.fineract.portfolio.accounting.glenquiry.data.GlAccountLedgerRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -37,12 +45,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class GlAccountLedgerReadPlatformServiceImplTest {
+
+    private static final LocalDate SNAPSHOT_DATE = LocalDate.of(2026, 6, 29);
 
     @Mock
     private JdbcTemplate jdbcTemplate;
@@ -62,9 +73,8 @@ class GlAccountLedgerReadPlatformServiceImplTest {
     void emptyPeriodWithNonZeroOpeningReturnsClosingEqualsOpeningAndNullLastUpdated() throws Exception {
         stubAccountOfficeAndDepartment();
         stubNoSnapshotWatermark();
-        // Asset (classification 1): opening = -rawNet; rawNet from full JE delta only
         when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("SUM(CASE WHEN je.type_enum"), eq(BigDecimal.class),
-                any(Object[].class))).thenReturn(new BigDecimal("-1000.00"));
+                any(Object[].class))).thenReturn(new BigDecimal("1000.00"));
         when(this.jdbcTemplate.query(ArgumentMatchers.contains("ORDER BY je.entry_date ASC"), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(Collections.emptyList());
 
@@ -100,7 +110,7 @@ class GlAccountLedgerReadPlatformServiceImplTest {
         stubAccountOfficeAndDepartment();
         stubNoSnapshotWatermark();
         when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("SUM(CASE WHEN je.type_enum"), eq(BigDecimal.class),
-                any(Object[].class))).thenReturn(new BigDecimal("-1000.00"));
+                any(Object[].class))).thenReturn(new BigDecimal("1000.00"));
 
         final OffsetDateTime older = OffsetDateTime.of(2026, 7, 5, 10, 0, 0, 0, ZoneOffset.UTC);
         final OffsetDateTime newer = OffsetDateTime.of(2026, 7, 10, 14, 32, 1, 0, ZoneOffset.UTC);
@@ -132,7 +142,75 @@ class GlAccountLedgerReadPlatformServiceImplTest {
         assertThat(result.getSummary().getLastUpdated()).isEqualTo(newer);
     }
 
+    /** The raw net is debits less credits: 400 in the snapshot and 600 after it. */
+    @ParameterizedTest
+    @CsvSource({ "1, 1000, 2", "5, 1000, 2", "2, -1000, 1", "3, -1000, 1", "4, -1000, 1" })
+    void openingAddsTheSnapshotAndLaterEntriesAndShowsTheNaturalSideOfTheAccountAsPositive(final int classification, final String opening,
+            final int positiveEntryType) throws Exception {
+        stubAccountOfficeAndDepartment(classification);
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("MAX(s.snapshot_date)"), any(RowMapper.class), any(Object[].class)))
+                .thenAnswer(invocation -> {
+                    final ResultSet rs = mock(ResultSet.class);
+                    when(rs.getDate(1)).thenReturn(Date.valueOf(SNAPSHOT_DATE));
+                    return invocation.<RowMapper<?>>getArgument(1).mapRow(rs, 0);
+                });
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("SUM(s.closing_balance_foreign)"), eq(BigDecimal.class),
+                any(Object[].class))).thenReturn(new BigDecimal("400"));
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("je.entry_date > ?"), eq(BigDecimal.class), any(Object[].class)))
+                .thenReturn(new BigDecimal("600"));
+
+        final GlAccountLedgerData result = this.service.retrieveLedger(request());
+
+        assertThat(result.getSummary().getOpeningBalance()).isEqualByComparingTo(opening);
+        final ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        final ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+        verify(this.jdbcTemplate).query(sql.capture(), any(RowMapper.class), params.capture());
+        assertThat(sql.getValue()).contains("je.type_enum = 2 THEN je.amount ELSE 0 END AS debit",
+                "je.type_enum = 1 THEN je.amount ELSE 0 END AS credit", "je.type_enum = ? THEN je.amount ELSE -je.amount END AS movement");
+        assertThat(params.getValue()[0]).isEqualTo(positiveEntryType);
+    }
+
+    @Test
+    void usesTheMonthEndSnapshotWhenThereIsNoDailyOne() throws Exception {
+        stubAccountOfficeAndDepartment();
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("MAX(s.snapshot_date)"), any(RowMapper.class), any(Object[].class)))
+                .thenAnswer(invocation -> "MONTHLY".equals(invocation.getArgument(3)) ? SNAPSHOT_DATE : null);
+
+        this.service.retrieveLedger(request());
+
+        final ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+        verify(this.jdbcTemplate).queryForObject(ArgumentMatchers.contains("SUM(s.closing_balance_foreign)"), eq(BigDecimal.class),
+                params.capture());
+        assertThat(params.getValue()).startsWith(1L, Date.valueOf(SNAPSHOT_DATE), "MONTHLY", 15L, "UGX");
+    }
+
+    @Test
+    void unknownAccountAndOfficeAreReportedAsNotFound() throws Exception {
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("FROM acc_gl_account"), any(RowMapper.class), any()))
+                .thenThrow(new EmptyResultDataAccessException(1));
+        assertThatThrownBy(() -> this.service.retrieveLedger(request())).isInstanceOf(GLAccountNotFoundException.class);
+
+        reset(this.jdbcTemplate);
+        stubAccountOfficeAndDepartment();
+        when(this.jdbcTemplate.queryForObject(eq("SELECT name FROM m_office WHERE id = ?"), eq(String.class), any()))
+                .thenThrow(new EmptyResultDataAccessException(1));
+        assertThatThrownBy(() -> this.service.retrieveLedger(request())).isInstanceOf(OfficeNotFoundException.class);
+    }
+
+    @Test
+    void anUnknownDepartmentHasNoName() throws Exception {
+        stubAccountOfficeAndDepartment();
+        when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("FROM m_department"), eq(String.class), any()))
+                .thenThrow(new EmptyResultDataAccessException(1));
+
+        assertThat(this.service.retrieveLedger(request()).getDepartmentName()).isNull();
+    }
+
     private void stubAccountOfficeAndDepartment() throws Exception {
+        stubAccountOfficeAndDepartment(1);
+    }
+
+    private void stubAccountOfficeAndDepartment(final int classification) throws Exception {
         when(this.jdbcTemplate.queryForObject(ArgumentMatchers.contains("FROM acc_gl_account"), any(RowMapper.class), any()))
                 .thenAnswer(invocation -> {
                     @SuppressWarnings("unchecked")
@@ -141,7 +219,8 @@ class GlAccountLedgerReadPlatformServiceImplTest {
                     when(rs.getLong("id")).thenReturn(15L);
                     when(rs.getString("gl_code")).thenReturn("100001");
                     when(rs.getString("name")).thenReturn("Cash on Hand");
-                    when(rs.getInt("classification_enum")).thenReturn(1);
+                    when(rs.findColumn("classification_enum")).thenReturn(7);
+                    when(rs.getInt(7)).thenReturn(classification);
                     when(rs.wasNull()).thenReturn(false);
                     return mapper.mapRow(rs, 0);
                 });

@@ -58,8 +58,9 @@ public class GlAccountEnquiryApiResource {
 
     private static final String RESOURCE_NAME_FOR_PERMISSION = "GLACCOUNT";
 
-    private static final Set<String> RESPONSE_DATA_PARAMETERS = new HashSet<>(Arrays.asList("officeId", "officeName", "departmentId",
-            "departmentName", "glAccountId", "glCode", "glAccountName", "currencyCode", "balance", "disabled", "type"));
+    private static final Set<String> RESPONSE_DATA_PARAMETERS = new HashSet<>(
+            Arrays.asList("officeId", "officeName", "departmentId", "departmentName", "glAccountId", "glCode", "glAccountName",
+                    "currencyCode", "balance", "disabled", "type", "parentGlAccountId", "parentGlCode", "parentGlAccountName"));
 
     private final PlatformSecurityContext context;
     private final GlAccountEnquiryReadPlatformService glAccountEnquiryReadPlatformService;

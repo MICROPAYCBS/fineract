@@ -12,11 +12,15 @@ package org.apache.fineract.portfolio.accounting.glenquiry.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.sql.Date;
+import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,12 +35,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -181,5 +188,47 @@ class GlAccountEnquiryReadPlatformServiceImplTest {
         assertThat(paramsCaptor.getValue()).contains(Date.valueOf(LocalDate.of(2026, 5, 31)));
         assertThat(paramsCaptor.getValue()).contains(4);
         assertThat(paramsCaptor.getValue()).doesNotContain(Date.valueOf(LocalDate.of(2026, 7, 19)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "1, 250", "5, 250", "2, -250", "3, -250", "4, -250" })
+    void mapsARowAndShowsTheNaturalSideOfTheAccountAsPositive(final int classification, final String balance) throws Exception {
+        final ResultSet rs = mock(ResultSet.class);
+        when(rs.findColumn("classification")).thenReturn(7);
+        when(rs.getInt(7)).thenReturn(classification);
+        when(rs.getBigDecimal("signedNet")).thenReturn(new BigDecimal("250"));
+        when(rs.findColumn("glAccountId")).thenReturn(8);
+        when(rs.getLong(8)).thenReturn(15L);
+        when(rs.getString("glCode")).thenReturn("1001");
+        when(rs.getString("parentGlCode")).thenReturn("1000");
+        when(this.jdbcTemplate.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenAnswer(invocation -> List.of(invocation.<RowMapper<?>>getArgument(1).mapRow(rs, 0)));
+
+        final GlAccountEnquiryData row = this.service.enquire(GlAccountEnquiryRequest.builder().officeId(1L).build()).getFirst();
+
+        assertThat(row.getBalance()).isEqualByComparingTo(balance);
+        assertThat(row.getType()).isEqualTo(classification);
+        assertThat(row.getGlAccountId()).isEqualTo(15L);
+        assertThat(row.getGlCode()).isEqualTo("1001");
+        assertThat(row.getParentGlCode()).isEqualTo("1000");
+    }
+
+    @Test
+    void usesTheMonthEndSnapshotWhenThereIsNoDailyOne() {
+        final LocalDate monthEnd = LocalDate.of(2026, 3, 31);
+        when(this.jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("DAILY"), any(), any()))
+                .thenThrow(new EmptyResultDataAccessException(1));
+        when(this.jdbcTemplate.queryForObject(anyString(), any(RowMapper.class), eq("MONTHLY"), any())).thenAnswer(invocation -> {
+            final ResultSet rs = mock(ResultSet.class);
+            when(rs.getDate(1)).thenReturn(Date.valueOf(monthEnd));
+            return invocation.<RowMapper<?>>getArgument(1).mapRow(rs, 0);
+        });
+
+        this.service.enquire(GlAccountEnquiryRequest.builder().officeId(1L).build());
+
+        final ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+        verify(this.jdbcTemplate).query(anyString(), any(RowMapper.class), params.capture());
+        assertThat(params.getValue()).containsExactly(Date.valueOf(monthEnd), "MONTHLY", Date.valueOf(LocalDate.of(2026, 7, 19)),
+                Date.valueOf(monthEnd), 1L);
     }
 }
