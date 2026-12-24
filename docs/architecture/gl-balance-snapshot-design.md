@@ -64,8 +64,10 @@ Permission: `READ_GLACCOUNT`. List enquiry (`GET /v1/glaccounts/enquiry`) is unc
 
 | Job | Purpose |
 |-----|---------|
-| GL Balance Snapshot Backfill | One-time / manual historical population |
-| Update GL Balance Snapshots | Nightly incremental extension and month-end sealing |
+| GL Balance Snapshot Backfill | Manual rebuild of every snapshot from the journal; can be repeated |
+| Update GL Balance Snapshots | Nightly: adds the days since the last run, seals each month end once it has left the daily window, and removes older daily rows |
+
+The nightly job does not rebuild days it has already covered. A journal entry posted later with an earlier `entry_date` is missing from balances and reports that start from those snapshots until the backfill is run again.
 
 See `m_gl_balance_snapshot_tracking` for the aggregation watermark (`snapshot_date_to`).
 

@@ -18,7 +18,6 @@ import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
-import org.apache.fineract.infrastructure.core.service.database.RoutingDataSourceServiceFactory;
 import org.apache.fineract.portfolio.accounting.glbalance.GlBalanceSnapshotConstants;
 import org.apache.fineract.portfolio.accounting.glbalance.domain.GlBalanceSnapshotRepository;
 import org.apache.fineract.portfolio.accounting.glbalance.domain.GlBalanceSnapshotTracking;
@@ -34,7 +33,11 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
 
     private static final LocalDate FALLBACK_START_DATE = LocalDate.of(2010, 1, 1);
 
-    private final RoutingDataSourceServiceFactory dataSourceServiceFactory;
+    /**
+     * The shared bean, which joins the transaction of the repositories. A template on the tenant's own data source
+     * would insert on a second connection and wait for ever on the rows this transaction has just deleted.
+     */
+    private final JdbcTemplate jdbcTemplate;
     private final GlBalanceSnapshotRepository glBalanceSnapshotRepository;
     private final GlBalanceSnapshotTrackingRepository glBalanceSnapshotTrackingRepository;
     private final MicropayConfigurationService micropayConfigurationService;
@@ -47,33 +50,13 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
         if (targetDate.isBefore(FALLBACK_START_DATE)) {
             return 0;
         }
+        final LocalDate dailyWindowStart = businessDate.minusDays(resolveDailyRetentionDays());
+        final LocalDate earliestEntryDate = findEarliestEntryDate().orElse(dailyWindowStart);
 
-        final JdbcTemplate jdbcTemplate = jdbcTemplate();
-
-        final int dailyRetentionDays = resolveDailyRetentionDays();
-        final LocalDate dailyWindowStart = businessDate.minusDays(dailyRetentionDays);
-        final LocalDate earliestEntryDate = findEarliestEntryDate(jdbcTemplate).orElse(FALLBACK_START_DATE);
-        final LocalDate monthlyStart = earliestEntryDate.withDayOfMonth(1);
-
-        int rowsAffected = 0;
-        LocalDate monthCursor = monthlyStart;
-        while (!monthCursor.isAfter(targetDate)) {
-            final YearMonth yearMonth = YearMonth.from(monthCursor);
-            final LocalDate monthEnd = yearMonth.atEndOfMonth();
-            if (!monthEnd.isAfter(targetDate) && monthEnd.isBefore(dailyWindowStart)) {
-                rowsAffected += buildSnapshotForDate(jdbcTemplate, monthEnd, GlBalanceSnapshotConstants.GRANULARITY_MONTHLY, true);
-            }
-            monthCursor = yearMonth.plusMonths(1).atDay(1);
-        }
-
-        LocalDate dailyCursor = dailyWindowStart.isBefore(earliestEntryDate) ? earliestEntryDate : dailyWindowStart;
-        while (!dailyCursor.isAfter(targetDate)) {
-            rowsAffected += buildSnapshotForDate(jdbcTemplate, dailyCursor, GlBalanceSnapshotConstants.GRANULARITY_DAILY, false);
-            dailyCursor = dailyCursor.plusDays(1);
-        }
-
-        recordTracking(GlBalanceSnapshotConstants.GRANULARITY_MONTHLY, monthlyStart, targetDate, jobExecutionId);
-        recordTracking(GlBalanceSnapshotConstants.GRANULARITY_DAILY, dailyWindowStart, targetDate, jobExecutionId);
+        purgeDailySnapshotsBefore(dailyWindowStart);
+        final LocalDate dailyFrom = dailyWindowStart.isBefore(earliestEntryDate) ? earliestEntryDate : dailyWindowStart;
+        final int rowsAffected = sealMonths(YearMonth.from(earliestEntryDate), dailyWindowStart, jobExecutionId)
+                + buildDailySnapshots(dailyFrom, targetDate, jobExecutionId);
         log.info("GL balance snapshot backfill completed through {} ({} sparse rows written/updated)", targetDate, rowsAffected);
         return rowsAffected;
     }
@@ -86,50 +69,51 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
         if (targetDate.isBefore(FALLBACK_START_DATE)) {
             return 0;
         }
+        final LocalDate dailyWindowStart = businessDate.minusDays(resolveDailyRetentionDays());
 
-        final JdbcTemplate jdbcTemplate = jdbcTemplate();
+        purgeDailySnapshotsBefore(dailyWindowStart);
+        final LocalDate nextDaily = glBalanceSnapshotTrackingRepository
+                .findMaxSnapshotDateToByGranularity(GlBalanceSnapshotConstants.GRANULARITY_DAILY).map(last -> last.plusDays(1))
+                .orElse(dailyWindowStart);
+        final LocalDate dailyFrom = nextDaily.isBefore(dailyWindowStart) ? dailyWindowStart : nextDaily;
 
-        final int dailyRetentionDays = resolveDailyRetentionDays();
-        final LocalDate dailyWindowStart = businessDate.minusDays(dailyRetentionDays);
+        // The months already sealed are read from the snapshots: older tracking rows also cover months that were still
+        // inside the daily window and so were never sealed.
+        final YearMonth firstOpenMonth = glBalanceSnapshotRepository
+                .findMaxSnapshotDateByGranularity(GlBalanceSnapshotConstants.GRANULARITY_MONTHLY)
+                .map(last -> YearMonth.from(last).plusMonths(1))
+                .orElseGet(() -> YearMonth.from(findEarliestEntryDate().orElse(dailyWindowStart)));
 
-        final LocalDate lastDaily = glBalanceSnapshotTrackingRepository
-                .findMaxSnapshotDateToByGranularity(GlBalanceSnapshotConstants.GRANULARITY_DAILY).orElse(dailyWindowStart.minusDays(1));
-        final LocalDate dailyFrom = lastDaily.plusDays(1);
-        if (dailyFrom.isBefore(dailyWindowStart)) {
-            purgeDailySnapshotsBefore(jdbcTemplate, dailyWindowStart);
-        }
-
-        int rowsAffected = 0;
-        LocalDate dailyCursor = dailyFrom.isBefore(dailyWindowStart) ? dailyWindowStart : dailyFrom;
-        while (!dailyCursor.isAfter(targetDate)) {
-            rowsAffected += buildSnapshotForDate(jdbcTemplate, dailyCursor, GlBalanceSnapshotConstants.GRANULARITY_DAILY, false);
-            dailyCursor = dailyCursor.plusDays(1);
-        }
-
-        final LocalDate lastMonthly = glBalanceSnapshotTrackingRepository
-                .findMaxSnapshotDateToByGranularity(GlBalanceSnapshotConstants.GRANULARITY_MONTHLY)
-                .orElse(FALLBACK_START_DATE.minusDays(1));
-        LocalDate monthCursor = lastMonthly.plusDays(1);
-        while (!monthCursor.isAfter(targetDate)) {
-            final LocalDate monthEnd = YearMonth.from(monthCursor).atEndOfMonth();
-            if (!monthEnd.isAfter(targetDate) && monthEnd.isBefore(dailyWindowStart) && !monthEnd.isBefore(monthCursor)) {
-                rowsAffected += buildSnapshotForDate(jdbcTemplate, monthEnd, GlBalanceSnapshotConstants.GRANULARITY_MONTHLY, true);
-            }
-            monthCursor = YearMonth.from(monthCursor).plusMonths(1).atDay(1);
-        }
-
-        if (!dailyCursor.minusDays(1).isBefore(dailyWindowStart)) {
-            recordTracking(GlBalanceSnapshotConstants.GRANULARITY_DAILY, dailyWindowStart, targetDate, jobExecutionId);
-        }
-        if (!YearMonth.from(monthCursor.minusMonths(1)).atEndOfMonth().isBefore(FALLBACK_START_DATE)) {
-            recordTracking(GlBalanceSnapshotConstants.GRANULARITY_MONTHLY, FALLBACK_START_DATE, targetDate, jobExecutionId);
-        }
+        final int rowsAffected = sealMonths(firstOpenMonth, dailyWindowStart, jobExecutionId)
+                + buildDailySnapshots(dailyFrom, targetDate, jobExecutionId);
         log.info("GL balance snapshot incremental update through {} ({} sparse rows written/updated)", targetDate, rowsAffected);
         return rowsAffected;
     }
 
-    private int buildSnapshotForDate(final JdbcTemplate jdbcTemplate, final LocalDate snapshotDate, final String granularity,
-            final boolean seal) {
+    /** Seals every month end, from the given month on, that has left the daily window. */
+    private int sealMonths(final YearMonth from, final LocalDate dailyWindowStart, final Long jobExecutionId) {
+        int rowsAffected = 0;
+        YearMonth month = from;
+        while (month.atEndOfMonth().isBefore(dailyWindowStart)) {
+            rowsAffected += buildSnapshotForDate(month.atEndOfMonth(), GlBalanceSnapshotConstants.GRANULARITY_MONTHLY, true);
+            month = month.plusMonths(1);
+        }
+        recordTracking(GlBalanceSnapshotConstants.GRANULARITY_MONTHLY, from.atDay(1), month.minusMonths(1).atEndOfMonth(), jobExecutionId);
+        return rowsAffected;
+    }
+
+    private int buildDailySnapshots(final LocalDate from, final LocalDate to, final Long jobExecutionId) {
+        int rowsAffected = 0;
+        LocalDate date = from;
+        while (!date.isAfter(to)) {
+            rowsAffected += buildSnapshotForDate(date, GlBalanceSnapshotConstants.GRANULARITY_DAILY, false);
+            date = date.plusDays(1);
+        }
+        recordTracking(GlBalanceSnapshotConstants.GRANULARITY_DAILY, from, to, jobExecutionId);
+        return rowsAffected;
+    }
+
+    private int buildSnapshotForDate(final LocalDate snapshotDate, final String granularity, final boolean seal) {
         glBalanceSnapshotRepository.deleteBySnapshotDateAndGranularity(snapshotDate, granularity);
 
         final String insertSql = """
@@ -158,12 +142,12 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
         return jdbcTemplate.update(insertSql, snapshotDate, granularity, seal, now, snapshotDate);
     }
 
-    private void purgeDailySnapshotsBefore(final JdbcTemplate jdbcTemplate, final LocalDate dailyWindowStart) {
+    private void purgeDailySnapshotsBefore(final LocalDate dailyWindowStart) {
         jdbcTemplate.update("DELETE FROM m_gl_balance_snapshot WHERE snapshot_granularity = ? AND snapshot_date < ?",
                 GlBalanceSnapshotConstants.GRANULARITY_DAILY, dailyWindowStart);
     }
 
-    private Optional<LocalDate> findEarliestEntryDate(final JdbcTemplate jdbcTemplate) {
+    private Optional<LocalDate> findEarliestEntryDate() {
         final List<LocalDate> results = jdbcTemplate.query("SELECT MIN(entry_date) FROM acc_gl_journal_entry",
                 (rs, rowNum) -> rs.getObject(1, LocalDate.class));
         if (results.isEmpty() || results.getFirst() == null) {
@@ -191,9 +175,5 @@ public class GlBalanceSnapshotWritePlatformServiceImpl implements GlBalanceSnaps
             return GlBalanceSnapshotConstants.DAILY_RETENTION_DAYS;
         }
         return configured;
-    }
-
-    private JdbcTemplate jdbcTemplate() {
-        return new JdbcTemplate(dataSourceServiceFactory.determineDataSourceService().retrieveDataSource());
     }
 }
