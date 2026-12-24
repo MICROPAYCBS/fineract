@@ -19,6 +19,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.micropay.fineract.platform.configuration.MicropayGlobalConfigurationConstants;
@@ -45,8 +46,10 @@ import org.apache.fineract.infrastructure.core.domain.ExternalId;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
+import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.investor.domain.ExternalAssetOwner;
 import org.apache.fineract.investor.exception.ExternalAssetOwnerNotFoundException;
+import org.apache.fineract.organisation.office.domain.Office;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -182,6 +185,49 @@ class JournalEntryWritePlatformServiceManualEntryTest extends JournalEntryWriteS
 
             underTest.createJournalEntry(command(entry("", line(RENT, 100, "\"departmentId\":9"), line(CASH, 100))));
             assertThat(savedEntries()).hasSize(2);
+        }
+    }
+
+    @Nested
+    class OfficeAccess {
+
+        private final String own = entry("", line(CASH, 100), line(BANK, 100));
+        private final String otherOnLines = entry("", line(CASH, 100, "\"officeId\":4"), line(BANK, 100, "\"officeId\":4"));
+        private final String otherInHeader = own.replace("\"officeId\":3", "\"officeId\":4");
+
+        @BeforeEach
+        void setUp() {
+            final Office other = office(OTHER_OFFICE_ID);
+            lenient().when(officeRepositoryWrapper.findOneWithNotFoundDetection(OTHER_OFFICE_ID)).thenReturn(other);
+        }
+
+        @Test
+        void anotherBranchIsRefusedInTheHeaderAndOnTheLines() {
+            for (final String json : List.of(otherInHeader, otherOnLines)) {
+                assertThatThrownBy(() -> underTest.createJournalEntry(command(json))).isInstanceOf(NoAuthorizationException.class);
+            }
+            verify(helper, never()).persistJournalEntry(any());
+        }
+
+        @Test
+        void anotherBranchIsAllowedWithCrossBranchAccess() {
+            when(crossBranchTransactionAccessService.isCrossBranchTransactionEnabledForCurrentUser()).thenReturn(true);
+
+            underTest.createJournalEntry(command(otherInHeader));
+
+            assertThat(savedEntries()).hasSize(2).allSatisfy(e -> assertThat(e.getOffice().getId()).isEqualTo(OTHER_OFFICE_ID));
+        }
+
+        @Test
+        void theOwnBranchAndTheBranchesBelowNeedNoCrossBranchAccess() {
+            underTest.createJournalEntry(command(own));
+            final Office headOffice = office(1L);
+            ReflectionTestUtils.setField(headOffice, "hierarchy", ".");
+            when(user.getOffice()).thenReturn(headOffice);
+            underTest.createJournalEntry(command(otherInHeader));
+
+            assertThat(savedEntries()).hasSize(4);
+            verifyNoInteractions(crossBranchTransactionAccessService);
         }
     }
 

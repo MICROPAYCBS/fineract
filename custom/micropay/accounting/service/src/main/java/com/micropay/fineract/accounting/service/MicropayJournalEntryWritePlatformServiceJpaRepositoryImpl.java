@@ -181,8 +181,8 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
                     throw new GeneralPlatformDomainRuleException("error.msg.glJournalEntry.interbranch.accounting.rule.not.supported",
                             "Journal entries spanning multiple offices cannot be posted with an accounting rule.");
                 }
-                validateInterBranchJournalEntryAllowed(entryOffices.values());
             }
+            validateJournalEntryOfficesAllowed(entryOffices.values());
 
             validateBusinessRulesForJournalEntries(journalEntryCommand);
             checkDebitAndCreditAccountsDiffer(journalEntryCommand.getCredits(), journalEntryCommand.getDebits(), officeId);
@@ -921,11 +921,11 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     }
 
     /**
-     * Inter-branch manual journal entries are allowed without extra checks when every target office falls inside the
-     * posting user's office hierarchy. Otherwise cross-branch servicing must be enabled and the user needs the
-     * TRANSACT_CROSSOFFICE permission.
+     * A manual journal entry, in one office or several, is allowed without extra checks when every target office falls
+     * inside the posting user's office hierarchy. Otherwise cross-branch servicing must be enabled and the user needs
+     * the TRANSACT_CROSSOFFICE permission.
      */
-    private void validateInterBranchJournalEntryAllowed(final Collection<Office> offices) {
+    private void validateJournalEntryOfficesAllowed(final Collection<Office> offices) {
         final AppUser user = this.context.authenticatedUser();
         final String userHierarchy = user.getOffice().getHierarchy();
         boolean allWithinUserHierarchy = true;
@@ -940,7 +940,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
         }
         if (!this.crossBranchTransactionAccessService.isCrossBranchTransactionEnabledForCurrentUser()) {
             throw new NoAuthorizationException(
-                    "Inter-branch journal entries targeting offices outside the user's hierarchy require cross-branch servicing and the TRANSACT_CROSSOFFICE permission.");
+                    "Journal entries targeting offices outside the user's hierarchy require cross-branch servicing and the TRANSACT_CROSSOFFICE permission.");
         }
     }
 

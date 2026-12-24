@@ -120,6 +120,9 @@ abstract class JournalEntryWriteServiceTestSupport {
     @Mock
     CrossBranchTransactionAccessService crossBranchTransactionAccessService;
 
+    @Mock
+    AppUser user;
+
     final FromJsonHelper fromJsonHelper = new FromJsonHelper();
     final Office office = office(OFFICE_ID);
     MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl underTest;
@@ -137,9 +140,9 @@ abstract class JournalEntryWriteServiceTestSupport {
                 this.accountingProcessorForClientTransactions, this.configurationReadPlatformService, this.accountingService,
                 this.externalAssetOwnerRepository, this.loanAmortizationAllocationMappingRepository, this.loanTransactionRepository,
                 this.officeDepartmentMappingValidator, this.interBranchGlAccountReadService, this.crossBranchTransactionAccessService);
-        final AppUser user = mock(AppUser.class);
-        lenient().when(user.getId()).thenReturn(7L);
-        lenient().when(this.context.authenticatedUser()).thenReturn(user);
+        lenient().when(this.user.getId()).thenReturn(7L);
+        lenient().when(this.user.getOffice()).thenReturn(this.office);
+        lenient().when(this.context.authenticatedUser()).thenReturn(this.user);
         lenient().when(this.officeRepositoryWrapper.findOneWithNotFoundDetection(OFFICE_ID)).thenReturn(this.office);
         final GlobalConfigurationPropertyData off = mock(GlobalConfigurationPropertyData.class);
         lenient().when(off.isEnabled()).thenReturn(false);
@@ -179,6 +182,7 @@ abstract class JournalEntryWriteServiceTestSupport {
     static Office office(final Long id) {
         final Office office = Office.headOffice("Office " + id, TODAY, null);
         ReflectionTestUtils.setField(office, "id", id);
+        ReflectionTestUtils.setField(office, "hierarchy", ".1." + id + ".");
         return office;
     }
 
