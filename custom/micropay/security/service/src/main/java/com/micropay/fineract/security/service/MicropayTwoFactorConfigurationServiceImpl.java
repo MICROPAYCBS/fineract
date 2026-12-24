@@ -57,8 +57,8 @@ import org.springframework.stereotype.Service;
 public class MicropayTwoFactorConfigurationServiceImpl implements TwoFactorConfigurationService {
 
     private static final String DEFAULT_EMAIL_SUBJECT = "Fineract Two-Factor Authentication Token";
-    private static final String DEFAULT_EMAIL_BODY = "Hello {username}.\n" + "Your OTP login token is {token}.";
-    private static final String DEFAULT_SMS_TEXT = "Your authentication token for Fineract is " + "{token}.";
+    private static final String DEFAULT_EMAIL_BODY = "Hello {{username}}.\nYour OTP login token is {{token}}.";
+    private static final String DEFAULT_SMS_TEXT = "Your authentication token for Fineract is {{token}}.";
 
     private final TwoFactorConfigurationRepository configurationRepository;
 

@@ -463,21 +463,28 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
         return atUtc.withOffsetSameInstant(DateUtils.getDateTimeZoneOfTenant().getRules().getOffset(atUtc.toInstant()));
     }
 
-    private AuditData replaceIdsOnAuditData(final AuditData auditResult) {
+    /**
+     * Shows names in place of ids. A command without a JSON object, for example one sent with no body, is left as it
+     * is.
+     */
+    AuditData replaceIdsOnAuditData(final AuditData auditResult) {
 
         final String auditAsJson = auditResult.getCommandAsJson();
+        final JsonElement auditJsonFragment = this.fromApiJsonHelper.parse(auditAsJson);
+        if (auditJsonFragment == null || !auditJsonFragment.isJsonObject()) {
+            return auditResult;
+        }
 
         final Type typeOfMap = new TypeToken<Map<String, Object>>() {}.getType();
 
         final Map<String, Object> commandAsJsonMap = this.fromApiJsonHelper.extractObjectMap(typeOfMap, auditAsJson);
-        final JsonElement auditJsonFragment = this.fromApiJsonHelper.parse(auditAsJson);
         final JsonObject auditObject = auditJsonFragment.getAsJsonObject();
 
         if (commandAsJsonMap.containsKey("officeId")) {
             commandAsJsonMap.remove("officeId");
 
             Long officeId = null;
-            final String officeIdStr = auditObject.get("officeId").getAsString();
+            final String officeIdStr = idAsText(auditObject, "officeId");
             if (StringUtils.isNotBlank(officeIdStr)) {
                 officeId = Long.valueOf(officeIdStr);
                 final OfficeData office = this.officeReadPlatformService.retrieveOffice(officeId);
@@ -491,7 +498,7 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
             commandAsJsonMap.remove("clientId");
 
             Long clientId = null;
-            final String clientIdStr = auditObject.get("clientId").getAsString();
+            final String clientIdStr = idAsText(auditObject, "clientId");
             if (StringUtils.isNotBlank(clientIdStr)) {
                 clientId = Long.valueOf(clientIdStr);
                 final ClientData client = this.clientReadPlatformService.retrieveOne(clientId);
@@ -505,7 +512,7 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
             commandAsJsonMap.remove("productId");
 
             Long productId = null;
-            final String productIdStr = auditObject.get("productId").getAsString();
+            final String productIdStr = idAsText(auditObject, "productId");
             if (StringUtils.isNotBlank(productIdStr)) {
                 productId = Long.valueOf(productIdStr);
                 if (auditResult.getEntityName().equalsIgnoreCase("LOAN")) {
@@ -537,15 +544,15 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
 
             if (commandAsJsonMap.containsKey("loanOfficerId")) {
                 commandAsJsonMap.remove("loanOfficerId");
-                staffIdStr = auditObject.get("loanOfficerId").getAsString();
+                staffIdStr = idAsText(auditObject, "loanOfficerId");
                 staffNameParamName = "loanOfficerName";
             } else if (commandAsJsonMap.containsKey("fieldOfficerId")) {
                 commandAsJsonMap.remove("fieldOfficerId");
-                staffIdStr = auditObject.get("fieldOfficerId").getAsString();
+                staffIdStr = idAsText(auditObject, "fieldOfficerId");
                 staffNameParamName = "fieldOfficerName";
             } else if (commandAsJsonMap.containsKey("staffId")) {
                 commandAsJsonMap.remove("staffId");
-                staffIdStr = auditObject.get("staffId").getAsString();
+                staffIdStr = idAsText(auditObject, "staffId");
                 staffNameParamName = "staffName";
             }
 
@@ -561,6 +568,12 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
         return auditResult;
     }
 
+    /** Blank for an id sent as null, for example to unassign a staff member. */
+    private static String idAsText(final JsonObject auditObject, final String name) {
+        final JsonElement id = auditObject.get(name);
+        return id.isJsonNull() ? "" : id.getAsString();
+    }
+
     private void updateEnumerations(Map<String, Object> commandAsJsonMap, JsonObject auditObject, String entityName) {
 
         if (entityName.equalsIgnoreCase("LOAN") || entityName.equalsIgnoreCase("LOANPRODUCT")) {
@@ -569,7 +582,7 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
                     "interestType", "interestCalculationPeriodType", "interestRateFrequencyType", "accountingRule" };
 
             for (final String typeName : enumTypes) {
-                if (commandAsJsonMap.containsKey(typeName)) {
+                if (commandAsJsonMap.containsKey(typeName) && !auditObject.get(typeName).isJsonNull()) {
                     commandAsJsonMap.remove(typeName);
 
                     final Integer enumTypeId = auditObject.get(typeName).getAsInt();
@@ -590,7 +603,7 @@ public class MicropayAuditReadPlatformServiceImpl implements AuditReadPlatformSe
                     "recurringFrequencyType" };
 
             for (final String typeName : enumTypes) {
-                if (commandAsJsonMap.containsKey(typeName)) {
+                if (commandAsJsonMap.containsKey(typeName) && !auditObject.get(typeName).isJsonNull()) {
                     commandAsJsonMap.remove(typeName);
 
                     final Integer enumTypeId = auditObject.get(typeName).getAsInt();
