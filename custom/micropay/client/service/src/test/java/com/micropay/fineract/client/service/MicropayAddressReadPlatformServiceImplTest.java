@@ -15,7 +15,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -31,10 +30,11 @@ import java.util.List;
 import java.util.Map;
 import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.infrastructure.codes.service.CodeValueReadPlatformService;
-import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.address.data.AddressData;
 import org.apache.fineract.portfolio.address.filter.ClientAddressSearchParam;
+import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
+import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,12 +58,15 @@ class MicropayAddressReadPlatformServiceImplTest {
     private PlatformSecurityContext context;
     @Mock
     private CodeValueReadPlatformService codeValues;
+    @Mock
+    private ClientRepositoryWrapper clients;
 
     private MicropayAddressReadPlatformServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        this.service = new MicropayAddressReadPlatformServiceImpl(this.jdbcTemplate, this.context, this.codeValues);
+        this.service = new MicropayAddressReadPlatformServiceImpl(this.jdbcTemplate, this.context, this.codeValues, this.clients);
+        lenient().when(this.context.officeHierarchy()).thenReturn(".2.");
     }
 
     private static RowMapper<AddressData> anyMapper() {
@@ -96,13 +99,13 @@ class MicropayAddressReadPlatformServiceImplTest {
     }
 
     @Test
-    void addressesAreReadOnlyForASignedInUser() {
-        doThrow(new NoAuthorizationException("no")).when(this.context).authenticatedUser();
+    void addressesOfAClientTheUserMayNotOpenAreNotRead() {
+        when(this.clients.getClientByClientIdAndHierarchy(CLIENT_ID, ".2.%")).thenThrow(new ClientNotFoundException(CLIENT_ID));
 
-        assertThrows(NoAuthorizationException.class, () -> this.service.retrieveAllClientAddress(CLIENT_ID));
-        assertThrows(NoAuthorizationException.class, () -> this.service.retrieveAddressbyType(CLIENT_ID, HOME));
-        assertThrows(NoAuthorizationException.class, () -> this.service.retrieveAddressbyTypeAndStatus(CLIENT_ID, HOME, "true"));
-        assertThrows(NoAuthorizationException.class, () -> this.service.retrieveAddressbyStatus(CLIENT_ID, "true"));
+        assertThrows(ClientNotFoundException.class, () -> this.service.retrieveAllClientAddress(CLIENT_ID));
+        assertThrows(ClientNotFoundException.class, () -> this.service.retrieveAddressbyType(CLIENT_ID, HOME));
+        assertThrows(ClientNotFoundException.class, () -> this.service.retrieveAddressbyTypeAndStatus(CLIENT_ID, HOME, "true"));
+        assertThrows(ClientNotFoundException.class, () -> this.service.retrieveAddressbyStatus(CLIENT_ID, "true"));
 
         verifyNoInteractions(this.jdbcTemplate);
     }

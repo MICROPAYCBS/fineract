@@ -39,6 +39,7 @@ import org.apache.fineract.infrastructure.security.service.PlatformSecurityConte
 import org.apache.fineract.portfolio.address.data.AddressData;
 import org.apache.fineract.portfolio.address.filter.ClientAddressSearchParam;
 import org.apache.fineract.portfolio.address.service.AddressReadPlatformService;
+import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -50,6 +51,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
     private final JdbcTemplate jdbcTemplate;
     private final PlatformSecurityContext context;
     private final CodeValueReadPlatformService readService;
+    private final ClientRepositoryWrapper clientRepositoryWrapper;
 
     private static final class AddFieldsMapper implements RowMapper<AddressData> {
 
@@ -185,7 +187,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
     @Override
     public List<AddressData> retrieveAddressFields(final long clientid) {
-        this.context.authenticatedUser();
+        requireClientInScope(clientid);
 
         final AddFieldsMapper rm = new AddFieldsMapper();
         final String sql = "select " + rm.schema() + " where client.id=?";
@@ -195,7 +197,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
     @Override
     public List<AddressData> retrieveAllClientAddress(final long clientid) {
-        this.context.authenticatedUser();
+        requireClientInScope(clientid);
         final AddMapper rm = new AddMapper();
         final String sql = "select " + rm.schema() + " and ca.client_id=? order by ca.is_primary desc, addr.id";
         return this.jdbcTemplate.query(sql, rm, new Object[] { clientid }); // NOSONAR
@@ -203,7 +205,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
     @Override
     public List<AddressData> retrieveAddressbyType(final long clientid, final long typeid) {
-        this.context.authenticatedUser();
+        requireClientInScope(clientid);
 
         final AddMapper rm = new AddMapper();
         final String sql = "select " + rm.schema() + " and ca.client_id=? and ca.address_type_id=?";
@@ -213,7 +215,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
     @Override
     public List<AddressData> retrieveAddressbyTypeAndStatus(final long clientid, final long typeid, final String status) {
-        this.context.authenticatedUser();
+        requireClientInScope(clientid);
         boolean temp = Boolean.parseBoolean(status);
 
         final AddMapper rm = new AddMapper();
@@ -224,7 +226,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
     @Override
     public List<AddressData> retrieveAddressbyStatus(final long clientid, final String status) {
-        this.context.authenticatedUser();
+        requireClientInScope(clientid);
         boolean temp = Boolean.parseBoolean(status);
 
         final AddMapper rm = new AddMapper();
@@ -236,7 +238,7 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
     @Override
     public List<AddressData> retrieveBySearchParam(ClientAddressSearchParam params) {
         return getFilterRules().stream().filter(rule -> rule.matches(params)).map(r -> r.execute(params)).findFirst()
-                .orElse(retrieveAddressbyStatus(params.getClientId(), params.getStatus()));
+                .orElseGet(() -> retrieveAddressbyStatus(params.getClientId(), params.getStatus()));
     }
 
     @Override
@@ -248,6 +250,14 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
         final List<CodeValueData> addressTypeOptions = this.readService.retrieveCodeValuesByCode("ADDRESS_TYPE");
 
         return AddressData.template(countryoptions, StateOptions, addressTypeOptions);
+    }
+
+    /**
+     * Micropay: refuses (client not found) a client that the user may not open: another office, without cross-branch
+     * access.
+     */
+    private void requireClientInScope(final long clientId) {
+        this.clientRepositoryWrapper.getClientByClientIdAndHierarchy(clientId, this.context.officeHierarchy() + "%");
     }
 
     private List<FetcherRule<ClientAddressSearchParam, List<AddressData>>> getFilterRules() {

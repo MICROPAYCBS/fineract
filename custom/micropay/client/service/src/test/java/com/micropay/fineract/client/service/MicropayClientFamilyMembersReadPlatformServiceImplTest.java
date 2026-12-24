@@ -15,7 +15,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -28,9 +28,10 @@ import java.time.LocalDate;
 import java.util.List;
 import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.infrastructure.codes.service.CodeValueReadPlatformService;
-import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.client.data.ClientFamilyMembersData;
+import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
+import org.apache.fineract.portfolio.client.exception.ClientNotFoundException;
 import org.apache.fineract.portfolio.client.exception.FamilyMemberNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,12 +57,16 @@ class MicropayClientFamilyMembersReadPlatformServiceImplTest {
     private JdbcTemplate jdbcTemplate;
     @Mock
     private CodeValueReadPlatformService codeValues;
+    @Mock
+    private ClientRepositoryWrapper clients;
 
     private MicropayClientFamilyMembersReadPlatformServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        this.service = new MicropayClientFamilyMembersReadPlatformServiceImpl(this.context, this.jdbcTemplate, this.codeValues);
+        this.service = new MicropayClientFamilyMembersReadPlatformServiceImpl(this.context, this.jdbcTemplate, this.codeValues,
+                this.clients);
+        lenient().when(this.context.officeHierarchy()).thenReturn(".2.");
     }
 
     @Test
@@ -121,11 +126,11 @@ class MicropayClientFamilyMembersReadPlatformServiceImplTest {
     }
 
     @Test
-    void membersAreReadOnlyForASignedInUser() {
-        doThrow(new NoAuthorizationException("no")).when(this.context).authenticatedUser();
+    void membersOfAClientTheUserMayNotOpenAreNotRead() {
+        when(this.clients.getClientByClientIdAndHierarchy(CLIENT_ID, ".2.%")).thenThrow(new ClientNotFoundException(CLIENT_ID));
 
-        assertThrows(NoAuthorizationException.class, () -> this.service.getClientFamilyMembers(CLIENT_ID));
-        assertThrows(NoAuthorizationException.class, () -> this.service.getClientFamilyMember(CLIENT_ID, MEMBER_ID));
+        assertThrows(ClientNotFoundException.class, () -> this.service.getClientFamilyMembers(CLIENT_ID));
+        assertThrows(ClientNotFoundException.class, () -> this.service.getClientFamilyMember(CLIENT_ID, MEMBER_ID));
 
         verifyNoInteractions(this.jdbcTemplate);
     }

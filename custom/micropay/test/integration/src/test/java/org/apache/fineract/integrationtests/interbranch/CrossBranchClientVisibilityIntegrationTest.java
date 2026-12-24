@@ -13,6 +13,7 @@ import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 
 import com.micropay.fineract.integrationtests.MicropayFeignClientHelper;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.fineract.client.feign.FineractFeignClient;
@@ -97,6 +98,28 @@ public class CrossBranchClientVisibilityIntegrationTest extends FeignIntegration
                 () -> cashierClient.clients().retrieveOneClient(branchBClient.getClientId(), Boolean.FALSE));
 
         assertThat(failure.getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void familyAndAddressesOfAnotherBranchFollowTheClient() {
+        final PostOfficesResponse branchA = officeHelper.createOffice(OFFICE_OPENING_DATE);
+        final PostOfficesResponse branchB = officeHelper.createOffice(OFFICE_OPENING_DATE);
+        final Long clientId = createClientAtOffice(branchB.getOfficeId()).getClientId();
+        final Map<String, Boolean> readOnly = Map.of("READ_CLIENT", true, "READ_FamilyMembers", true, "READ_Address", true);
+        final Map<String, Boolean> readOtherBranches = new HashMap<>(readOnly);
+        readOtherBranches.put(CrossBranchServicingConstants.VIEW_OTHER_BRANCH_CLIENT_PERMISSION, true);
+
+        final FineractFeignClient sameBranch = createCashierClient(branchB.getOfficeId(), readOnly);
+        assertThat(ok(() -> sameBranch.clientFamilyMember().retrieveAllClientFamilyMembers(clientId))).isEmpty();
+        assertThat(ok(() -> sameBranch.clientsAddress().retrieveAllClientAddresses(clientId, Map.of()))).isEmpty();
+
+        final FineractFeignClient crossBranch = createCashierClient(branchA.getOfficeId(), readOtherBranches);
+        assertThat(ok(() -> crossBranch.clientFamilyMember().retrieveAllClientFamilyMembers(clientId))).isEmpty();
+        assertThat(ok(() -> crossBranch.clientsAddress().retrieveAllClientAddresses(clientId, Map.of()))).isEmpty();
+
+        final FineractFeignClient otherBranch = createCashierClient(branchA.getOfficeId(), readOnly);
+        assertThat(fail(() -> otherBranch.clientFamilyMember().retrieveAllClientFamilyMembers(clientId)).getStatus()).isEqualTo(404);
+        assertThat(fail(() -> otherBranch.clientsAddress().retrieveAllClientAddresses(clientId, Map.of())).getStatus()).isEqualTo(404);
     }
 
     private PostClientsResponse createClientAtOffice(final Long officeId) {
