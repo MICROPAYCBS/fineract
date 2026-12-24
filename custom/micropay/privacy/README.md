@@ -20,7 +20,7 @@ User and operator documentation (documentation repository, `content/docs`):
 | Code | Entity / action | Meaning |
 | --- | --- | --- |
 | `READ_CLIENTPII` | `CLIENTPII` / `READ` | Sees every client's personal data in full |
-| `REVEAL_CLIENTPII` | `CLIENTPII` / `REVEAL` | May show one client's data for `reveal-minutes`, giving a reason (a normal audited command) |
+| `REVEAL_CLIENTPII` (+ `_CHECKER`) | `CLIENTPII` / `REVEAL` | May show one client's data for `reveal-minutes`, giving a reason (a normal audited command) |
 | `READ_PRIVACYACCESSLOG` | `PRIVACYACCESSLOG` / `READ` | Reads the access log |
 | `READ_CLIENTCONSENT` | `CLIENTCONSENT` / `READ` | Reads a client's consent records |
 | `CREATE_CLIENTCONSENT` (+ `_CHECKER`) | `CLIENTCONSENT` / `CREATE` | Records that a client gave consent |
@@ -59,6 +59,8 @@ POST, PUT and PATCH bodies on these paths are refused with 400 `error.msg.privac
 ## Reveal
 
 `POST /v1/privacy/clients/{clientId}?command=reveal`, body `{"reason": "..."}` (1–500 characters). Command `CLIENTPII`/`REVEAL`, so it is in `m_portfolio_command_source` like any change. The client must be in the user's office hierarchy. It writes `m_privacy_reveal_grant` (user, client, reason, granted and expiry time, UTC) and an access log row `REVEAL` with the reason; the result's `changes.revealedUntil` says when it ends.
+
+It can be put under maker-checker (off by default: `can_maker_checker` false). The reveal then goes to the user who asked for it, never to the approver, and the minutes start at the approval. The client must be in both users' office hierarchy. The access log names the requester, without an IP address; the approver is in `m_portfolio_command_source`.
 
 `GET /v1/privacy/clients/{clientId}` returns `{clientId, piiVisible, seesAll, canReveal, revealedUntil, revealMinutes}` for the signed-in user (needs `READ_CLIENT`).
 

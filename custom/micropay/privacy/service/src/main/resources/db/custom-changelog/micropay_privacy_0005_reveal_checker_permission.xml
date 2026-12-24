@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  REVEAL_CLIENTPII_CHECKER, so that a user other than a checker super user can approve reveals if REVEAL_CLIENTPII is
+  put under maker-checker (it is not by default).
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/privacy/parts/0005_reveal_checker_permission.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="privacy-perm-reveal-checker" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'REVEAL_CLIENTPII_CHECKER'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="privacy"/>
+            <column name="code" value="REVEAL_CLIENTPII_CHECKER"/>
+            <column name="entity_name" value="CLIENTPII"/>
+            <column name="action_name" value="REVEAL_CHECKER"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>

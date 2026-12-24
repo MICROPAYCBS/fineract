@@ -33,7 +33,10 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import org.apache.fineract.commands.domain.CommandSource;
+import org.apache.fineract.commands.domain.CommandSourceRepository;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
@@ -73,6 +76,8 @@ class PrivacyRevealServiceTest {
     private PrivacyAccessLogService accessLog;
     @Mock
     private AppUser user;
+    @Mock
+    private CommandSourceRepository commandSources;
 
     private PrivacyRevealService service;
 
@@ -81,7 +86,7 @@ class PrivacyRevealServiceTest {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
         final PrivacySettings settings = new PrivacySettings(true, REVEAL_MINUTES, 15, "", ".*", "", "", 10);
         this.service = new PrivacyRevealService(this.context, this.jdbcTemplate, new FromJsonHelper(), settings, this.accessService,
-                this.accessLog);
+                this.accessLog, this.commandSources);
         lenient().when(this.user.getId()).thenReturn(USER_ID);
         when(this.context.authenticatedUser()).thenReturn(this.user);
     }
@@ -129,6 +134,49 @@ class PrivacyRevealServiceTest {
         assertThat(result.getResourceId()).isEqualTo(55L);
         assertThat(result.getChanges()).containsEntry("revealMinutes", REVEAL_MINUTES).containsEntry("revealedUntil",
                 PrivacyRevealService.iso(expires.getValue().toLocalDateTime()));
+    }
+
+    /** The signed-in user approves command 900, which the maker submitted. */
+    private JsonCommand approvedCommandOf(final AppUser maker) {
+        final CommandSource submitted = mock(CommandSource.class);
+        when(submitted.getMaker()).thenReturn(maker);
+        when(this.commandSources.findById(900L)).thenReturn(Optional.of(submitted));
+        final FromJsonHelper helper = new FromJsonHelper();
+        final String json = "{\"reason\":\"Customer at the desk\"}";
+        return JsonCommand.fromExistingCommand(900L, json, helper.parse(json), helper, "CLIENTPII", CLIENT_ID, null, null, CLIENT_ID, null,
+                null, null, null);
+    }
+
+    @Test
+    void anApprovedRevealGoesToTheUserWhoAskedForIt() throws SQLException {
+        final long makerId = 8L;
+        final AppUser maker = mock(AppUser.class);
+        when(maker.getId()).thenReturn(makerId);
+        final PreparedStatement insert = mock(PreparedStatement.class);
+        final Connection connection = mock(Connection.class);
+        when(connection.prepareStatement(contains("INSERT INTO m_privacy_reveal_grant"), any(String[].class))).thenReturn(insert);
+        doAnswer(call -> {
+            call.getArgument(0, PreparedStatementCreator.class).createPreparedStatement(connection);
+            return 1;
+        }).when(this.jdbcTemplate).update(any(PreparedStatementCreator.class), any(KeyHolder.class));
+
+        this.service.reveal(CLIENT_ID, approvedCommandOf(maker));
+
+        verify(insert).setLong(1, makerId);
+        verify(this.accessLog).record(makerId, CLIENT_ID, PrivacyItem.REVEAL, "Customer at the desk", false, null, null);
+        verify(this.accessService).requireClientInScope(this.user, CLIENT_ID);
+        verify(this.accessService).requireClientInScope(maker, CLIENT_ID);
+    }
+
+    @Test
+    void anApprovalIsRefusedWhenTheClientLeftTheRequestersOffices() {
+        final AppUser maker = mock(AppUser.class);
+        when(maker.getId()).thenReturn(8L);
+        final JsonCommand command = approvedCommandOf(maker);
+        lenient().doThrow(new ClientNotFoundException(CLIENT_ID)).when(this.accessService).requireClientInScope(maker, CLIENT_ID);
+
+        assertThrows(ClientNotFoundException.class, () -> this.service.reveal(CLIENT_ID, command));
+        assertNothingRevealed();
     }
 
     @Test

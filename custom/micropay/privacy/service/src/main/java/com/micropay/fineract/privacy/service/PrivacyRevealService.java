@@ -21,9 +21,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.fineract.commands.domain.CommandSource;
+import org.apache.fineract.commands.domain.CommandSourceRepository;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
@@ -52,12 +55,22 @@ public class PrivacyRevealService {
     private final PrivacySettings settings;
     private final PrivacyAccessService accessService;
     private final PrivacyAccessLogService accessLogService;
+    private final CommandSourceRepository commandSourceRepository;
 
+    /**
+     * Grants the reveal to the user who asked for it. Under maker-checker the signed-in user is the approver, who gets
+     * no access; the client must be in the scope of both, and the minutes start at the approval.
+     */
     @Transactional
     public CommandProcessingResult reveal(Long clientId, JsonCommand command) {
-        final AppUser user = context.authenticatedUser();
+        final AppUser signedIn = context.authenticatedUser();
+        final AppUser user = requesterOf(command, signedIn);
+        final boolean approved = !Objects.equals(user.getId(), signedIn.getId());
         final String reason = validateReason(command.json());
-        accessService.requireClientInScope(user, clientId);
+        accessService.requireClientInScope(signedIn, clientId);
+        if (approved) {
+            accessService.requireClientInScope(user, clientId);
+        }
         final LocalDateTime now = DateUtils.getAuditLocalDateTime();
         final LocalDateTime until = now.plusMinutes(settings.getRevealMinutes());
         final KeyHolder key = new GeneratedKeyHolder();
@@ -71,14 +84,23 @@ public class PrivacyRevealService {
             ps.setTimestamp(5, Timestamp.valueOf(until));
             return ps;
         }, key);
-        accessLogService.record(user.getId(), clientId, PrivacyItem.REVEAL, reason, false, PrivacyRequestInfo.ipAddress(null),
-                PrivacyRequestInfo.correlationId());
+        // on approval the request comes from the approver, so its IP address is not the requester's
+        accessLogService.record(user.getId(), clientId, PrivacyItem.REVEAL, reason, false,
+                approved ? null : PrivacyRequestInfo.ipAddress(null), PrivacyRequestInfo.correlationId());
         final Map<String, Object> changes = new LinkedHashMap<>();
         changes.put("revealedUntil", iso(until));
         changes.put("revealMinutes", settings.getRevealMinutes());
         final Number id = key.getKey();
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withClientId(clientId)
                 .withEntityId(id == null ? null : id.longValue()).with(changes).build();
+    }
+
+    /** Who submitted the command: its maker when it is run by an approval, else the signed-in user. */
+    private AppUser requesterOf(JsonCommand command, AppUser signedIn) {
+        if (command.commandId() == null) {
+            return signedIn;
+        }
+        return commandSourceRepository.findById(command.commandId()).map(CommandSource::getMaker).orElse(signedIn);
     }
 
     /**
