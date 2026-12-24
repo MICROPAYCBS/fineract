@@ -1106,7 +1106,8 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
 
             validateBusinessRulesForJournalEntries(journalEntryCommand);
 
-            if (collectEffectiveEntryOfficeIds(journalEntryCommand).size() > 1) {
+            // the entries are saved in the header office, so lines may not name any other office
+            if (!collectEffectiveEntryOfficeIds(journalEntryCommand).equals(Set.of(officeId))) {
                 throw new GeneralPlatformDomainRuleException("error.msg.glJournalEntry.openingbalance.single.office.only",
                         "Opening balance journal entries must target a single office.");
             }

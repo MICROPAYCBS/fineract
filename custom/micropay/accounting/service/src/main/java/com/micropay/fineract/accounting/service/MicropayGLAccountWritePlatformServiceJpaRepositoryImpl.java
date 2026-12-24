@@ -262,7 +262,8 @@ public class MicropayGLAccountWritePlatformServiceJpaRepositoryImpl implements G
      */
     private void handleGLAccountDataIntegrityIssues(final JsonCommand command, final Throwable realCause,
             final NonTransientDataAccessException dve) {
-        if (realCause.getMessage().contains("acc_gl_code")) {
+        // the unique constraint is acc_gl_code on MySQL and acc_gl_account_gl_code_key on PostgreSQL
+        if (realCause.getMessage().contains("acc_gl_code") || realCause.getMessage().contains("acc_gl_account_gl_code_key")) {
             final String glCode = command.stringValueOfParameterNamed(GLAccountJsonInputParams.GL_CODE.getValue());
             throw new GLAccountDuplicateException(glCode);
         }

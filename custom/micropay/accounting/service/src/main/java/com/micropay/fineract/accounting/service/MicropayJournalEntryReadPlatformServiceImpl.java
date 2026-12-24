@@ -376,7 +376,7 @@ public class MicropayJournalEntryReadPlatformServiceImpl implements JournalEntry
                 arrayPos = arrayPos + 1;
                 objectArray[arrayPos] = submittedOnDateTo;
                 arrayPos = arrayPos + 1;
-            } else if (fromDate != null) {
+            } else if (submittedOnDateFrom != null) {
                 sqlBuilder.append(whereClose).append(" journalEntry.submitted_on_date >= ? ");
                 whereClose = " and ";
                 objectArray[arrayPos] = submittedOnDateFrom;
