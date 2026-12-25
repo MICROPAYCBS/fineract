@@ -62,6 +62,13 @@ public class ClientProfileRepository {
         }
     }
 
+    /**
+     * For a client whose date of birth was removed in Fineract, which {@link #save} would keep.
+     */
+    public void clearDateOfBirth(String tenantId, Long clientId) {
+        jdbcTemplate.update("UPDATE fe_client_profile SET date_of_birth = NULL WHERE tenant_id = ? AND client_id = ?", tenantId, clientId);
+    }
+
     public Optional<LocalDate> findActivationDate(String tenantId, Long clientId) {
         return jdbcTemplate.queryForList("SELECT activation_date FROM fe_client_profile WHERE tenant_id = ? AND client_id = ?", Date.class,
                 tenantId, clientId).stream().filter(Objects::nonNull).map(Date::toLocalDate).findFirst();
@@ -126,10 +133,13 @@ public class ClientProfileRepository {
     public record ClientKey(String tenantId, Long clientId) {
     }
 
-    public List<ClientKey> findRiskSignalsChanged(int limit) {
+    /** The next marked customers, in key order after the given one. */
+    public List<ClientKey> findRiskSignalsChanged(ClientKey after, int limit) {
         return jdbcTemplate.query(
-                "SELECT tenant_id, client_id FROM fe_client_profile WHERE risk_signals_changed = ? ORDER BY tenant_id, client_id LIMIT ?",
-                (rs, rowNum) -> new ClientKey(rs.getString("tenant_id"), rs.getLong("client_id")), true, limit);
+                "SELECT tenant_id, client_id FROM fe_client_profile WHERE risk_signals_changed = ? "
+                        + "AND (tenant_id > ? OR (tenant_id = ? AND client_id > ?)) ORDER BY tenant_id, client_id LIMIT ?",
+                (rs, rowNum) -> new ClientKey(rs.getString("tenant_id"), rs.getLong("client_id")), true, after.tenantId(), after.tenantId(),
+                after.clientId(), limit);
     }
 
     public void clearRiskSignalsChanged(String tenantId, Long clientId) {

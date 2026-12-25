@@ -14,7 +14,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -36,12 +35,12 @@ public class AccountOwnerRepository {
     }
 
     public void save(String tenantId, AccountType accountType, Long accountId, Long clientId, Instant at) {
-        try {
-            jdbcTemplate.update(
-                    "INSERT INTO fe_account_owner (tenant_id, account_type, account_id, client_id, resolved_at) VALUES (?, ?, ?, ?, ?)",
-                    tenantId, accountType.name(), accountId, clientId, Timestamp.from(at));
-        } catch (DuplicateKeyException e) {
-            // Another record for the same account got there first; the owner does not change
-        }
+        // The owner does not change, so a known account is left alone. Not by catching the duplicate key: PostgreSQL
+        // refuses
+        // the rest of the transaction after a failed insert
+        jdbcTemplate.update(
+                "INSERT INTO fe_account_owner (tenant_id, account_type, account_id, client_id, resolved_at) "
+                        + "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                tenantId, accountType.name(), accountId, clientId, Timestamp.from(at));
     }
 }

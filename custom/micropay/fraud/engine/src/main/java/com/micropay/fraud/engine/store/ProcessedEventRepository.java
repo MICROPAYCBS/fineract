@@ -12,7 +12,6 @@ package com.micropay.fraud.engine.store;
 import java.sql.Timestamp;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -29,12 +28,8 @@ public class ProcessedEventRepository {
      * @return false when the event was already processed
      */
     public boolean markProcessed(String tenantId, String eventKey, Instant at) {
-        try {
-            jdbcTemplate.update("INSERT INTO fe_processed_event (tenant_id, event_key, processed_at) VALUES (?, ?, ?)", tenantId, eventKey,
-                    Timestamp.from(at));
-            return true;
-        } catch (DuplicateKeyException e) {
-            return false;
-        }
+        return jdbcTemplate.update(
+                "INSERT INTO fe_processed_event (tenant_id, event_key, processed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", tenantId,
+                eventKey, Timestamp.from(at)) > 0;
     }
 }

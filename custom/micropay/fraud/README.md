@@ -73,7 +73,7 @@ Permissions (grouping `fraud`): `READ_FRAUD_HOLD`, `CREATE_FRAUD_HOLD`, `RELEASE
 `engine` reads Fineract's external events from Kafka, scores every savings and loan transaction, and stores an alert with its reasons whenever the score reaches the alert threshold. It flags after posting and never blocks a transaction itself. It has its own PostgreSQL database and runs as its own process.
 
 ```bash
-./gradlew :custom:micropay:fraud:engine:test
+./gradlew :custom:micropay:fraud:engine:test        # FRAUD_TEST_DB_URL=<an empty test database> adds the PostgreSQL tests
 ./gradlew :custom:micropay:fraud:engine:bootJar     # build/libs/micropay-fraud-engine-<version>.jar
 java -jar micropay-fraud-engine-<version>.jar
 ```
@@ -93,6 +93,7 @@ All settings are in `fraud-engine.properties` and can be set by environment vari
 | `FRAUD_TIME_ZONE` | `Africa/Kampala` | Used by the odd hours rule |
 | `FRAUD_ALERTS_THRESHOLD` | `40` | Lowest score that raises an alert; 60 and up is medium, 80 and up is high |
 | `FRAUD_FINERACT_ENABLED`, `FRAUD_FINERACT_BASE_URL`, `FRAUD_FINERACT_USERNAME`, `FRAUD_FINERACT_PASSWORD` | off | Fineract API access, used to find the client behind an account and to place holds |
+| `FRAUD_FINERACT_TIMEOUT_MS` | `30000` | How long to wait for Fineract before a call counts as failed |
 | `FRAUD_AUTO_HOLD_ENABLED` | off | Place a `FRAUD_ENGINE` hold on the account for alerts scoring 90 or more |
 | `FRAUD_NOTIFY_ENABLED` | off | Email each new alert (transaction or watchlist) at `FRAUD_NOTIFY_MIN_SEVERITY` or above |
 | `FRAUD_NOTIFY_TO`, `FRAUD_NOTIFY_FROM` | none | Comma-separated recipients, and the sender address |

@@ -210,6 +210,9 @@ public class WatchlistRefresher {
         }
         clients.save(new ClientEvent(tenant, "sync", "ClientSync", c.id(), c.activationDate(), c.officeId(), c.displayName(), name,
                 c.dateOfBirth(), party), clock.instant());
+        if (c.dateOfBirth() == null) {
+            clients.clearDateOfBirth(tenant, c.id());
+        }
         return true;
     }
 

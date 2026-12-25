@@ -11,8 +11,10 @@ package com.micropay.fraud.engine.fineract;
 
 import com.micropay.fraud.engine.config.FraudEngineProperties;
 import com.micropay.fraud.engine.event.AccountType;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -25,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -39,13 +42,21 @@ public class FineractClient {
 
     private static final ParameterizedTypeReference<Map<String, Object>> JSON_MAP = new ParameterizedTypeReference<>() {};
 
+    /** The longest reason Fineract accepts on a hold. */
+    static final int MAX_HOLD_REASON = 500;
+
     private final FraudEngineProperties.Fineract config;
     private final RestClient restClient;
 
     public FineractClient(FraudEngineProperties properties) {
         this.config = properties.fineract();
         final String credentials = config.username() + ":" + config.password();
-        this.restClient = RestClient.builder().baseUrl(config.baseUrl())
+        // Without a limit a Fineract that accepts the call but never answers would stop the scoring of transactions
+        final Duration timeout = Duration.ofMillis(config.timeoutMs());
+        final JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(timeout).build());
+        requests.setReadTimeout(timeout);
+        this.restClient = RestClient.builder().requestFactory(requests).baseUrl(config.baseUrl())
                 .defaultHeader(HttpHeaders.AUTHORIZATION,
                         "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)))
                 .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE).build();
@@ -82,7 +93,7 @@ public class FineractClient {
         final Map<String, Object> request = new LinkedHashMap<>();
         request.put("entityType", entityType);
         request.put("entityId", entityId);
-        request.put("reason", reason);
+        request.put("reason", reason.length() <= MAX_HOLD_REASON ? reason : reason.substring(0, MAX_HOLD_REASON));
         request.put("source", source);
         request.put("externalReference", externalReference);
         try {
@@ -117,9 +128,6 @@ public class FineractClient {
     }
 
     /**
-     * A customer whose tier in effect changed in Fineract.
-     */
-    /**
      * The tenant's fraud rules in force and the next scheduled version, as Fineract sends them
      * (/fraud/rulesets/effective).
      *
@@ -131,6 +139,9 @@ public class FineractClient {
                 .body(String.class);
     }
 
+    /**
+     * A customer whose tier in effect changed in Fineract.
+     */
     public record RiskTierChange(Long clientId, String tier, String changedOn) {
     }
 
@@ -161,7 +172,9 @@ public class FineractClient {
     /**
      * One page of a tenant's clients, from {@code GET /clients}.
      *
-     * @return the page's clients, empty when there are no more or the call failed
+     * @return the page's clients, empty when there are no more
+     * @throws RestClientException
+     *             when Fineract cannot be reached or refuses
      */
     public List<ClientSummary> listClients(String tenantId, int offset, int limit) {
         if (!isEnabled()) {

@@ -132,11 +132,12 @@ public record FraudEngineProperties(@DefaultValue("Africa/Kampala") ZoneId timeZ
     }
 
     /**
-     * How the engine reaches Fineract: to find the client behind an account, and to place holds when auto-hold is on.
+     * How the engine reaches Fineract: to find the client behind an account, and to place holds when auto-hold is on. A
+     * call that is not answered within {@code timeoutMs} counts as failed.
      */
     public record Fineract(@DefaultValue("false") boolean enabled,
             @DefaultValue("https://localhost:8443/fineract-provider/api/v1") String baseUrl, @DefaultValue("") String username,
-            @DefaultValue("") String password) {
+            @DefaultValue("") String password, @DefaultValue("30000") long timeoutMs) {
     }
 
     /**
