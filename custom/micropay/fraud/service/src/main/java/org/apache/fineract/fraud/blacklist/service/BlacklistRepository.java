@@ -203,7 +203,7 @@ public class BlacklistRepository {
         }
         if (filter.search() != null && !filter.search().isBlank()) {
             where.append(
-                    " AND (LOWER(c.display_name) LIKE ? OR LOWER(b.customer_name) LIKE ? OR c.account_no LIKE ? OR LOWER(b.reference) LIKE ?)");
+                    " AND (LOWER(c.display_name) LIKE ? OR LOWER(b.customer_name) LIKE ? OR LOWER(c.account_no) LIKE ? OR LOWER(b.reference) LIKE ?)");
             final String like = "%" + filter.search().trim().toLowerCase(Locale.ROOT) + "%";
             params.add(like);
             params.add(like);

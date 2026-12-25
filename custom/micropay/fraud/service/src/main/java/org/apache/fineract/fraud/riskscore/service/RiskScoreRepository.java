@@ -407,10 +407,10 @@ public class RiskScoreRepository {
             params.add(filter.officeId());
         }
         if (filter.search() != null && !filter.search().isBlank()) {
-            where.append(" AND (LOWER(c.display_name) LIKE ? OR c.account_no LIKE ?)");
+            where.append(" AND (LOWER(c.display_name) LIKE ? OR LOWER(c.account_no) LIKE ?)");
             final String like = "%" + filter.search().trim().toLowerCase(java.util.Locale.ROOT) + "%";
             params.add(like);
-            params.add("%" + filter.search().trim() + "%");
+            params.add(like);
         }
         final String from = " FROM m_client_risk_score s JOIN m_client c ON c.id = s.client_id LEFT JOIN m_office o ON o.id = c.office_id";
         final Long total = jdbcTemplate.queryForObject("SELECT COUNT(*)" + from + where, Long.class, params.toArray());

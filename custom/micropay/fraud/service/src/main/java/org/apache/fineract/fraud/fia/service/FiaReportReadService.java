@@ -55,7 +55,8 @@ public class FiaReportReadService {
         final Long clientId = (Long) row.values().get("client_id");
         Integer workingDaysLeft = null;
         if (due != null && !FiaReportStatus.SUBMITTED.name().equals(status)) {
-            final Long office = clientId == null ? null : repository.clientOffice(clientId).orElse(null);
+            // a large cash report has no customer: its due date skips the head office's holidays
+            final Long office = (clientId == null ? repository.headOffice() : repository.clientOffice(clientId)).orElse(null);
             final LocalDate from = today.isBefore(due) ? today : due;
             final LocalDate to = today.isBefore(due) ? due : today;
             workingDaysLeft = new FiaWorkingDays(office == null ? java.util.Set.of() : repository.holidays(office, from, to))

@@ -62,7 +62,7 @@ class BlacklistEffectServiceTest {
     void withdrawalAndDepositBlocksAreAppliedToActiveAccountsAndRecorded() {
         final BlacklistEntryData entry = entry(true).blockWithdrawals(true).blockDeposits(true).build();
         when(blacklistRepository.findEffects(ENTRY_ID)).thenReturn(List.of());
-        when(targetRepository.findActiveSavingsAccountIdsOfClient(CLIENT_ID)).thenReturn(List.of(11L, 12L));
+        when(targetRepository.findOpenSavingsAccountIdsOfClient(CLIENT_ID)).thenReturn(List.of(11L, 12L));
         when(targetRepository.areSavingsDebitsBlocked(11L)).thenReturn(false);
         when(targetRepository.areSavingsCreditsBlocked(11L)).thenReturn(false);
         // account 12 already has its debits blocked by someone else: left alone and not recorded
@@ -85,7 +85,7 @@ class BlacklistEffectServiceTest {
     void transfersAloneBlockDebits() {
         final BlacklistEntryData entry = entry(true).blockTransfers(true).build();
         when(blacklistRepository.findEffects(ENTRY_ID)).thenReturn(List.of());
-        when(targetRepository.findActiveSavingsAccountIdsOfClient(CLIENT_ID)).thenReturn(List.of(11L));
+        when(targetRepository.findOpenSavingsAccountIdsOfClient(CLIENT_ID)).thenReturn(List.of(11L));
         when(targetRepository.areSavingsDebitsBlocked(11L)).thenReturn(false);
 
         underTest.sync(entry, TODAY);
@@ -102,14 +102,14 @@ class BlacklistEffectServiceTest {
         when(blacklistRepository.findOtherInForceEntryNeeding(BlacklistEffectType.SAVINGS_DEBIT_BLOCK, 11L, ENTRY_ID, TODAY))
                 .thenReturn(Optional.empty());
         when(holdRepository.findOtherActiveHoldCoveringSavings(11L, -1L)).thenReturn(Optional.empty());
-        when(targetRepository.isSavingsAccountActive(11L)).thenReturn(true);
+        when(targetRepository.isSavingsAccountClosed(11L)).thenReturn(false);
         when(targetRepository.areSavingsDebitsBlocked(11L)).thenReturn(true);
 
         underTest.sync(entry, TODAY);
 
         verify(savingsService).unblockDebits(11L);
         verify(blacklistRepository).deleteEffect(100L);
-        verify(targetRepository, never()).findActiveSavingsAccountIdsOfClient(anyLong());
+        verify(targetRepository, never()).findOpenSavingsAccountIdsOfClient(anyLong());
     }
 
     @Test
@@ -146,7 +146,7 @@ class BlacklistEffectServiceTest {
                 .thenReturn(List.of(new BlacklistEffectData(100L, ENTRY_ID, BlacklistEffectType.SAVINGS_CREDIT_BLOCK, 11L)));
         when(blacklistRepository.findOtherInForceEntryNeeding(BlacklistEffectType.SAVINGS_CREDIT_BLOCK, 11L, ENTRY_ID, TODAY))
                 .thenReturn(Optional.empty());
-        when(targetRepository.isSavingsAccountActive(11L)).thenReturn(false);
+        when(targetRepository.isSavingsAccountClosed(11L)).thenReturn(true);
 
         underTest.liftAll(ENTRY_ID, TODAY);
 
@@ -162,9 +162,9 @@ class BlacklistEffectServiceTest {
                         new BlacklistEffectData(101L, ENTRY_ID, BlacklistEffectType.SAVINGS_CREDIT_BLOCK, 11L)));
         when(blacklistRepository.findOtherInForceEntryNeeding(BlacklistEffectType.SAVINGS_CREDIT_BLOCK, 11L, ENTRY_ID, TODAY))
                 .thenReturn(Optional.empty());
-        when(targetRepository.isSavingsAccountActive(11L)).thenReturn(true);
+        when(targetRepository.isSavingsAccountClosed(11L)).thenReturn(false);
         when(targetRepository.areSavingsCreditsBlocked(11L)).thenReturn(true);
-        when(targetRepository.findActiveSavingsAccountIdsOfClient(CLIENT_ID)).thenReturn(List.of(11L));
+        when(targetRepository.findOpenSavingsAccountIdsOfClient(CLIENT_ID)).thenReturn(List.of(11L));
         when(targetRepository.areSavingsDebitsBlocked(11L)).thenReturn(true);
 
         underTest.sync(entry, TODAY);

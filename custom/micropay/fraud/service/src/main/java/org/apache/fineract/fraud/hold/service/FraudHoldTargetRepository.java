@@ -18,7 +18,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * Read-only lookups on core Fineract tables for the clients, savings accounts and loans that holds are placed on.
+ * Lookups on core Fineract tables for the clients, savings accounts and loans that holds are placed on, and the blocks
+ * of matured deposits: Fineract blocks and unblocks active accounts only, but a matured deposit still has its money.
  */
 @Repository
 @RequiredArgsConstructor
@@ -38,14 +39,54 @@ public class FraudHoldTargetRepository {
         return exists("SELECT COUNT(*) FROM m_loan WHERE id = ?", loanId);
     }
 
-    public List<Long> findActiveSavingsAccountIdsOfClient(Long clientId) {
-        return jdbcTemplate.queryForList("SELECT id FROM m_savings_account WHERE client_id = ? AND status_enum = ? ORDER BY id", Long.class,
-                clientId, SavingsAccountStatusType.ACTIVE.getValue());
+    /** Accounts that can have money in them: active ones and matured deposits not paid out yet. */
+    public List<Long> findOpenSavingsAccountIdsOfClient(Long clientId) {
+        return jdbcTemplate.queryForList("SELECT id FROM m_savings_account WHERE client_id = ? AND status_enum IN (?, ?) ORDER BY id",
+                Long.class, clientId, SavingsAccountStatusType.ACTIVE.getValue(), SavingsAccountStatusType.MATURED.getValue());
     }
 
-    public boolean isSavingsAccountActive(Long savingsId) {
-        return exists("SELECT COUNT(*) FROM m_savings_account WHERE id = ? AND status_enum = ?", savingsId,
-                SavingsAccountStatusType.ACTIVE.getValue());
+    public boolean isSavingsAccountOpen(Long savingsId) {
+        return exists("SELECT COUNT(*) FROM m_savings_account WHERE id = ? AND status_enum IN (?, ?)", savingsId,
+                SavingsAccountStatusType.ACTIVE.getValue(), SavingsAccountStatusType.MATURED.getValue());
+    }
+
+    /**
+     * Whether the account has been closed, early or not: it cannot be changed any more and takes no money. An account
+     * in transfer between offices is not open either, but becomes active again.
+     */
+    public boolean isSavingsAccountClosed(Long savingsId) {
+        return exists("SELECT COUNT(*) FROM m_savings_account WHERE id = ? AND status_enum IN (?, ?)", savingsId,
+                SavingsAccountStatusType.CLOSED.getValue(), SavingsAccountStatusType.PRE_MATURE_CLOSURE.getValue());
+    }
+
+    /** Blocks the debits of a matured deposit. False when the account is not one: Fineract then blocks it. */
+    public boolean blockMaturedDebits(Long savingsId, String reason) {
+        return changeMatured(savingsId, SavingsAccountSubStatusEnum.BLOCK_CREDIT, SavingsAccountSubStatusEnum.BLOCK,
+                SavingsAccountSubStatusEnum.BLOCK_DEBIT, reason);
+    }
+
+    public boolean blockMaturedCredits(Long savingsId, String reason) {
+        return changeMatured(savingsId, SavingsAccountSubStatusEnum.BLOCK_DEBIT, SavingsAccountSubStatusEnum.BLOCK,
+                SavingsAccountSubStatusEnum.BLOCK_CREDIT, reason);
+    }
+
+    /** Unblocks the debits of a matured deposit, so that it can be paid out. False when the account is not one. */
+    public boolean unblockMaturedDebits(Long savingsId) {
+        return changeMatured(savingsId, SavingsAccountSubStatusEnum.BLOCK, SavingsAccountSubStatusEnum.BLOCK_CREDIT,
+                SavingsAccountSubStatusEnum.NONE, null);
+    }
+
+    public boolean unblockMaturedCredits(Long savingsId) {
+        return changeMatured(savingsId, SavingsAccountSubStatusEnum.BLOCK, SavingsAccountSubStatusEnum.BLOCK_DEBIT,
+                SavingsAccountSubStatusEnum.NONE, null);
+    }
+
+    private boolean changeMatured(Long savingsId, SavingsAccountSubStatusEnum when, SavingsAccountSubStatusEnum then,
+            SavingsAccountSubStatusEnum otherwise, String reason) {
+        return jdbcTemplate.update(
+                "UPDATE m_savings_account SET sub_status_enum = CASE WHEN sub_status_enum = ? THEN ? ELSE ? END, reason_for_block = ?, "
+                        + "version = version + 1 WHERE id = ? AND status_enum = ?",
+                when.getValue(), then.getValue(), otherwise.getValue(), reason, savingsId, SavingsAccountStatusType.MATURED.getValue()) > 0;
     }
 
     /**

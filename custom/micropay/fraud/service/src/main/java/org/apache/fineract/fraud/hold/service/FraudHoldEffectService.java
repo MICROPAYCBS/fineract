@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.fraud.blacklist.data.BlacklistEffectType;
 import org.apache.fineract.fraud.blacklist.service.BlacklistRepository;
 import org.apache.fineract.fraud.hold.data.FraudHoldEffectData;
@@ -37,6 +38,9 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class FraudHoldEffectService {
 
+    /** The length of the account's own reason; the hold keeps the whole reason. */
+    private static final int BLOCK_REASON_MAX_LENGTH = 256;
+
     private final FraudHoldRepository holdRepository;
     private final FraudHoldTargetRepository targetRepository;
     private final SavingsAccountWritePlatformService savingsAccountWritePlatformService;
@@ -47,7 +51,7 @@ public class FraudHoldEffectService {
     public void applyEffects(Long holdId, FraudHoldEntityType entityType, Long entityId, String reason) {
         switch (entityType) {
             case SAVINGS_ACCOUNT -> blockSavingsDebits(holdId, entityId, reason);
-            case CLIENT -> targetRepository.findActiveSavingsAccountIdsOfClient(entityId)
+            case CLIENT -> targetRepository.findOpenSavingsAccountIdsOfClient(entityId)
                     .forEach(savingsId -> blockSavingsDebits(holdId, savingsId, reason));
             case LOAN -> flagLoanAsFraud(holdId, entityId);
         }
@@ -87,22 +91,31 @@ public class FraudHoldEffectService {
     }
 
     private void blockSavingsDebits(Long holdId, Long savingsId, String reason) {
-        if (!targetRepository.isSavingsAccountActive(savingsId) || targetRepository.areSavingsDebitsBlocked(savingsId)) {
-            // Nothing to change: inactive accounts cannot be debited and blocked ones stay blocked
+        if (!targetRepository.isSavingsAccountOpen(savingsId) || targetRepository.areSavingsDebitsBlocked(savingsId)) {
+            // Nothing to change: accounts that are not open have no money to take and blocked ones stay blocked
             return;
         }
-        final JsonObject json = new JsonObject();
-        json.addProperty(SavingsApiConstants.reasonForBlockParamName, "Fraud hold " + holdId + ": " + reason);
-        savingsAccountWritePlatformService.blockDebits(savingsId, JsonCommand.fromJsonElement(savingsId, json, fromJsonHelper));
+        final String blockReason = StringUtils.abbreviate("Fraud hold " + holdId + ": " + reason, BLOCK_REASON_MAX_LENGTH);
+        if (!targetRepository.blockMaturedDebits(savingsId, blockReason)) {
+            final JsonObject json = new JsonObject();
+            json.addProperty(SavingsApiConstants.reasonForBlockParamName, blockReason);
+            savingsAccountWritePlatformService.blockDebits(savingsId, JsonCommand.fromJsonElement(savingsId, json, fromJsonHelper));
+        }
         holdRepository.insertEffect(holdId, FraudHoldEffectType.SAVINGS_DEBIT_BLOCK, savingsId);
     }
 
     private void unblockSavingsDebits(Long savingsId) {
+        if (targetRepository.isSavingsAccountClosed(savingsId)) {
+            log.info("Savings account {} has been closed since the fraud hold and stays as it is", savingsId);
+            return;
+        }
         if (!targetRepository.areSavingsDebitsBlocked(savingsId)) {
             log.info("Debits on savings account {} were already unblocked outside the fraud hold", savingsId);
             return;
         }
-        savingsAccountWritePlatformService.unblockDebits(savingsId);
+        if (!targetRepository.unblockMaturedDebits(savingsId)) {
+            savingsAccountWritePlatformService.unblockDebits(savingsId);
+        }
     }
 
     private void flagLoanAsFraud(Long holdId, Long loanId) {

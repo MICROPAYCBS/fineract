@@ -28,6 +28,7 @@ dependencies {
     implementation('org.apache.poi:poi-ooxml')
     implementation('io.swagger.core.v3:swagger-annotations-jakarta')
     compileOnly('com.github.spotbugs:spotbugs-annotations')
+    testRuntimeOnly('com.h2database:h2')
     testImplementation('org.springframework.boot:spring-boot-starter-test') {
         exclude group: 'com.jayway.jsonpath', module: 'json-path'
         exclude group: 'org.junit.vintage', module: 'junit-vintage-engine'

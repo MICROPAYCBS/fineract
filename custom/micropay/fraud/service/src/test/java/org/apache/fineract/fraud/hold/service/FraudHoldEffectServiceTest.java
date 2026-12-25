@@ -72,7 +72,7 @@ class FraudHoldEffectServiceTest {
 
     @Test
     void savingsHoldBlocksDebitsAndRecordsEffect() {
-        when(targetRepository.isSavingsAccountActive(5L)).thenReturn(true);
+        when(targetRepository.isSavingsAccountOpen(5L)).thenReturn(true);
         when(targetRepository.areSavingsDebitsBlocked(5L)).thenReturn(false);
 
         underTest.applyEffects(HOLD_ID, FraudHoldEntityType.SAVINGS_ACCOUNT, 5L, "velocity spike");
@@ -84,7 +84,7 @@ class FraudHoldEffectServiceTest {
 
     @Test
     void savingsHoldLeavesAlreadyBlockedAccountAlone() {
-        when(targetRepository.isSavingsAccountActive(5L)).thenReturn(true);
+        when(targetRepository.isSavingsAccountOpen(5L)).thenReturn(true);
         when(targetRepository.areSavingsDebitsBlocked(5L)).thenReturn(true);
 
         underTest.applyEffects(HOLD_ID, FraudHoldEntityType.SAVINGS_ACCOUNT, 5L, "reason");
@@ -95,8 +95,8 @@ class FraudHoldEffectServiceTest {
 
     @Test
     void clientHoldBlocksEveryActiveSavingsAccount() {
-        when(targetRepository.findActiveSavingsAccountIdsOfClient(3L)).thenReturn(List.of(7L, 8L));
-        when(targetRepository.isSavingsAccountActive(anyLong())).thenReturn(true);
+        when(targetRepository.findOpenSavingsAccountIdsOfClient(3L)).thenReturn(List.of(7L, 8L));
+        when(targetRepository.isSavingsAccountOpen(anyLong())).thenReturn(true);
         when(targetRepository.areSavingsDebitsBlocked(anyLong())).thenReturn(false);
 
         underTest.applyEffects(HOLD_ID, FraudHoldEntityType.CLIENT, 3L, "watchlist hit");

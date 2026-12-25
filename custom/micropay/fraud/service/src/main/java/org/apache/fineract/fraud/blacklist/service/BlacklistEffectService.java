@@ -49,7 +49,7 @@ public class BlacklistEffectService {
 
     /**
      * Brings the entry's account blocks up to date: lifts the ones it no longer needs (all of them when it is not in
-     * force) and places the ones it needs on every active savings account of the customer, including accounts opened
+     * force) and places the ones it needs on every open savings account of the customer, including accounts opened
      * since.
      */
     public void sync(BlacklistEntryData entry, LocalDate today) {
@@ -64,13 +64,17 @@ public class BlacklistEffectService {
             return;
         }
         final String reason = "Blacklist entry " + entry.getId() + (entry.getReasonName() == null ? "" : ": " + entry.getReasonName());
-        for (Long savingsId : targetRepository.findActiveSavingsAccountIdsOfClient(entry.getClientId())) {
+        for (Long savingsId : targetRepository.findOpenSavingsAccountIdsOfClient(entry.getClientId())) {
             if (needed.contains(BlacklistEffectType.SAVINGS_DEBIT_BLOCK) && !targetRepository.areSavingsDebitsBlocked(savingsId)) {
-                savingsAccountWritePlatformService.blockDebits(savingsId, reasonCommand(savingsId, reason));
+                if (!targetRepository.blockMaturedDebits(savingsId, reason)) {
+                    savingsAccountWritePlatformService.blockDebits(savingsId, reasonCommand(savingsId, reason));
+                }
                 blacklistRepository.insertEffect(entry.getId(), BlacklistEffectType.SAVINGS_DEBIT_BLOCK, savingsId);
             }
             if (needed.contains(BlacklistEffectType.SAVINGS_CREDIT_BLOCK) && !targetRepository.areSavingsCreditsBlocked(savingsId)) {
-                savingsAccountWritePlatformService.blockCredits(savingsId, reasonCommand(savingsId, reason));
+                if (!targetRepository.blockMaturedCredits(savingsId, reason)) {
+                    savingsAccountWritePlatformService.blockCredits(savingsId, reasonCommand(savingsId, reason));
+                }
                 blacklistRepository.insertEffect(entry.getId(), BlacklistEffectType.SAVINGS_CREDIT_BLOCK, savingsId);
             }
         }
@@ -114,15 +118,17 @@ public class BlacklistEffectService {
                 return;
             }
         }
-        if (!targetRepository.isSavingsAccountActive(savingsId)) {
-            // closed or matured accounts cannot be changed and take no money anyway
+        if (targetRepository.isSavingsAccountClosed(savingsId)) {
+            // closed accounts cannot be changed and take no money anyway
             blacklistRepository.deleteEffect(effect.id());
             return;
         }
         switch (effect.effectType()) {
             case SAVINGS_DEBIT_BLOCK -> {
                 if (targetRepository.areSavingsDebitsBlocked(savingsId)) {
-                    savingsAccountWritePlatformService.unblockDebits(savingsId);
+                    if (!targetRepository.unblockMaturedDebits(savingsId)) {
+                        savingsAccountWritePlatformService.unblockDebits(savingsId);
+                    }
                 } else {
                     log.info("Debits on savings account {} were already unblocked outside blacklist entry {}", savingsId,
                             effect.blacklistId());
@@ -130,7 +136,9 @@ public class BlacklistEffectService {
             }
             case SAVINGS_CREDIT_BLOCK -> {
                 if (targetRepository.areSavingsCreditsBlocked(savingsId)) {
-                    savingsAccountWritePlatformService.unblockCredits(savingsId);
+                    if (!targetRepository.unblockMaturedCredits(savingsId)) {
+                        savingsAccountWritePlatformService.unblockCredits(savingsId);
+                    }
                 } else {
                     log.info("Credits on savings account {} were already unblocked outside blacklist entry {}", savingsId,
                             effect.blacklistId());
