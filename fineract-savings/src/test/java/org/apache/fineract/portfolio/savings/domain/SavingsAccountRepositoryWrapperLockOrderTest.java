@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.savings.domain;
 
 import static org.mockito.Mockito.mock;
@@ -23,6 +30,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.util.List;
+import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -35,7 +43,8 @@ class SavingsAccountRepositoryWrapperLockOrderTest {
 
     private final SavingsAccountRepository repository = mock(SavingsAccountRepository.class);
     private final SavingsAccountRepositoryWrapper underTest = new SavingsAccountRepositoryWrapper(repository,
-            mock(SavingsAccountTransactionRepository.class), mock(PlatformSecurityContext.class));
+            mock(SavingsAccountTransactionRepository.class), mock(PlatformSecurityContext.class),
+            mock(CrossBranchTransactionAccessService.class));
 
     @Test
     void accountsAreLockedInAscendingIdOrderWhateverTheDirection() {

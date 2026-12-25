@@ -203,6 +203,7 @@ class MicropaySavingsAccountWriteServiceForkChangesTest {
         when(this.account.officeId()).thenReturn(1L);
         when(this.savingAccountAssembler.assembleFrom(SAVINGS_ID, false)).thenReturn(this.account);
         when(this.savingAccountAssembler.assembleFromInUserScope(SAVINGS_ID, false)).thenReturn(this.account);
+        when(this.savingAccountAssembler.assembleForTellerTransaction(SAVINGS_ID, false)).thenReturn(this.account);
 
         this.transaction = mock(SavingsAccountTransaction.class);
         when(this.transaction.getId()).thenReturn(TXN_ID);

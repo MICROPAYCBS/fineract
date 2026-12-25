@@ -93,6 +93,10 @@ public class CashBasedAccountingProcessorForSavings implements AccountingProcess
             if (savingsTransactionDTO.getTransactionType().isGlToSavings() || savingsTransactionDTO.getTransactionType().isSavingsToGl()) {
                 postGlAccountSubstitution(savingsTransactionDTO, crossBranch, servicingOffice, homeOffice, office, currencyCode,
                         savingsProductId, paymentTypeId, savingsId, transactionId, transactionDate, amount, overdraftAmount, isReversal);
+            } else if (crossBranch && (savingsTransactionDTO.getTransactionType().isDeposit()
+                    || savingsTransactionDTO.getTransactionType().isWithdrawal())) {
+                this.interBranchAccountingHelper.createCrossBranchJournalEntriesForSavings(servicingOffice, homeOffice, currencyCode,
+                        savingsProductId, savingsId, savingsTransactionDTO);
             } else if (savingsTransactionDTO.getTransactionType().isWithdrawal() && savingsTransactionDTO.isOverdraftTransaction()) {
                 boolean isPositive = amount.subtract(overdraftAmount).compareTo(BigDecimal.ZERO) > 0;
                 if (savingsTransactionDTO.isAccountTransfer()) {
@@ -145,19 +149,7 @@ public class CashBasedAccountingProcessorForSavings implements AccountingProcess
 
             // Handle Deposits
             else if (savingsTransactionDTO.getTransactionType().isDeposit()) {
-                if (crossBranch) {
-                    if (savingsTransactionDTO.isAccountTransfer()) {
-                        this.interBranchAccountingHelper.createCrossBranchCashBasedJournalEntriesForSavings(servicingOffice, homeOffice,
-                                currencyCode, this.interBranchAccountingHelper.liabilityTransferAccountType(),
-                                CashAccountsForSavings.SAVINGS_CONTROL.getValue(), savingsProductId, paymentTypeId, savingsId,
-                                transactionId, transactionDate, amount, isReversal);
-                    } else {
-                        this.interBranchAccountingHelper.createCrossBranchCashBasedJournalEntriesForSavings(servicingOffice, homeOffice,
-                                currencyCode, CashAccountsForSavings.SAVINGS_REFERENCE.getValue(),
-                                CashAccountsForSavings.SAVINGS_CONTROL.getValue(), savingsProductId, paymentTypeId, savingsId,
-                                transactionId, transactionDate, amount, isReversal);
-                    }
-                } else if (savingsTransactionDTO.isAccountTransfer()) {
+                if (savingsTransactionDTO.isAccountTransfer()) {
                     this.helper.createCashBasedJournalEntriesAndReversalsForSavings(office, currencyCode,
                             FinancialActivity.LIABILITY_TRANSFER.getValue(), CashAccountsForSavings.SAVINGS_CONTROL.getValue(),
                             savingsProductId, paymentTypeId, savingsId, transactionId, transactionDate, amount, false);
@@ -176,19 +168,7 @@ public class CashBasedAccountingProcessorForSavings implements AccountingProcess
             }
             // Handle withdrawals
             else if (savingsTransactionDTO.getTransactionType().isWithdrawal()) {
-                if (crossBranch) {
-                    if (savingsTransactionDTO.isAccountTransfer()) {
-                        this.interBranchAccountingHelper.createCrossBranchCashBasedJournalEntriesForSavings(servicingOffice, homeOffice,
-                                currencyCode, CashAccountsForSavings.SAVINGS_CONTROL.getValue(),
-                                this.interBranchAccountingHelper.liabilityTransferAccountType(), savingsProductId, paymentTypeId, savingsId,
-                                transactionId, transactionDate, amount, isReversal);
-                    } else {
-                        this.interBranchAccountingHelper.createCrossBranchCashBasedJournalEntriesForSavings(servicingOffice, homeOffice,
-                                currencyCode, CashAccountsForSavings.SAVINGS_CONTROL.getValue(),
-                                CashAccountsForSavings.SAVINGS_REFERENCE.getValue(), savingsProductId, paymentTypeId, savingsId,
-                                transactionId, transactionDate, amount, isReversal);
-                    }
-                } else if (savingsTransactionDTO.isAccountTransfer()) {
+                if (savingsTransactionDTO.isAccountTransfer()) {
                     this.helper.createCashBasedJournalEntriesAndReversalsForSavings(office, currencyCode,
                             CashAccountsForSavings.SAVINGS_CONTROL.getValue(), FinancialActivity.LIABILITY_TRANSFER.getValue(),
                             savingsProductId, paymentTypeId, savingsId, transactionId, transactionDate, amount, false);

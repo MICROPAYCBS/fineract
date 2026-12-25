@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.savings.domain;
 
 import java.time.LocalDate;
@@ -26,6 +33,8 @@ import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
+import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
+import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.savings.DepositAccountType;
 import org.apache.fineract.portfolio.savings.data.SavingsAccrualData;
@@ -55,6 +64,7 @@ public class SavingsAccountRepositoryWrapper {
     private final SavingsAccountRepository repository;
     private final SavingsAccountTransactionRepository savingsAccountTransactionRepository;
     private final PlatformSecurityContext context;
+    private final CrossBranchTransactionAccessService crossBranchTransactionAccessService;
 
     @Transactional(readOnly = true)
     public Integer findCurrencyDigitsById(final Long savingsId) {
@@ -121,6 +131,23 @@ public class SavingsAccountRepositoryWrapper {
     public SavingsAccount findOneInUserScope(final Long savingsId, final boolean backdatedTxnsAllowedTill) {
         final SavingsAccount account = findSavingsWithNotFoundDetection(savingsId, backdatedTxnsAllowedTill);
         this.context.validateAccessRights(account.office().getHierarchy());
+        return account;
+    }
+
+    /**
+     * For the everyday teller transactions only: deposits and withdrawals. Like {@link #findOneInUserScope}, but a user
+     * who may transact for other branches gets the account of another branch too.
+     */
+    @Transactional
+    public SavingsAccount findOneForTellerTransaction(final Long savingsId, final boolean backdatedTxnsAllowedTill) {
+        final SavingsAccount account = findSavingsWithNotFoundDetection(savingsId, backdatedTxnsAllowedTill);
+        try {
+            this.context.validateAccessRights(account.office().getHierarchy());
+        } catch (final NoAuthorizationException e) {
+            if (!this.crossBranchTransactionAccessService.isCrossBranchTransactionEnabledForCurrentUser()) {
+                throw e;
+            }
+        }
         return account;
     }
 

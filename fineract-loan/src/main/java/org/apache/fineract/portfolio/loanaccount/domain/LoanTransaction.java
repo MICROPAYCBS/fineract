@@ -359,6 +359,7 @@ public class LoanTransaction extends AbstractAuditableWithUTCDateTimeCustom<Long
         }
         newTransaction.setClassification(loanTransaction.getClassification());
         newTransaction.setFeeRefundCalculation(loanTransaction.getFeeRefundCalculation());
+        newTransaction.transactionOffice = loanTransaction.transactionOffice;
         newTransaction.foreclosure = loanTransaction.foreclosure;
         return newTransaction;
     }

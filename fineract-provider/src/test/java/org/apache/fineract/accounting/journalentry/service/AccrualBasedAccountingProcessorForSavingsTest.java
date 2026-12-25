@@ -27,6 +27,7 @@ package org.apache.fineract.accounting.journalentry.service;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -50,6 +51,32 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class AccrualBasedAccountingProcessorForSavingsTest {
+
+    @Test
+    void aDepositOrWithdrawalForAnotherBranchIsBookedAcrossTheBranches() {
+        final Office servicing = mock(Office.class);
+        when(helper.getOfficeById(OFFICE_ID)).thenReturn(office);
+        when(helper.getOfficeById(9L)).thenReturn(servicing);
+        when(interBranchAccountingHelper.isCrossBranch(OFFICE_ID, 9L)).thenReturn(true);
+
+        for (SavingsAccountTransactionType type : List.of(SavingsAccountTransactionType.DEPOSIT,
+                SavingsAccountTransactionType.WITHDRAWAL)) {
+            for (BigDecimal overdraft : List.of(BigDecimal.ZERO, BigDecimal.ONE)) {
+                final SavingsTransactionDTO transaction = new SavingsTransactionDTO(OFFICE_ID, null, TRANSACTION_ID, POSTING_DATE,
+                        SavingsEnumerations.transactionType(type), BigDecimal.TEN, false, List.of(), List.of(), overdraft, false, List.of(),
+                        null);
+                transaction.setTransactionOfficeId(9L);
+
+                processor.createJournalEntriesForSavings(
+                        new SavingsDTO(SAVINGS_ID, SAVINGS_PRODUCT_ID, OFFICE_ID, CURRENCY_CODE, false, true, List.of(transaction)));
+
+                verify(interBranchAccountingHelper).createCrossBranchJournalEntriesForSavings(servicing, office, CURRENCY_CODE,
+                        SAVINGS_PRODUCT_ID, SAVINGS_ID, transaction);
+            }
+        }
+        verify(helper, never()).createCashBasedJournalEntriesAndReversalsForSavings(any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any());
+    }
 
     private static final Long OFFICE_ID = 1L;
     private static final Long SAVINGS_PRODUCT_ID = 10L;

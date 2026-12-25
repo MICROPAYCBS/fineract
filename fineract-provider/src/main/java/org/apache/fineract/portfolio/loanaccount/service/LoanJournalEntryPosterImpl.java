@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.loanaccount.service;
 
 import java.math.BigDecimal;
@@ -172,6 +179,9 @@ public class LoanJournalEntryPosterImpl implements LoanJournalEntryPoster {
 
         transactionDTO.setId(loanTransaction.getId());
         transactionDTO.setOfficeId(loanTransaction.getOffice().getId());
+        if (loanTransaction.getTransactionOffice() != null) {
+            transactionDTO.setTransactionOfficeId(loanTransaction.getTransactionOffice().getId());
+        }
         transactionDTO.setType(LoanEnumerations.transactionType(loanTransaction.getTypeOf()));
         transactionDTO.setReversed(loanTransaction.isReversed());
         transactionDTO.setDate(loanTransaction.getTransactionDate());

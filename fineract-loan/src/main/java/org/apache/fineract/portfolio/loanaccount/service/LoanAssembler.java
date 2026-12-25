@@ -35,6 +35,8 @@ public interface LoanAssembler {
 
     Loan assembleFromInUserScope(Long accountId);
 
+    Loan assembleForTellerTransaction(Long accountId);
+
     Loan assembleFrom(ExternalId externalId);
 
     Loan assembleFrom(ExternalId externalId, boolean loadLazyCollections);

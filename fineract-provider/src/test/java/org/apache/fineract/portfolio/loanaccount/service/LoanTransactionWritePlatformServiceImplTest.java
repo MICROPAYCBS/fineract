@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.loanaccount.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -222,6 +229,23 @@ class LoanTransactionWritePlatformServiceImplTest {
         when(loan.getLoanCharges()).thenReturn(Set.of());
 
         assertManualFeeRefundFails(loan, "error.msg.loan.transaction.fee.refund.amount.invalid");
+    }
+
+    @Test
+    void onlyAnOrdinaryRepaymentMayBeTakenForAnotherBranch() {
+        final JsonCommand command = mock(JsonCommand.class);
+        when(externalIdFactory.createFromCommand(any(), any())).thenReturn(ExternalId.empty());
+        when(loanAssembler.assembleForTellerTransaction(LOAN_ID)).thenThrow(new IllegalStateException("teller"));
+        when(loanAssembler.assembleFromInUserScope(LOAN_ID)).thenThrow(new IllegalStateException("own branch"));
+
+        assertEquals("teller", loadedAs(LoanTransactionType.REPAYMENT, false, command));
+        assertEquals("own branch", loadedAs(LoanTransactionType.REPAYMENT, true, command));
+        assertEquals("own branch", loadedAs(LoanTransactionType.GOODWILL_CREDIT, false, command));
+        assertEquals("own branch", loadedAs(LoanTransactionType.PAYOUT_REFUND, false, command));
+    }
+
+    private String loadedAs(final LoanTransactionType type, final boolean recovery, final JsonCommand command) {
+        return assertThrows(IllegalStateException.class, () -> underTest.makeLoanRepayment(type, LOAN_ID, command, recovery)).getMessage();
     }
 
     private LoanTransaction targetRefund(final Loan loan, final LoanTransactionType type) {

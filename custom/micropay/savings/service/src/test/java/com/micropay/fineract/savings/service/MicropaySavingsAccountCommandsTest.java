@@ -160,6 +160,7 @@ class MicropaySavingsAccountCommandsTest {
         when(made.getAccountBalance()).thenReturn(new BigDecimal("900"));
         when(this.mocks.get(SavingsAccountAssembler.class).assembleFrom(id, false)).thenReturn(made);
         when(this.mocks.get(SavingsAccountAssembler.class).assembleFromInUserScope(id, false)).thenReturn(made);
+        when(this.mocks.get(SavingsAccountAssembler.class).assembleForTellerTransaction(id, false)).thenReturn(made);
         return made;
     }
 

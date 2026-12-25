@@ -168,6 +168,11 @@ public class LoanAssemblerImpl implements LoanAssembler {
     }
 
     @Override
+    public Loan assembleForTellerTransaction(final Long accountId) {
+        return loanRepository.findOneForTellerTransaction(accountId, true);
+    }
+
+    @Override
     public Loan assembleFrom(final ExternalId externalId) {
         return loanRepository.findOneWithNotFoundDetection(externalId, true);
     }

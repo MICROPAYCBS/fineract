@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.loanaccount.domain;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -26,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
+import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
 import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.office.domain.Office;
@@ -47,6 +55,9 @@ class LoanRepositoryWrapperTest {
 
     @Mock
     private PlatformSecurityContext context;
+
+    @Mock
+    private CrossBranchTransactionAccessService crossBranch;
 
     @InjectMocks
     private LoanRepositoryWrapper underTest;
@@ -76,5 +87,22 @@ class LoanRepositoryWrapperTest {
                 .validateAccessRights(LOAN_OFFICE_HIERARCHY);
 
         assertThrows(NoAuthorizationException.class, () -> underTest.findOneInUserScope(LOAN_ID, false));
+    }
+
+    @Test
+    void tellerTransactionsReachAnotherBranchOnlyWithCrossBranchAccess() {
+        doThrow(new NoAuthorizationException("The user doesn't have enough permissions to access the resource.")).when(context)
+                .validateAccessRights(LOAN_OFFICE_HIERARCHY);
+
+        assertThrows(NoAuthorizationException.class, () -> underTest.findOneForTellerTransaction(LOAN_ID, false));
+
+        when(crossBranch.isCrossBranchTransactionEnabledForCurrentUser()).thenReturn(true);
+        assertSame(loan, underTest.findOneForTellerTransaction(LOAN_ID, false));
+        assertThrows(NoAuthorizationException.class, () -> underTest.findOneInUserScope(LOAN_ID, false));
+    }
+
+    @Test
+    void tellerTransactionsInTheOwnBranchNeedNoCrossBranchAccess() {
+        assertSame(loan, underTest.findOneForTellerTransaction(LOAN_ID, false));
     }
 }

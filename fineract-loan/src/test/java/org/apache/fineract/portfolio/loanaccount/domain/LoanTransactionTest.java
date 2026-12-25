@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.loanaccount.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,6 +31,13 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
+import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.apache.fineract.organisation.monetary.domain.Money;
+import org.apache.fineract.organisation.office.domain.Office;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class LoanTransactionTest {
@@ -31,6 +45,11 @@ class LoanTransactionTest {
     private static final LocalDate DATE = LocalDate.of(2026, 10, 22);
 
     private final LoanTransaction saved = transaction(DATE, 10L);
+
+    @AfterEach
+    void tearDown() {
+        ThreadLocalContextUtil.reset();
+    }
 
     @Test
     void transactionOnLaterDateIsMadeAfter() {
@@ -51,6 +70,16 @@ class LoanTransactionTest {
     @Test
     void unsavedTransactionOnSameDateIsMadeAfter() {
         assertThat(transaction(DATE, null).isMadeAfter(saved)).isTrue();
+    }
+
+    @Test
+    void aCopyKeepsTheBranchThatTookTheMoney() {
+        ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, DATE)));
+        final Office servicing = mock(Office.class);
+        final LoanTransaction repayment = LoanTransaction.repayment(mock(Office.class), mock(Money.class), null, DATE, null);
+        repayment.setTransactionOffice(servicing);
+
+        assertThat(LoanTransaction.copyTransactionProperties(repayment).getTransactionOffice()).isSameAs(servicing);
     }
 
     private static LoanTransaction transaction(final LocalDate date, final Long id) {

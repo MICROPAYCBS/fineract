@@ -35,6 +35,8 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.accounting.common.AccountingRuleType;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
+import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
+import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.accountdetails.domain.AccountType;
 import org.apache.fineract.portfolio.loanaccount.exception.LoanNotFoundException;
@@ -70,6 +72,7 @@ public class LoanRepositoryWrapper {
     private final LoanRepository repository;
     private final FineractProperties fineractProperties;
     private final PlatformSecurityContext context;
+    private final CrossBranchTransactionAccessService crossBranchTransactionAccessService;
 
     @Transactional(readOnly = true)
     public Loan findOneWithNotFoundDetection(final Long id) {
@@ -103,6 +106,23 @@ public class LoanRepositoryWrapper {
     public Loan findOneInUserScope(final Long id, final boolean loadLazyCollections) {
         final Loan loan = this.findOneWithNotFoundDetection(id, loadLazyCollections);
         this.context.validateAccessRights(loan.getOffice().getHierarchy());
+        return loan;
+    }
+
+    /**
+     * For the everyday teller transactions only: repayments. Like {@link #findOneInUserScope}, but a user who may
+     * transact for other branches gets the account of another branch too.
+     */
+    @Transactional(readOnly = true)
+    public Loan findOneForTellerTransaction(final Long id, final boolean loadLazyCollections) {
+        final Loan loan = this.findOneWithNotFoundDetection(id, loadLazyCollections);
+        try {
+            this.context.validateAccessRights(loan.getOffice().getHierarchy());
+        } catch (final NoAuthorizationException e) {
+            if (!this.crossBranchTransactionAccessService.isCrossBranchTransactionEnabledForCurrentUser()) {
+                throw e;
+            }
+        }
         return loan;
     }
 

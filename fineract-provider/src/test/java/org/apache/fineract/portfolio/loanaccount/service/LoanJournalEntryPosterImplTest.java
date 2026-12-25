@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.loanaccount.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,10 +43,12 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.apache.fineract.accounting.journalentry.data.AccountingBridgeDataDTO;
+import org.apache.fineract.accounting.journalentry.data.AccountingBridgeLoanTransactionDTO;
 import org.apache.fineract.accounting.journalentry.data.ChargeTaxDetailDTO;
 import org.apache.fineract.accounting.journalentry.data.LoanChargePaidByDTO;
 import org.apache.fineract.accounting.journalentry.service.ExternalOwnerJournalEntryWriteService;
@@ -250,6 +259,24 @@ class LoanJournalEntryPosterImplTest {
                     || data.isChargePayment();
             assertEquals(postedAsRepayment, LoanJournalEntryPosterImpl.PAYMENT_TAX_STREAM.contains(type), type.name());
         }
+    }
+
+    @Test
+    void theBranchThatTookTheMoneyIsPassedToAccounting() {
+        when(loanTransaction.getOffice().getId()).thenReturn(5L);
+        when(loanTransaction.getTransactionOffice().getId()).thenReturn(9L);
+        assertEquals(List.of(5L, 9L), postedOffices());
+
+        when(loanTransaction.getTransactionOffice()).thenReturn(null);
+        assertEquals(Arrays.asList(5L, null), postedOffices());
+    }
+
+    private List<Long> postedOffices() {
+        post(LoanTransactionType.REPAYMENT, 2, row(charge("10"), 1, "10"));
+        ArgumentCaptor<AccountingBridgeDataDTO> captor = ArgumentCaptor.forClass(AccountingBridgeDataDTO.class);
+        verify(journalEntryWritePlatformService, atLeastOnce()).createJournalEntriesForLoanTransaction(captor.capture(), anyBoolean());
+        final AccountingBridgeLoanTransactionDTO posted = captor.getValue().getNewLoanTransactions().get(0);
+        return Arrays.asList(posted.getOfficeId(), posted.getTransactionOfficeId());
     }
 
     /**

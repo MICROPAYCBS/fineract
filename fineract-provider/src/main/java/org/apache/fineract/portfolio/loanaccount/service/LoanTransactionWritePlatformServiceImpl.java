@@ -197,7 +197,10 @@ public class LoanTransactionWritePlatformServiceImpl implements LoanTransactionW
         if (!txnExternalId.isEmpty()) {
             changes.put(LoanApiConstants.externalIdParameterName, txnExternalId);
         }
-        Loan loan = this.loanAssembler.assembleFromInUserScope(loanId);
+        // only an ordinary repayment may be taken for another branch, not refunds, credits or recoveries
+        final boolean isOrdinaryRepayment = repaymentTransactionType == LoanTransactionType.REPAYMENT && !isRecoveryRepayment;
+        Loan loan = isOrdinaryRepayment ? this.loanAssembler.assembleForTellerTransaction(loanId)
+                : this.loanAssembler.assembleFromInUserScope(loanId);
         final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(command, changes);
         if (CashPaymentHelper.isCashPayment(paymentDetail)) {
             this.cashierTransactionDataValidator.validateActiveCashierRequired(this.loanWriteServiceHelper.getAppUserIfPresent());

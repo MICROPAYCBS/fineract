@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.portfolio.savings.domain;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -26,6 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -39,7 +47,8 @@ class SavingsAccountRepositoryWrapperStaleSnapshotTest {
 
     private final SavingsAccountRepository repository = mock(SavingsAccountRepository.class);
     private final SavingsAccountRepositoryWrapper underTest = new SavingsAccountRepositoryWrapper(repository,
-            mock(SavingsAccountTransactionRepository.class), mock(PlatformSecurityContext.class));
+            mock(SavingsAccountTransactionRepository.class), mock(PlatformSecurityContext.class),
+            mock(CrossBranchTransactionAccessService.class));
 
     @Test
     void anAccountChangedSinceTheSnapshotFailsTheLock() {

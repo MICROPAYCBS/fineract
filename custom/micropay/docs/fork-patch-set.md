@@ -119,8 +119,12 @@ email/address, `AddressData.instance(...)` 23-arg, `ClientData.instance(...)` 31
 - `fineract-core/.../interbranch/service/CrossBranchTransactionAccessService` +
   `NoOpCrossBranchTransactionAccessService` (used by `infrastructure/service`
   `MicropayCrossBranchTransactionAccessService`). Injected into
-  `ClientChargeWritePlatformServiceImpl`, `LoanAccountDomainServiceJpa`,
-  `ClientRepositoryWrapper`.
+  `ClientChargeWritePlatformServiceImpl`, `LoanAccountDomainServiceJpa`, `ClientRepositoryWrapper`,
+  `SavingsAccountRepositoryWrapper`, `LoanRepositoryWrapper`.
+  Upstream loads accounts for every write within the user's own offices (FINERACT-2639). `findOneForTellerTransaction`
+  in the last two also lets a user with `TRANSACT_CROSSOFFICE` through while cross-branch servicing is on. Only deposits,
+  withdrawals and ordinary loan repayments use it; keep every other write on `findOneInUserScope`. `LoanTransaction`
+  copies and `LoanJournalEntryPosterImpl` carry `transactionOffice`, so the cash is booked in the servicing branch.
 - `fineract-provider/.../client/service/ClientIdentifierValidationService` +
   `NoOpClientIdentifierValidationService` (used by `client/service`
   `MicropayClientIdentifierValidationServiceImpl`). Injected into `ClientDataValidator`.
