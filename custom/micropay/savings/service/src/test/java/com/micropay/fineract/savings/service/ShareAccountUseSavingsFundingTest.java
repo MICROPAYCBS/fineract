@@ -39,6 +39,7 @@ import org.apache.fineract.portfolio.account.service.AccountNumberGenerator;
 import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.note.domain.Note;
 import org.apache.fineract.portfolio.note.domain.NoteRepository;
+import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountAssembler;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
@@ -80,6 +81,8 @@ class ShareAccountUseSavingsFundingTest {
     @Mock
     private BusinessEventNotifierService businessEventNotifierService;
     @Mock
+    private PaymentDetailWritePlatformService paymentDetailWritePlatformService;
+    @Mock
     private SavingsAccountDomainService savingsAccountDomainService;
     @Mock
     private SavingsAccountAssembler savingsAccountAssembler;
@@ -95,7 +98,8 @@ class ShareAccountUseSavingsFundingTest {
         this.service = new MicropayShareAccountWritePlatformServiceJpaRepositoryImpl(this.accountDataSerializer,
                 this.shareAccountRepository, this.shareProductRepository, this.accountNumberGenerator, this.accountNumberFormatRepository,
                 this.journalEntryWritePlatformService, this.noteRepository, this.businessEventNotifierService,
-                this.savingsAccountDomainService, this.savingsAccountAssembler, this.accountTransferDetailRepository);
+                this.paymentDetailWritePlatformService, this.savingsAccountDomainService, this.savingsAccountAssembler,
+                this.accountTransferDetailRepository);
     }
 
     @AfterEach

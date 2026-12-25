@@ -62,6 +62,7 @@ import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.note.domain.Note;
 import org.apache.fineract.portfolio.note.domain.NoteRepository;
 import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
+import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
 import org.apache.fineract.portfolio.savings.SavingsTransactionBooleanValues;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccount;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountAssembler;
@@ -100,6 +101,8 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
 
     private final BusinessEventNotifierService businessEventNotifierService;
 
+    private final PaymentDetailWritePlatformService paymentDetailWritePlatformService;
+
     private final SavingsAccountDomainService savingsAccountDomainService;
 
     private final SavingsAccountAssembler savingsAccountAssembler;
@@ -110,6 +113,9 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     public CommandProcessingResult createShareAccount(JsonCommand jsonCommand) {
         try {
             ShareAccount account = this.accountDataSerializer.validateAndCreate(jsonCommand);
+            for (ShareAccountTransaction txn : account.getPendingForApprovalSharePurchaseTransactions()) {
+                attachPaymentDetail(jsonCommand, txn);
+            }
             this.shareAccountRepository.saveAndFlush(account);
             generateAccountNumber(account);
             journalEntryWritePlatformService.createJournalEntriesForShares(
@@ -162,7 +168,9 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
             final ShareAccountTransactionEnumData typeEnum = new ShareAccountTransactionEnumData(type.longValue(), null, null);
             transactionDto.put("status", statusEnum);
             transactionDto.put("type", typeEnum);
-            if (transaction.isPurchaseRejectedTransaction() || transaction.isRedeemTransaction()) {
+            // The amount of a redemption stays without its fee: the accounting adds the fee to what it takes from
+            // equity
+            if (transaction.isPurchaseRejectedTransaction()) {
                 BigDecimal amount = transaction.amount();
                 if (transaction.chargeAmount() != null) {
                     amount = amount.add(transaction.chargeAmount());
@@ -173,8 +181,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
             }
 
             transactionDto.put("chargeAmount", transaction.chargeAmount());
-            transactionDto.put("paymentTypeId", null); // FIXME::make it cash
-                                                       // payment
+            transactionDto.put("paymentTypeId", transaction.getPaymentTypeId());
             transactionDto.put("useSavings", transaction.isUseSavings());
             if (transaction.getChargesPaidBy() != null && !transaction.getChargesPaidBy().isEmpty()) {
                 final List<Map<String, Object>> chargesPaidData = new ArrayList<>();
@@ -198,7 +205,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     public CommandProcessingResult updateShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
             LocalDate transactionDate = DateUtils.getBusinessLocalDate();
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndUpdate(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -230,16 +237,19 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     @Override
     public CommandProcessingResult applyAddtionalShares(final Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApplyAddtionalShares(jsonCommand, account);
             ShareAccountTransaction transaction = null;
             if (!changes.isEmpty()) {
+                final Map<String, Object> paymentDetailChanges = attachPaymentDetail(jsonCommand,
+                        (ShareAccountTransaction) changes.get(ShareAccountApiConstants.additionalshares_paramname));
                 this.shareAccountRepository.saveAndFlush(account);
                 transaction = (ShareAccountTransaction) changes.get(ShareAccountApiConstants.additionalshares_paramname);
                 transaction = account.getShareAccountTransaction(transaction);
                 if (transaction != null) {
                     changes.clear();
                     changes.put(ShareAccountApiConstants.additionalshares_paramname, transaction.getId());
+                    changes.putAll(paymentDetailChanges);
                     Set<ShareAccountTransaction> transactions = new HashSet<>();
                     transactions.add(transaction);
                     this.journalEntryWritePlatformService.createJournalEntriesForShares(populateJournalEntries(account, transactions));
@@ -261,7 +271,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     public CommandProcessingResult approveShareAccount(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApprove(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -307,7 +317,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     @Override
     public CommandProcessingResult rejectShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndReject(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -341,7 +351,9 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     @Override
     public CommandProcessingResult undoApproveShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
+            final List<ShareAccountTransaction> approvedPurchases = account.getShareAccountTransactions().stream()
+                    .filter(transaction -> transaction.isActive() && transaction.isPurchasTransaction()).toList();
             Map<String, Object> changes = this.accountDataSerializer.validateAndUndoApprove(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -361,6 +373,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
                 }
             }
             LocalDate transactionDate = DateUtils.getBusinessLocalDate();
+            undoApprovedPurchases(account, approvedPurchases, transactionDate);
             this.journalEntryWritePlatformService.revertShareAccountJournalEntries(journalEntryTransactions, transactionDate);
             journalEntryWritePlatformService.createJournalEntriesForShares(
                     populateJournalEntries(account, account.getPendingForApprovalSharePurchaseTransactions()));
@@ -379,7 +392,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     public CommandProcessingResult activateShareAccount(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndActivate(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -402,7 +415,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     public CommandProcessingResult approveAdditionalShares(Long accountId, JsonCommand jsonCommand) {
 
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndApproveAddtionalShares(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -439,7 +452,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     @Override
     public CommandProcessingResult rejectAdditionalShares(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndRejectAddtionalShares(jsonCommand, account);
             if (!changes.isEmpty()) {
                 this.shareAccountRepository.save(account);
@@ -467,9 +480,11 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     @Override
     public CommandProcessingResult redeemShares(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndRedeemShares(jsonCommand, account);
             if (!changes.isEmpty()) {
+                final Map<String, Object> paymentDetailChanges = attachPaymentDetail(jsonCommand,
+                        (ShareAccountTransaction) changes.get(ShareAccountApiConstants.requestedshares_paramname));
                 this.shareAccountRepository.saveAndFlush(account);
                 ShareAccountTransaction transaction = (ShareAccountTransaction) changes
                         .get(ShareAccountApiConstants.requestedshares_paramname);
@@ -488,6 +503,7 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
                 this.journalEntryWritePlatformService.createJournalEntriesForShares(populateJournalEntries(account, transactions));
                 changes.clear();
                 changes.put(ShareAccountApiConstants.requestedshares_paramname, transaction.getId());
+                changes.putAll(paymentDetailChanges);
 
             }
             return new CommandProcessingResultBuilder() //
@@ -504,9 +520,11 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
     @Override
     public CommandProcessingResult closeShareAccount(Long accountId, JsonCommand jsonCommand) {
         try {
-            ShareAccount account = this.shareAccountRepository.findOneWithNotFoundDetection(accountId);
+            ShareAccount account = this.shareAccountRepository.findOneInUserScope(accountId);
             Map<String, Object> changes = this.accountDataSerializer.validateAndClose(jsonCommand, account);
             if (!changes.isEmpty()) {
+                final Map<String, Object> paymentDetailChanges = attachPaymentDetail(jsonCommand,
+                        (ShareAccountTransaction) changes.get(ShareAccountApiConstants.requestedshares_paramname));
                 this.shareAccountRepository.saveAndFlush(account);
                 final String noteText = jsonCommand.stringValueOfParameterNamed("note");
                 if (StringUtils.isNotBlank(noteText)) {
@@ -517,12 +535,16 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
                 ShareAccountTransaction transaction = (ShareAccountTransaction) changes
                         .get(ShareAccountApiConstants.requestedshares_paramname);
                 transaction = account.getShareAccountTransaction(transaction);
+                final ShareProduct shareProduct = account.getShareProduct();
+                shareProduct.removeSubscribedShares(transaction.getTotalShares());
+                this.shareProductRepository.save(shareProduct);
                 Set<ShareAccountTransaction> transactions = new HashSet<>();
                 transactions.add(transaction);
                 creditRedemptionToSavingsIfRequired(account, transactions, transaction.getPurchasedDate());
                 this.journalEntryWritePlatformService.createJournalEntriesForShares(populateJournalEntries(account, transactions));
                 changes.clear();
                 changes.put(ShareAccountApiConstants.requestedshares_paramname, transaction.getId());
+                changes.putAll(paymentDetailChanges);
 
             }
             return new CommandProcessingResultBuilder() //
@@ -533,6 +555,35 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
         } catch (final JpaSystemException | DataIntegrityViolationException dve) {
             handleDataIntegrityIssues(jsonCommand, dve.getMostSpecificCause(), dve);
             return CommandProcessingResult.empty();
+        }
+    }
+
+    private Map<String, Object> attachPaymentDetail(final JsonCommand jsonCommand, final ShareAccountTransaction transaction) {
+        final Map<String, Object> paymentDetailChanges = new HashMap<>();
+        final PaymentDetail paymentDetail = this.paymentDetailWritePlatformService.createAndPersistPaymentDetail(jsonCommand,
+                paymentDetailChanges);
+        if (paymentDetail != null && transaction != null) {
+            transaction.setPaymentDetail(paymentDetail);
+        }
+        return paymentDetailChanges;
+    }
+
+    /**
+     * Takes back what the approval did: the product's subscribed shares, and the money taken from the linked savings
+     * account. A new approval does both again.
+     */
+    private void undoApprovedPurchases(final ShareAccount account, final List<ShareAccountTransaction> purchases,
+            final LocalDate transactionDate) {
+        if (purchases.isEmpty()) {
+            return;
+        }
+        final ShareProduct shareProduct = account.getShareProduct();
+        shareProduct.removeSubscribedShares(purchases.stream().mapToLong(ShareAccountTransaction::getTotalShares).sum());
+        this.shareProductRepository.save(shareProduct);
+        for (final ShareAccountTransaction purchase : purchases) {
+            if (purchase.isUseSavings()) {
+                creditSavings(account, purchase, transactionDate, "Share purchase undone");
+            }
         }
     }
 
@@ -589,34 +640,37 @@ public class MicropayShareAccountWritePlatformServiceJpaRepositoryImpl implement
             if (transaction == null || !transaction.isUseSavings() || !transaction.isRedeemTransaction()) {
                 continue;
             }
-            final SavingsAccount linkedSavings = account.getSavingsAccount();
-            if (linkedSavings == null || linkedSavings.getId() == null) {
-                throw new GeneralPlatformDomainRuleException("error.msg.shareaccount.useSavings.requires.linked.savings",
-                        "Linked savings account is required when crediting share redemption proceeds to savings.");
-            }
-            final boolean backdatedTxnsAllowedTill = false;
-            final SavingsAccount savingsAccount = this.savingsAccountAssembler.assembleFrom(linkedSavings.getId(),
-                    backdatedTxnsAllowedTill);
-            final BigDecimal netProceeds = transaction.amountDue();
-            final boolean isAccountTransfer = true;
-            final boolean isRegularTransaction = true;
-            final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MMMM yyyy");
-            final PaymentDetail paymentDetail = null;
-            final LocalDate transferDate = transactionDate != null ? transactionDate : DateUtils.getBusinessLocalDate();
-            final SavingsAccountTransaction deposit = this.savingsAccountDomainService.handleDeposit(savingsAccount, fmt, transferDate,
-                    netProceeds, paymentDetail, isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
-            final String accountNo = account.getAccountNumber() != null ? account.getAccountNumber() : String.valueOf(account.getId());
-            final String narration = "Share redemption - " + accountNo + " - " + transaction.getTotalShares() + " shares";
-            final Client shareClient = account.getClient();
-            final AccountTransferDetails transferDetails = AccountTransferDetails.shareToSavingsTransfer(shareClient.getOffice(),
-                    shareClient, savingsAccount.office(), savingsAccount.getClient(), savingsAccount,
-                    AccountTransferType.ACCOUNT_TRANSFER.getValue());
-            final Money transferAmount = Money.of(savingsAccount.getCurrency(), netProceeds);
-            transferDetails.addAccountTransferTransaction(
-                    AccountTransferTransaction.savingsInwardTransfer(transferDetails, deposit, transferDate, transferAmount, narration));
-            this.accountTransferDetailRepository.saveAndFlush(transferDetails);
-            this.noteRepository.save(Note.savingsTransactionNote(savingsAccount, deposit, narration));
+            creditSavings(account, transaction, transactionDate, "Share redemption");
         }
+    }
+
+    private void creditSavings(final ShareAccount account, final ShareAccountTransaction transaction, final LocalDate transactionDate,
+            final String what) {
+        final SavingsAccount linkedSavings = account.getSavingsAccount();
+        if (linkedSavings == null || linkedSavings.getId() == null) {
+            throw new GeneralPlatformDomainRuleException("error.msg.shareaccount.useSavings.requires.linked.savings",
+                    "Linked savings account is required when crediting share redemption proceeds to savings.");
+        }
+        final boolean backdatedTxnsAllowedTill = false;
+        final SavingsAccount savingsAccount = this.savingsAccountAssembler.assembleFrom(linkedSavings.getId(), backdatedTxnsAllowedTill);
+        final BigDecimal netProceeds = transaction.amountDue();
+        final boolean isAccountTransfer = true;
+        final boolean isRegularTransaction = true;
+        final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd MMMM yyyy");
+        final PaymentDetail paymentDetail = null;
+        final LocalDate transferDate = transactionDate != null ? transactionDate : DateUtils.getBusinessLocalDate();
+        final SavingsAccountTransaction deposit = this.savingsAccountDomainService.handleDeposit(savingsAccount, fmt, transferDate,
+                netProceeds, paymentDetail, isAccountTransfer, isRegularTransaction, backdatedTxnsAllowedTill);
+        final String accountNo = account.getAccountNumber() != null ? account.getAccountNumber() : String.valueOf(account.getId());
+        final String narration = what + " - " + accountNo + " - " + transaction.getTotalShares() + " shares";
+        final Client shareClient = account.getClient();
+        final AccountTransferDetails transferDetails = AccountTransferDetails.shareToSavingsTransfer(shareClient.getOffice(), shareClient,
+                savingsAccount.office(), savingsAccount.getClient(), savingsAccount, AccountTransferType.ACCOUNT_TRANSFER.getValue());
+        final Money transferAmount = Money.of(savingsAccount.getCurrency(), netProceeds);
+        transferDetails.addAccountTransferTransaction(
+                AccountTransferTransaction.savingsInwardTransfer(transferDetails, deposit, transferDate, transferAmount, narration));
+        this.accountTransferDetailRepository.saveAndFlush(transferDetails);
+        this.noteRepository.save(Note.savingsTransactionNote(savingsAccount, deposit, narration));
     }
 
     private void handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {

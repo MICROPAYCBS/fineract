@@ -178,6 +178,13 @@ Users under maker-checker (`CREATE_USER`, `UPDATE_USER`, `CHANGEPWD_USER`), with
 - A new user must be sent with `sendPasswordToEmail: true`. The password is generated and emailed when the user is approved.
 - An approved update is checked against the maker's `UPDATE_USER`, and against the access rules of the checker.
 
+The share account twin differs from upstream on purpose:
+
+- Undoing an approval frees the product's subscribed shares and puts money taken from savings back into the savings
+  account, on the business date. A withdrawal fee charged on the way out is not refunded.
+- Closing an account frees its shares too.
+- A redemption fee is booked once; upstream books it twice against equity.
+
 Re-sync procedure after an upstream merge: run
 `.\custom\micropay\tools\Show-TwinDrift.ps1 -From <prev-step> -To <step>`
 then `git diff <old-upstream>:<upstream path> <new-upstream>:<upstream path>`

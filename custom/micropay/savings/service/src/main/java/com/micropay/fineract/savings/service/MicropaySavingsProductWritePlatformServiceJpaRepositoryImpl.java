@@ -188,6 +188,11 @@ public class MicropaySavingsProductWritePlatformServiceJpaRepositoryImpl impleme
 
             final Map<String, Object> changes = product.update(command);
             SavingsProductValidator.validateLockinDetails(product);
+            if (changes.containsKey(SavingsApiConstants.startDateParamName)
+                    || changes.containsKey(SavingsApiConstants.closeDateParamName)) {
+                // A request may name only one of the dates, so the date the product already has counts too
+                validateDates(product.getStartDate(), product.getCloseDate());
+            }
 
             List<ProductChargeLink> productChargeLinks = null;
             if (command.parameterExists(chargesParamName)) {
@@ -267,7 +272,10 @@ public class MicropaySavingsProductWritePlatformServiceJpaRepositoryImpl impleme
     private void validateInputDates(final JsonCommand command) {
         final LocalDate startDate = command.localDateValueOfParameterNamed(SavingsApiConstants.startDateParamName);
         final LocalDate closeDate = command.localDateValueOfParameterNamed(SavingsApiConstants.closeDateParamName);
+        validateDates(startDate, closeDate);
+    }
 
+    private static void validateDates(final LocalDate startDate, final LocalDate closeDate) {
         if (closeDate != null && DateUtils.isBefore(closeDate, startDate)) {
             throw new SavingsProductDateException(startDate.toString(), closeDate.toString());
         }
