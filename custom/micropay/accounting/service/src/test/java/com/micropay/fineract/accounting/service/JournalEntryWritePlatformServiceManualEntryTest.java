@@ -30,6 +30,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import org.apache.fineract.accounting.closure.domain.GLClosure;
 import org.apache.fineract.accounting.financialactivityaccount.domain.FinancialActivityAccount;
 import org.apache.fineract.accounting.glaccount.data.GLAccountDataForLookup;
@@ -100,6 +101,27 @@ class JournalEntryWritePlatformServiceManualEntryTest extends JournalEntryWriteS
                 assertThat(e.getReferenceNumber()).isEqualTo("REF");
                 assertThat(e.getEntityType()).isNull();
             });
+        }
+
+        @Test
+        void largeUserAndBranchIdsStillGiveATransactionNumber() {
+            lenient().when(user.getId()).thenReturn(1045L);
+            ReflectionTestUtils.setField(office, "id", 521L);
+            lenient().when(officeRepositoryWrapper.findOneWithNotFoundDetection(521L)).thenReturn(office);
+
+            final CommandProcessingResult result = underTest.createJournalEntry(
+                    command(entry("", line(CASH, 100), line(BANK, 100)).replace("\"officeId\":" + OFFICE_ID, "\"officeId\":521")));
+
+            assertThat(result.getTransactionId()).matches("[0-9a-f]{19}");
+        }
+
+        @Test
+        void entriesOfTheSameMomentGetDifferentTransactionNumbers() {
+            final List<String> numbers = IntStream.range(0, 200)
+                    .mapToObj(i -> underTest.createJournalEntry(command(entry("", line(CASH, 100), line(BANK, 100)))).getTransactionId())
+                    .toList();
+
+            assertThat(numbers).doesNotHaveDuplicates();
         }
 
         @Test

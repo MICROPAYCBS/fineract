@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -194,7 +195,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             /* Set a transaction Id and save these Journal entries */
             final LocalDate transactionDate = command
                     .localDateValueOfParameterNamed(JournalEntryJsonInputParams.TRANSACTION_DATE.getValue());
-            final String transactionId = generateTransactionId(officeId);
+            final String transactionId = generateTransactionId();
             final String referenceNumber = command.stringValueOfParameterNamed(JournalEntryJsonInputParams.REFERENCE_NUMBER.getValue());
 
             ExternalAssetOwner externalAssetOwner = null;
@@ -603,8 +604,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     }
 
     public String revertJournalEntry(final List<JournalEntry> journalEntries, String reversalComment) {
-        final Long officeId = journalEntries.get(0).getOffice().getId();
-        final String reversalTransactionId = generateTransactionId(officeId);
+        final String reversalTransactionId = generateTransactionId();
         final boolean manualEntry = true;
 
         final boolean useDefaultComment = StringUtils.isBlank(reversalComment);
@@ -824,8 +824,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             if (journalEntries == null || journalEntries.isEmpty()) {
                 continue;
             }
-            final Long officeId = journalEntries.get(0).getOffice().getId();
-            final String reversalTransactionId = generateTransactionId(officeId);
+            final String reversalTransactionId = generateTransactionId();
             for (final JournalEntry journalEntry : journalEntries) {
                 JournalEntry reversalJournalEntry;
                 String reversalComment = "Reversal entry for Journal Entry with id  :" + journalEntry.getId() + " and transaction Id "
@@ -1071,14 +1070,12 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
     }
 
     /**
-     * TODO: Need a better implementation with guaranteed uniqueness (but not a long UUID)...maybe something tied to
-     * system clock..
+     * The time in milliseconds followed by eight random digits, all in hexadecimal: 19 characters. The user and branch
+     * ids are left out on purpose: with them the number outgrew a long once the ids had seven digits together, and two
+     * entries of one user in the same millisecond shared a number.
      */
-    private String generateTransactionId(final Long officeId) {
-        final AppUser user = this.context.authenticatedUser();
-        final Long time = System.currentTimeMillis();
-        final String uniqueVal = String.valueOf(time) + user.getId() + officeId;
-        return Long.toHexString(Long.parseLong(uniqueVal));
+    private static String generateTransactionId() {
+        return Long.toHexString(System.currentTimeMillis()) + UUID.randomUUID().toString().substring(0, 8);
     }
 
     private PlatformDataIntegrityException handleJournalEntryDataIntegrityIssues(final Throwable realCause,
@@ -1135,7 +1132,7 @@ public class MicropayJournalEntryWritePlatformServiceJpaRepositoryImpl implement
             /* Set a transaction Id and save these Journal entries */
             final LocalDate transactionDate = command
                     .localDateValueOfParameterNamed(JournalEntryJsonInputParams.TRANSACTION_DATE.getValue());
-            final String transactionId = generateTransactionId(officeId);
+            final String transactionId = generateTransactionId();
 
             saveAllDebitOrCreditOpeningBalanceEntries(journalEntryCommand, office, currencyCode, transactionDate,
                     journalEntryCommand.getDebits(), transactionId, JournalEntryType.DEBIT, contraId);
