@@ -23,6 +23,7 @@ import com.micropay.fraud.engine.alert.AlertType;
 import com.micropay.fraud.engine.api.ApiKeyFilter;
 import com.micropay.fraud.engine.event.ClientEvent;
 import com.micropay.fraud.engine.event.PartyType;
+import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import com.micropay.fraud.engine.scoring.Severity;
 import com.micropay.fraud.engine.scoring.TransactionProcessor;
 import com.micropay.fraud.engine.watchlist.RefreshResult;
@@ -36,6 +37,8 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,6 +69,8 @@ class WatchlistIntegrationTest {
     @Autowired
     private WatchlistService watchlist;
     @Autowired
+    private RuleSetProvider ruleSets;
+    @Autowired
     private AlertRepository alerts;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -86,6 +91,7 @@ class WatchlistIntegrationTest {
 
     @BeforeEach
     void setUp() throws IOException {
+        useRules("default", 85, true);
         jdbcTemplate.update("DELETE FROM fe_watchlist_match");
         jdbcTemplate.update("DELETE FROM fe_alert_reason");
         jdbcTemplate.update("DELETE FROM fe_alert");
@@ -152,6 +158,60 @@ class WatchlistIntegrationTest {
     }
 
     @Test
+    void aLowerMatchLevelReScreensOnlyThatTenantsExistingClients() throws IOException {
+        useRules("default", 100, true);
+        useRules("second", 100, true);
+        refresher.refreshLists();
+        // Scores below 100: the date of birth differs
+        processor.process(tenantClient("default", 510L, "Brian", "Okello", LocalDate.of(1960, 1, 1)));
+        processor.process(tenantClient("second", 510L, "Brian", "Okello", LocalDate.of(1960, 1, 1)));
+        processor.process(tenantClient("default", 511L, "Sarah", "Namubiru", LocalDate.of(1990, 1, 1)));
+        assertThat(refresher.run().clientsScreened()).isZero();
+        assertThat(watchlistAlerts("default")).isZero();
+
+        useRules("default", 60, true);
+        final WatchlistRefresher.RunSummary summary = refresher.run();
+
+        assertThat(summary.lists()).extracting(RefreshResult::outcome).containsOnly(RefreshResult.Outcome.UNCHANGED);
+        assertThat(summary.clientsScreened()).isEqualTo(2);
+        assertThat(summary.alertsRaised()).isEqualTo(1);
+        assertThat(watchlistAlerts("default")).isEqualTo(1);
+        assertThat(watchlistAlerts("second")).isZero();
+        assertThat(refresher.run().clientsScreened()).isZero();
+
+        // Another change screens again, but a match already alerted stays one alert
+        useRules("default", 61, true);
+        assertThat(refresher.run().clientsScreened()).isEqualTo(2);
+        assertThat(watchlistAlerts("default")).isEqualTo(1);
+    }
+
+    @Test
+    void aListSwitchedOnReScreensExistingClients() throws IOException {
+        useRules("default", 85, false);
+        refresher.refreshLists();
+        processor.process(tenantClient("default", 512L, "Joseph", "Kony", LocalDate.of(1964, 9, 18)));
+        assertThat(watchlistAlerts("default")).isZero();
+
+        useRules("default", 85, true);
+        final WatchlistRefresher.RunSummary summary = refresher.run();
+
+        assertThat(summary.clientsScreened()).isEqualTo(1);
+        assertThat(summary.alertsRaised()).isEqualTo(1);
+        assertThat(watchlistAlerts("default")).isEqualTo(1);
+    }
+
+    @Test
+    void aRuleChangeThatDoesNotConcernScreeningScreensNobody() throws IOException {
+        useRules("default", 85, true);
+        refresher.refreshLists();
+        processor.process(tenantClient("default", 513L, "Sarah", "Namubiru", LocalDate.of(1990, 1, 1)));
+
+        accept("default", seededSettings().replace("\"threshold\":40", "\"threshold\":30"));
+
+        assertThat(refresher.run().clientsScreened()).isZero();
+    }
+
+    @Test
     void aBrokenDownloadKeepsTheStoredList() throws IOException {
         refresher.refreshLists();
         Files.writeString(LOCAL_FILE, LOCAL_CSV_HEADER, StandardCharsets.UTF_8);
@@ -178,6 +238,36 @@ class WatchlistIntegrationTest {
         processor.process(client("ClientCreateBusinessEvent", 504L, "Brian", "Okello", LocalDate.of(1985, 11, 20)));
         mvc.perform(get("/api/v1/alerts?type=WATCHLIST").header(ApiKeyFilter.HEADER, "test-key")).andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("\"total\":1")));
+    }
+
+    private long watchlistAlerts(String tenant) {
+        return alerts.count(new AlertFilter(tenant, AlertType.WATCHLIST, null, null, null, null, null));
+    }
+
+    private void useRules(String tenant, int matchThreshold, boolean ofac) throws IOException {
+        final String settings = seededSettings().replace("\"matchThreshold\":85", "\"matchThreshold\":" + matchThreshold)
+                .replace("\"OFAC\":true", "\"OFAC\":" + ofac);
+        assertThat(settings).contains("\"matchThreshold\":" + matchThreshold, "\"OFAC\":" + ofac);
+        accept(tenant, settings);
+    }
+
+    private void accept(String tenant, String settings) {
+        ruleSets.accept(tenant,
+                "{\"current\":{\"versionNo\":2,\"effectiveFrom\":\"2026-01-01T00:00Z\",\"settings\":" + settings + "},\"next\":null}");
+    }
+
+    /** The rules of version 1 as Fineract seeds them. */
+    private static String seededSettings() throws IOException {
+        final Path file = Path.of("..", "starter", "src", "main", "resources", "db", "custom-changelog",
+                "micropay_fraud_0008_fraud_rule_sets.xml");
+        final Matcher seed = Pattern.compile("name=\"settings\" value='([^']+)'").matcher(Files.readString(file, StandardCharsets.UTF_8));
+        assertThat(seed.find()).isTrue();
+        return seed.group(1);
+    }
+
+    private static ClientEvent tenantClient(String tenant, Long clientId, String first, String last, LocalDate dob) {
+        return new ClientEvent(tenant, UUID.randomUUID().toString(), "ClientCreateBusinessEvent", clientId, LocalDate.of(2026, 10, 1), 1L,
+                first + " " + last, first + " " + last, dob, PartyType.PERSON);
     }
 
     private static ClientEvent client(String type, Long clientId, String first, String last, LocalDate dob) {

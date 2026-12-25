@@ -30,6 +30,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -125,8 +126,28 @@ public class WatchlistService {
                 }
             }
         }
-        clients.markScreened(subject.tenantId(), subject.clientId(), current.version(), now);
+        clients.markScreened(subject.tenantId(), subject.clientId(), screeningVersion(current, ruleSet.watchlist()), now);
         return alertId;
+    }
+
+    /**
+     * What the tenant's clients are screened against now. A client last screened against anything else is due again.
+     */
+    public String screeningVersion(String tenantId) {
+        return screeningVersion(index(), ruleSets.forTenant(tenantId).watchlist());
+    }
+
+    /** One value for the content of the lists, the match threshold and the lists switched off. */
+    static String screeningVersion(WatchlistIndex index, RuleSet.WatchlistRules rules) {
+        final TreeSet<String> off = new TreeSet<>();
+        if (rules.sources() != null) {
+            rules.sources().forEach((source, on) -> {
+                if (Boolean.FALSE.equals(on)) {
+                    off.add(source);
+                }
+            });
+        }
+        return sha256(index.version() + ";threshold:" + rules.matchThreshold() + ";off:" + String.join(",", off));
     }
 
     private Long raise(ScreeningSubject subject, List<WatchlistMatch> matches, RuleSet ruleSet, Instant now) {
@@ -180,7 +201,7 @@ public class WatchlistService {
     }
 
     /**
-     * One value for the content of all loaded lists, so a client is re-screened whenever any list changes.
+     * One value for the content of all loaded lists, so clients are re-screened whenever any list changes.
      */
     static String version(List<WatchlistSourceStatus> sources) {
         final StringBuilder sb = new StringBuilder();
@@ -189,8 +210,12 @@ public class WatchlistService {
                 sb.append(s.source()).append(':').append(s.version()).append(';');
             }
         }
+        return sha256(sb.toString());
+    }
+
+    private static String sha256(String text) {
         try {
-            final byte[] hash = MessageDigest.getInstance("SHA-256").digest(sb.toString().getBytes(StandardCharsets.UTF_8));
+            final byte[] hash = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(hash);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is always available", e);

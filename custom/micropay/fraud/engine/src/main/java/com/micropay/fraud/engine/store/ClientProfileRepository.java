@@ -81,16 +81,19 @@ public class ClientProfileRepository {
                 (rs, rowNum) -> subject(rs), tenantId, clientId).stream().findFirst();
     }
 
+    /** Every tenant with stored clients. */
+    public List<String> findTenants() {
+        return jdbcTemplate.queryForList("SELECT DISTINCT tenant_id FROM fe_client_profile ORDER BY tenant_id", String.class);
+    }
+
     /**
-     * The next clients, in key order after the given one, not yet screened against {@code version} or changed since
-     * their last screening.
+     * The tenant's next clients, in key order after the given one, not yet screened against {@code version} or changed
+     * since their last screening.
      */
-    public List<ScreeningSubject> findDueForScreening(String version, String afterTenant, Long afterClient, int limit) {
-        return jdbcTemplate.query(
-                "SELECT tenant_id, client_id, full_name, date_of_birth, party_type FROM fe_client_profile "
-                        + "WHERE full_name IS NOT NULL AND (screened_version IS NULL OR screened_version <> ? OR updated_at > screened_at) "
-                        + "AND (tenant_id > ? OR (tenant_id = ? AND client_id > ?)) ORDER BY tenant_id, client_id LIMIT ?",
-                (rs, rowNum) -> subject(rs), version, afterTenant, afterTenant, afterClient, limit);
+    public List<ScreeningSubject> findDueForScreening(String tenantId, String version, Long afterClient, int limit) {
+        return jdbcTemplate.query("SELECT tenant_id, client_id, full_name, date_of_birth, party_type FROM fe_client_profile "
+                + "WHERE tenant_id = ? AND client_id > ? AND full_name IS NOT NULL AND (screened_version IS NULL OR screened_version <> ? OR updated_at > screened_at) "
+                + "ORDER BY client_id LIMIT ?", (rs, rowNum) -> subject(rs), tenantId, afterClient, version, limit);
     }
 
     public void markScreened(String tenantId, Long clientId, String version, Instant at) {

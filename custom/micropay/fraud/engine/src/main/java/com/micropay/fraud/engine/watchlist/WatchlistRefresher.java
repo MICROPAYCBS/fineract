@@ -31,8 +31,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
 /**
- * The nightly watchlist run: download every list, copy clients from Fineract, and re-screen every client whose name or
- * list content changed since it was last screened.
+ * The nightly watchlist run: download every list, copy clients from Fineract, and re-screen every client whose details,
+ * or whose tenant's lists, match threshold or choice of lists, changed since it was last screened.
  */
 @Slf4j
 @Component
@@ -220,23 +220,23 @@ public class WatchlistRefresher {
      * @return clients screened and alerts raised
      */
     public int[] rescreen() {
-        final String version = screening.index().version();
         int screened = 0;
         int raised = 0;
-        String afterTenant = "";
-        Long afterClient = Long.MIN_VALUE;
-        while (true) {
-            final List<ScreeningSubject> batch = clients.findDueForScreening(version, afterTenant, afterClient, SCREEN_BATCH);
-            for (ScreeningSubject subject : batch) {
-                if (screening.screenClient(subject).isPresent()) {
-                    raised++;
+        for (String tenantId : clients.findTenants()) {
+            final String version = screening.screeningVersion(tenantId);
+            Long afterClient = Long.MIN_VALUE;
+            while (true) {
+                final List<ScreeningSubject> batch = clients.findDueForScreening(tenantId, version, afterClient, SCREEN_BATCH);
+                for (ScreeningSubject subject : batch) {
+                    if (screening.screenClient(subject).isPresent()) {
+                        raised++;
+                    }
+                    screened++;
+                    afterClient = subject.clientId();
                 }
-                screened++;
-                afterTenant = subject.tenantId();
-                afterClient = subject.clientId();
-            }
-            if (batch.size() < SCREEN_BATCH) {
-                break;
+                if (batch.size() < SCREEN_BATCH) {
+                    break;
+                }
             }
         }
         return new int[] { screened, raised };

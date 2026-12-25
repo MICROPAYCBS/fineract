@@ -243,7 +243,7 @@ The engine screens every client against sanctions lists and raises a `WATCHLIST`
 ### When clients are screened
 
 - When Fineract reports a client created or activated (`ClientCreateBusinessEvent`, `ClientActivateBusinessEvent`).
-- Every night at 02:00 Kampala time (`FRAUD_WATCHLIST_REFRESH_CRON`). The engine downloads every list, keeps the stored copy when a download fails or a list shrinks by more than half, copies all clients from Fineract (when `FRAUD_FINERACT_ENABLED` is on), and re-screens every client whose name changed or who was not yet screened against the current lists. Copying from Fineract is how clients created before the engine ran, and renamed clients, get screened; Fineract sends no event for a client update.
+- Every night at 02:00 Kampala time (`FRAUD_WATCHLIST_REFRESH_CRON`). The engine downloads every list, keeps the stored copy when a download fails or a list shrinks by more than half, copies all clients from Fineract (when `FRAUD_FINERACT_ENABLED` is on), and re-screens every client whose name changed or who was not yet screened against the current lists with the match level and choice of lists now in force. So a new match level, or a list switched on under Fraud › Rules, reaches existing clients in the next run; matches already alerted are not alerted again. Copying from Fineract is how clients created before the engine ran, and renamed clients, get screened; Fineract sends no event for a client update.
 - On the first start, the lists are loaded straight away instead of waiting for the night.
 - On demand: `POST /api/v1/watchlist/refresh` starts the same run in the background.
 
