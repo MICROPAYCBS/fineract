@@ -784,7 +784,7 @@ P5.3, for a `PSP` tenant: the requirements of the National Payment Systems Act 2
 
 The tenant setting `emoneySource` picks one of two `EMoneySource`s:
 
-- **`FINERACT_SAVINGS`** (the default): the balances at the end of the date of the savings products listed in `emoneyCustomerProductIds`, `emoneyAgentProductIds` and `emoneyOtherProductIds`. A product sits in one category only. Read-only SQL.
+- **`FINERACT_SAVINGS`** (the default): the balances at the end of the date of the savings products listed in `emoneyCustomerProductIds`, `emoneyAgentProductIds` and `emoneyOtherProductIds`. A product sits in one category only: to move it, send the products of both categories. Read-only SQL.
 - **`IMPORTED`**: the balance of each category entered or imported per date with `POST /treasury/trust/emoney-balances` (`balanceDate`, `customers`, `agents`, `other`; `CREATE_TREASURYEMONEYBALANCE`, maker-checker capable), for wallets kept on another platform. A date without a balance cannot be reconciled.
 
 ### The daily reconciliation
@@ -875,7 +875,7 @@ Each template's description says that its figures are regulatory minimums and th
    - a draft someone has edited is kept as it is;
 3. creates the type's regulatory limits that do not exist yet;
 4. creates the default roles that do not exist yet: `Treasury dealer`, `Treasury approver`, `Treasury operations`, `Treasury risk and compliance` (and, for a PSP, `Trust and reconciliation officer`). Every role reads all of treasury and its reports. The dealer makes deals, prices, rates and transfer requests; the approver holds every `_CHECKER` and the approvals; operations runs accounts, transfers, floats, statements and settlement; risk and compliance owns the rule sets, assumptions, runs, limits, stress, FX and setup;
-5. switches maker-checker on for every treasury write (`enableMakerChecker`, default `true`).
+5. switches maker-checker on for every treasury write (`enableMakerChecker`, default `true`). It is in force only while the global configuration `maker-checker` is enabled, which apply leaves alone because it covers every module.
 
 Every step is skipped when done already, so applying again changes nothing.
 
@@ -890,7 +890,7 @@ Applying another type does not deactivate the first type's limits.
 
 - client type, template rule set, GL mapping (it lists the GL components that match no GL account), default rule set, regulatory limits active, roles;
 - treasury accounts, currency settings, counterparties, deal types, an active assumption set, core capital, FX revaluation (with more than one currency);
-- maker-checker on the treasury writes, treasury jobs active.
+- maker-checker on the treasury writes (`TODO` while the global configuration `maker-checker` is disabled, since nothing is held then), treasury jobs active.
 
 ## User guide
 
@@ -929,7 +929,7 @@ A typical split:
 | Risk checker | the `_CHECKER` variants of `treasury_risk` and `treasury_fx` |
 | Auditor | the `READ_` permissions and the treasury reports |
 
-Maker-checker is off until it is switched on per action: `PUT /v1/permissions` with, for example, `{"permissions": {"APPROVE_TREASURYTRANSFER": true, "CREATE_TREASURYLIMIT": true}}`. A held command waits in `/v1/makercheckers` until a user with its `_CHECKER` permission approves it (`POST /v1/makercheckers/{id}?command=approve`). A `CHECKER_SUPER_USER` such as `mifos` skips maker-checker, so do not give that role to treasury users. Good candidates are the transfer approvals, deal approval and settlement, limit and scenario changes, rule set and assumption activation, rates, revaluation and core capital.
+Maker-checker needs the global configuration `maker-checker` enabled, and is then switched on per action: `PUT /v1/permissions` with, for example, `{"permissions": {"APPROVE_TREASURYTRANSFER": true, "CREATE_TREASURYLIMIT": true}}`. A held command waits in `/v1/makercheckers` until a user with its `_CHECKER` permission approves it (`POST /v1/makercheckers/{id}?command=approve`). A `CHECKER_SUPER_USER` such as `mifos` skips maker-checker, so do not give that role to treasury users. Good candidates are the transfer approvals, deal approval and settlement, limit and scenario changes, rule set and assumption activation, rates, revaluation and core capital.
 
 ### The nightly jobs
 
@@ -1100,4 +1100,4 @@ Grouping `treasury_trust` (PSP e-money trust), each write with a `_CHECKER` vari
 - `UPDATE_TREASURYTRUSTACCOUNT`, `CREATE_TREASURYTRUSTHOLDING`, `DELETE_TREASURYTRUSTHOLDING`, `CREATE_TREASURYEMONEYBALANCE`, `CREATE_TREASURYTRUSTRECON`, `SUBMIT_TREASURYTRUSTRECON`
 - reports: `READ_Treasury E-Money Trust Reconciliation`, `READ_Treasury Trust Asset Breakdown`
 
-Maker-checker is off by default; switch it on per action with `PUT /v1/permissions`. Users with `CHECKER_SUPER_USER` (such as `mifos`) skip maker-checker for every command, as upstream.
+Maker-checker is off by default; enable the global configuration `maker-checker` and switch it on per action with `PUT /v1/permissions`. Users with `CHECKER_SUPER_USER` (such as `mifos`) skip maker-checker for every command, as upstream.

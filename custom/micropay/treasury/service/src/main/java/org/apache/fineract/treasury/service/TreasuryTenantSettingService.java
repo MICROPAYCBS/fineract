@@ -13,12 +13,14 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABL
 
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
@@ -153,6 +155,7 @@ public class TreasuryTenantSettingService {
                     e.getValue());
         }
         if (!request.emoneyProducts().isEmpty()) {
+            requireOneCategoryEach(setting);
             requireSavingsProducts(request.emoneyProducts());
         }
         if (request.trustInterestGlSent() && !Objects.equals(request.trustInterestGlAccountId(), setting.getTrustInterestGlAccountId())) {
@@ -175,6 +178,19 @@ public class TreasuryTenantSettingService {
             this.repository.saveAndFlush(setting);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(setting.getId()).with(changes).build();
+    }
+
+    /** A category that is not sent keeps its products, so a product moves only when both of its categories are sent. */
+    private static void requireOneCategoryEach(final TreasuryTenantSetting setting) {
+        final Set<Long> seen = new HashSet<>();
+        for (final List<Long> ids : emoneyProducts(setting).values()) {
+            for (final Long id : ids) {
+                if (!seen.add(id)) {
+                    throw new TreasuryWorkflowException(ENTITY, "emoney.product.in.two.categories", "Savings product " + id
+                            + " would be in two e-money categories; to move it, send the products of both categories", id);
+                }
+            }
+        }
     }
 
     private void requireSavingsProducts(final Map<EMoneyCategory, List<Long>> products) {

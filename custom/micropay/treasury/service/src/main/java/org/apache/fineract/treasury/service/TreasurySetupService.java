@@ -223,8 +223,11 @@ public class TreasurySetupService implements TreasuryRuleSetActivationHook {
                         "SELECT COUNT(1) FROM m_permission WHERE grouping IN ('treasury', 'treasury_risk', 'treasury_fx', 'treasury_trust')"
                                 + " AND action_name <> 'READ' AND action_name NOT LIKE '%_CHECKER' AND can_maker_checker = true",
                         Integer.class);
-        items.add(item("MAKER_CHECKER", "Maker-checker on the treasury writes", checked != null && checked.equals(writes),
-                checked + " of " + writes));
+        final Integer enforced = this.jdbcTemplate
+                .queryForObject("SELECT COUNT(1) FROM c_configuration WHERE name = 'maker-checker' AND enabled = true", Integer.class);
+        final boolean switchedOn = enforced != null && enforced > 0;
+        items.add(item("MAKER_CHECKER", "Maker-checker on the treasury writes", switchedOn && checked != null && checked.equals(writes),
+                checked + " of " + writes + (switchedOn ? "" : "; not in force until the global configuration maker-checker is enabled")));
         final Integer jobs = this.jdbcTemplate.queryForObject("SELECT COUNT(1) FROM job WHERE short_name LIKE 'TRS%'", Integer.class);
         final Integer activeJobs = this.jdbcTemplate
                 .queryForObject("SELECT COUNT(1) FROM job WHERE short_name LIKE 'TRS%' AND is_active = true", Integer.class);
