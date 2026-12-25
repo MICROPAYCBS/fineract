@@ -135,6 +135,10 @@ public class MicropayChargeWriteServiceImpl implements ChargeWriteService {
             }
             changes.put(ChargeTierRules.USE_CHARGE_TIERS, true);
         } else if (request.getUseChargeTiers() != null || request.getChargeTiers() != null) {
+            if (charge.getAmount().signum() == 0) {
+                throw new ChargeCannotBeUpdatedException("error.msg.charge.amount.required.without.tiers",
+                        "Enter an amount greater than zero when a charge stops using tiers");
+            }
             charge.replaceChargeTiers(List.of());
             changes.put(ChargeTierRules.USE_CHARGE_TIERS, false);
             changes.put(ChargeTierRules.CHARGE_TIERS, List.<ChargeTierData>of());

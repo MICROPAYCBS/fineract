@@ -129,6 +129,8 @@ public class MicropayPaymentTypeWriteServiceImpl implements PaymentTypeWriteServ
         final var paymentType = repository.findById(request.getId()).orElseThrow(() -> new PaymentTypeNotFoundException(request.getId()));
 
         try {
+            // The periods it was inactive are its own, and would block deleting a type that was never used
+            holdRepository.deleteAll(holdRepository.findAll((root, query, builder) -> builder.equal(root.get("paymentType"), paymentType)));
             repository.delete(paymentType);
             repository.flush();
         } catch (final JpaSystemException | DataIntegrityViolationException e) {
@@ -160,13 +162,12 @@ public class MicropayPaymentTypeWriteServiceImpl implements PaymentTypeWriteServ
     }
 
     private void handleDataIntegrityIssues(final Throwable realCause, final Exception dve) {
-        if (realCause.getMessage().contains("acc_product_mapping")) {
+        // MySQL and PostgreSQL both say "foreign key constraint" when something still refers to the payment type
+        if (realCause.getMessage() != null && realCause.getMessage().contains("foreign key constraint")) {
             throw new PlatformDataIntegrityException("error.msg.payment.type.association.exist",
-                    "cannot.delete.payment.type.with.association");
-        } else if (realCause.getMessage().contains("payment_type_id")) {
-            throw new PlatformDataIntegrityException("error.msg.payment.type.association.exist",
-                    "cannot.delete.payment.type.with.association");
+                    "This payment type is in use and cannot be deleted. Make it inactive instead.");
         }
+
         throw ErrorHandler.getMappable(dve, "error.msg.paymenttypes.unknown.data.integrity.issue",
                 "Unknown data integrity issue with resource.");
     }

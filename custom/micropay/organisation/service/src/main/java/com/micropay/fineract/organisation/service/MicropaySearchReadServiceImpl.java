@@ -38,6 +38,7 @@ import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
 import org.apache.fineract.infrastructure.interbranch.service.CrossBranchClientAccessReadService;
+import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.organisation.office.data.OfficeData;
 import org.apache.fineract.organisation.office.service.OfficeReadPlatformService;
@@ -80,6 +81,7 @@ public class MicropaySearchReadServiceImpl implements SearchReadService {
     private final OfficeReadPlatformService officeReadPlatformService;
     private final DatabaseSpecificSQLGenerator sqlGenerator;
     private final CrossBranchClientAccessReadService crossBranchClientAccessReadService;
+    private final PlatformSecurityContext context;
 
     @Override
     public List<SearchData> retriveMatchingData(final SearchConditions searchConditions) {
@@ -134,7 +136,7 @@ public class MicropaySearchReadServiceImpl implements SearchReadService {
                 %s as accountId, null as accountNo, null as accountType \
                 from m_loan l left join m_client c on l.client_id = c.id \
                 left join m_group g ON l.group_id = g.id \
-                left join m_office o on o.id = c.office_id \
+                left join m_office o on o.id = coalesce(c.office_id, g.office_id) \
                 left join m_product_loan pl on pl.id=l.product_id \
                 where (o.hierarchy IS NULL OR o.hierarchy like :hierarchy%s) \
                 and (%s or %s)) \
@@ -152,7 +154,7 @@ public class MicropaySearchReadServiceImpl implements SearchReadService {
                 %s as accountId, null as accountNo, null as accountType \
                 from m_savings_account s left join m_client c on s.client_id = c.id \
                 left join m_group g ON s.group_id = g.id \
-                left join m_office o on o.id = c.office_id \
+                left join m_office o on o.id = coalesce(c.office_id, g.office_id) \
                 left join m_savings_product sp on sp.id=s.product_id \
                 where (o.hierarchy IS NULL OR o.hierarchy like :hierarchy%s) \
                 and (%s or %s)) \
@@ -382,7 +384,8 @@ public class MicropaySearchReadServiceImpl implements SearchReadService {
         final AdHocQuerySearchConditions searchConditions = convertToSearchConditions(request);
 
         final AdHocQuerySearchMapper rm = new AdHocQuerySearchMapper();
-        final MapSqlParameterSource params = new MapSqlParameterSource();
+        final MapSqlParameterSource params = new MapSqlParameterSource("hierarchy",
+                this.context.authenticatedUser().getOffice().getHierarchy() + "%");
 
         return namedParameterJdbcTemplate.query(rm.schema(searchConditions, params), params, rm);
     }
@@ -447,16 +450,19 @@ public class MicropaySearchReadServiceImpl implements SearchReadService {
                     "Select a.name as officeName, a.Product as productName, a.cnt as count, a.outstandingAmt as outstanding, a.percentOut as percentOut  ")
                     .append("from (select mo.name, mp.name Product, SUM(COALESCE(ml.total_expected_repayment_derived,0.0)) TotalAmt, count(*) cnt, ")
                     .append("SUM(COALESCE(ml.total_outstanding_derived,0.0)) outstandingAmt,  ")
-                    .append("(SUM(COALESCE(ml.total_outstanding_derived,0.0)) * 100 / SUM(COALESCE(ml.total_expected_repayment_derived,0.0))) percentOut ")
+                    .append("(SUM(COALESCE(ml.total_outstanding_derived,0.0)) * 100 / NULLIF(SUM(COALESCE(ml.total_expected_repayment_derived,0.0)), 0)) percentOut ")
                     .append("from m_loan ml inner join m_product_loan mp on mp.id=ml.product_id  ")
                     .append("inner join m_client mc on mc.id=ml.client_id  ").append("inner join m_office mo on mo.id=mc.office_id  ");
 
+            // Only the branches the user may see
+            checkAndUpdateWhereClause(sql);
+            sql.append(" mo.hierarchy like :hierarchy ");
             if (searchConditions.getLoanStatus() != null && searchConditions.getLoanStatus().size() > 0) {
                 // If user requests for all statuses no need to add loanStatus
                 // filter
                 if (!searchConditions.getLoanStatus().contains("all")) {
                     checkAndUpdateWhereClause(sql);
-                    params.addValue("loanStatus", searchConditions.getLoanStatus());
+                    params.addValue("loanStatus", searchConditions.getLoanStatus().stream().map(Integer::valueOf).toList());
                     sql.append(" ml.loan_status_id in (:loanStatus) ");
                 }
             }

@@ -47,7 +47,6 @@ import org.apache.fineract.organisation.monetary.service.CurrencyReadPlatformSer
 import org.apache.fineract.organisation.office.data.OfficeData;
 import org.apache.fineract.organisation.office.service.OfficeReadPlatformService;
 import org.apache.fineract.organisation.staff.data.StaffData;
-import org.apache.fineract.organisation.staff.exception.StaffNotFoundException;
 import org.apache.fineract.organisation.staff.service.StaffReadService;
 import org.apache.fineract.organisation.teller.data.CashierData;
 import org.apache.fineract.organisation.teller.data.CashierTransactionData;
@@ -57,6 +56,7 @@ import org.apache.fineract.organisation.teller.data.TellerData;
 import org.apache.fineract.organisation.teller.domain.CashierTxnType;
 import org.apache.fineract.organisation.teller.domain.TellerStatus;
 import org.apache.fineract.organisation.teller.exception.CashierNotFoundException;
+import org.apache.fineract.organisation.teller.exception.TellerNotFoundException;
 import org.apache.fineract.organisation.teller.service.CashierAccessReadService;
 import org.apache.fineract.organisation.teller.service.CashierLegalTenderReadPlatformService;
 import org.apache.fineract.organisation.teller.service.TellerManagementReadPlatformService;
@@ -71,6 +71,21 @@ import org.springframework.util.CollectionUtils;
 @RequiredArgsConstructor
 @Service
 public class MicropayTellerManagementReadPlatformServiceImpl implements TellerManagementReadPlatformService {
+
+    /** Cash paid back to the borrower: refund, refund of an active loan, refund of an overpaid loan. */
+    private static final String LOAN_CASH_REFUNDS = "16, 18, 20";
+    /** r_enum_value has no name for the last two. */
+    private static final String LOAN_TXN_NAME = "case loan_txn.transaction_type_enum when 20 then 'CREDIT_BALANCE_REFUND' "
+            + "when 28 then 'DOWN_PAYMENT' else renum.enum_value end";
+    /**
+     * Who took the cash. A repayment dated before others makes the system replace those with new transactions, which
+     * are then created by the user who posted it. Each replacement refers to all the transactions it replaced (relation
+     * type 3), and the first of them has the teller who took the cash.
+     */
+    private static final String LOAN_TXN_USER = " left join (select from_loan_transaction_id, min(to_loan_transaction_id) as first_id "
+            + "from m_loan_transaction_relation where relation_type_enum = 3 group by from_loan_transaction_id) replaced "
+            + "on replaced.from_loan_transaction_id = loan_txn.id left join m_loan_transaction first_txn on first_txn.id = replaced.first_id "
+            + "left join m_appuser user_ on user_.id = coalesce(first_txn.created_by, loan_txn.created_by) ";
 
     private final JdbcTemplate jdbcTemplate;
     private final PlatformSecurityContext context;
@@ -122,6 +137,18 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
         }
     }
 
+    /** A cashier in the user's branches, or the user's own assignment wherever it is. */
+    private static final String IN_SCOPE = " and (o.hierarchy like ? or c.staff_id = ?)";
+
+    private String usersBranches() {
+        return this.context.authenticatedUser().getOffice().getHierarchy() + "%";
+    }
+
+    private Long usersStaffId() {
+        final Long staffId = this.context.authenticatedUser().getStaffId();
+        return staffId == null ? Long.valueOf(-1) : staffId;
+    }
+
     private Long defaultToUsersOfficeIfNull(final Long officeId) {
         Long defaultOfficeId = officeId;
         if (defaultOfficeId == null) {
@@ -134,19 +161,23 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
     public TellerData findTeller(final Long tellerId) {
         this.cashierAccessReadService.validateCanAccessTellerOrCashierRead();
 
-        try {
-            final TellerMapper tm = new TellerMapper();
-            final String sql = "select " + tm.schema() + " where t.id = ?";
+        final TellerMapper tm = new TellerMapper();
+        final String sql = "select " + tm.schema() + " where t.id = ? and (o.hierarchy like ? "
+                + "or exists (select 1 from m_cashiers own where own.teller_id = t.id and own.staff_id = ?))";
 
-            return this.jdbcTemplate.queryForObject(sql, tm, new Object[] { tellerId }); // NOSONAR
-        } catch (final EmptyResultDataAccessException e) {
-            throw new StaffNotFoundException(tellerId, e);
-        }
+        return this.jdbcTemplate.query(sql, tm, tellerId, usersBranches(), usersStaffId()).stream().findFirst() // NOSONAR
+                .orElseThrow(() -> new TellerNotFoundException(tellerId));
     }
 
     @Override
     public Collection<TellerData> getTellers(Long officeId) {
-        return retrieveAllTellers(false);
+        if (officeId == null) {
+            return retrieveAllTellers(false);
+        }
+        this.cashierAccessReadService.validateCanAccessTellerOrCashierRead();
+        final TellerMapper tm = new TellerMapper();
+        final String sql = "select " + tm.schema() + "where o.hierarchy like ? and t.office_id = ? order by t.name";
+        return this.jdbcTemplate.query(sql, tm, usersBranches(), officeId); // NOSONAR
     }
 
     @Override
@@ -159,13 +190,12 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
         this.cashierAccessReadService.validateCanAccessTellerOrCashierRead();
 
         final CashierMapper cm = new CashierMapper();
-        final Long staffIdFilter = this.cashierAccessReadService.selfReadStaffIdFilterOrNull();
-        if (staffIdFilter != null) {
+        if (!this.cashierAccessReadService.canReadAllCashiersForCurrentUser()) {
             final String sql = "select " + cm.schema() + " where c.teller_id = ? and c.staff_id = ?";
-            return this.jdbcTemplate.query(sql, cm, tellerId, staffIdFilter); // NOSONAR
+            return this.jdbcTemplate.query(sql, cm, tellerId, usersStaffId()); // NOSONAR
         }
-        final String sql = "select " + cm.schema() + " where c.teller_id = ?";
-        return this.jdbcTemplate.query(sql, cm, tellerId); // NOSONAR
+        final String sql = "select " + cm.schema() + " where c.teller_id = ?" + IN_SCOPE;
+        return this.jdbcTemplate.query(sql, cm, tellerId, usersBranches(), usersStaffId()); // NOSONAR
     }
 
     @Override
@@ -174,9 +204,9 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
         try {
             final CashierMapper cm = new CashierMapper();
-            final String sql = "select " + cm.schema() + " where c.id = ?";
+            final String sql = "select " + cm.schema() + " where c.id = ?" + IN_SCOPE;
 
-            final CashierData cashierData = this.jdbcTemplate.queryForObject(sql, cm, new Object[] { cashierId }); // NOSONAR
+            final CashierData cashierData = this.jdbcTemplate.queryForObject(sql, cm, cashierId, usersBranches(), usersStaffId()); // NOSONAR
             this.cashierAccessReadService.validateCanReadCashier(cashierData.getStaffId(), cashierId);
             return cashierData;
         } catch (final EmptyResultDataAccessException e) {
@@ -299,7 +329,6 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
      */
     private CashierTransactionsWithSummaryData.PeriodSummary loadPeriodSummary(final Long cashierId, final String currencyCode,
             final LocalDate fromDate, final LocalDate toDate) {
-        final String nextDay = sqlGenerator.incrementDateByOneDay("c.end_date");
         final CashierTransactionSummaryMapper ctsm = new CashierTransactionSummaryMapper();
 
         final List<Object> params = new ArrayList<>();
@@ -316,7 +345,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             params.add(toDate);
         }
         final String sql = "SELECT cash_txn_type, sum(case when " + beforeRange + " then txn_amount else 0 end) AS before_total, "
-                + "sum(case when " + inRange + " then txn_amount else 0 end) AS period_total FROM " + ctsm.cashierTxnSummarySource(nextDay)
+                + "sum(case when " + inRange + " then txn_amount else 0 end) AS period_total FROM " + ctsm.cashierTxnSummarySource()
                 + " group by cash_txn_type LIMIT 1000";
         for (int i = 0; i < 4; i++) {
             params.add(cashierId);
@@ -370,10 +399,9 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
     }
 
     private CashierTotals loadCashierTotals(final Long cashierId, final String currencyCode) {
-        final String nextDay = sqlGenerator.incrementDateByOneDay("c.end_date");
 
         final CashierTransactionSummaryMapper ctsm = new CashierTransactionSummaryMapper();
-        final String sql = "SELECT " + ctsm.cashierTxnSummarySchema(nextDay) + " LIMIT 1000";
+        final String sql = "SELECT " + ctsm.cashierTxnSummarySchema() + " LIMIT 1000";
         Collection<CashierTransactionTypeTotalsData> cashierTxnTypeTotals = this.jdbcTemplate.query(sql, ctsm, // NOSONAR
                 new Object[] { cashierId, currencyCode, cashierId, currencyCode, cashierId, currencyCode, cashierId, currencyCode });
 
@@ -418,7 +446,6 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
         sqlValidator.validate(searchParameters.getOrderBy());
         sqlValidator.validate(searchParameters.getSortOrder());
-        final String nextDay = sqlGenerator.incrementDateByOneDay("c.end_date");
 
         final CashierTransactionMapper ctm = new CashierTransactionMapper();
 
@@ -435,19 +462,20 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
         }
 
         String sql = "SELECT * FROM (SELECT * FROM (SELECT " + ctm.cashierTxnSchema()
-                + " WHERE txn.cashier_id = ? AND txn.currency_code = ? "
-                + "AND ((txn.created_date between c.start_date AND c.end_date  ) or txn.txn_type = 101))  cashier_txns " + " union (select "
-                + ctm.savingsTxnSchema() + " where sav_txn.is_reversed = false and c.id = ? and sav.currency_code = ? "
-                + "and sav_txn.transaction_date between c.start_date and " + nextDay
+                + " WHERE txn.cashier_id = ? AND txn.currency_code = ? " + ")  cashier_txns " + " union (select " + ctm.savingsTxnSchema()
+                + " where sav_txn.is_reversed = false and sav_txn.is_reversal = false and c.id = ? and sav.currency_code = ? "
+                + "and sav_txn.transaction_date between c.start_date and c.end_date "
                 + " and renum.enum_value in ('deposit','withdrawal fee', 'Pay Charge', 'withdrawal', 'Annual Fee', 'Waive Charge', 'Interest Posting', 'Overdraft Interest') "
                 + " and payType.is_cash_payment = true AND acnttrans.id IS NULL ) " + " union (select " + ctm.loansTxnSchema()
                 + " where loan_txn.is_reversed = false and c.id = ? and loan.currency_code = ? "
-                + "and loan_txn.transaction_date between c.start_date and " + nextDay
-                + " and renum.enum_value IN ('REPAYMENT_AT_DISBURSEMENT','REPAYMENT', 'RECOVERY_REPAYMENT','DISBURSEMENT', 'CHARGE_PAYMENT', 'WAIVE_CHARGES', 'WAIVE_INTEREST', 'WRITEOFF') "
-                + " and payType.is_cash_payment = true " + " AND acnttrans.id IS NULL ) " + " union (select " + ctm.clientTxnSchema()
+                + "and loan_txn.transaction_date between c.start_date and c.end_date "
+                + " and (renum.enum_value IN ('REPAYMENT_AT_DISBURSEMENT','REPAYMENT', 'RECOVERY_REPAYMENT','DISBURSEMENT', 'CHARGE_PAYMENT', 'WAIVE_CHARGES', 'WAIVE_INTEREST', 'WRITEOFF') "
+                + " or loan_txn.transaction_type_enum in (28, " + LOAN_CASH_REFUNDS + ")) " + " and payType.is_cash_payment = true "
+                + " AND acnttrans.id IS NULL ) " + " union (select " + ctm.clientTxnSchema()
                 + " where cli_txn.is_reversed = false and c.id = ? and cli_txn.currency_code = ? " + "and cli_txn.transaction_date "
-                + " between c.start_date and  " + nextDay + " and renum.enum_value IN ('PAY_CHARGE', 'WAIVE_CHARGE') "
-                + " and payType.is_cash_payment = true ) ) all_txns where 1 = 1" + dateFilter + " order by created_date ";
+                + " between c.start_date and c.end_date and renum.enum_value IN ('PAY_CHARGE', 'WAIVE_CHARGE') "
+                + " and payType.is_cash_payment = true ) ) all_txns where 1 = 1" + dateFilter
+                + " order by created_date, entity_type, txn_id ";
 
         if (searchParameters.hasLimit()) {
             sql += " ";
@@ -480,6 +508,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append("from m_cashiers c ");
             sqlBuilder.append("join m_tellers t on t.id = c.teller_id ");
             sqlBuilder.append("join m_staff s on s.id = c.staff_id ");
+            sqlBuilder.append("join m_office o on o.id = t.office_id ");
 
             return sqlBuilder.toString();
         }
@@ -544,7 +573,8 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" sav_txn.amount as txn_amount, sav_txn.transaction_date as txn_date, ");
             sqlBuilder.append(
                     " concat (renum.enum_value, ', Sav:', sav.id, '-', sav.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
-            sqlBuilder.append(" 'savings' as entity_type, sav.id as entity_id, sav_txn.created_date as created_date, ");
+            sqlBuilder.append(
+                    " 'savings' as entity_type, sav.id as entity_id, coalesce(sav_txn.created_on_utc, sav_txn.created_date) as created_date, ");
             sqlBuilder.append(" sav.currency_code as currency_code, ");
             sqlBuilder.append(
                     " o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
@@ -573,17 +603,20 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" loan_txn.id as txn_id, c.id as cashier_id, ");
             sqlBuilder.append(" case ");
             sqlBuilder.append(
-                    "     when renum.enum_value in ('REPAYMENT_AT_DISBURSEMENT','REPAYMENT', 'RECOVERY_REPAYMENT', 'CHARGE_PAYMENT') ");
+                    "     when renum.enum_value in ('REPAYMENT_AT_DISBURSEMENT','REPAYMENT', 'RECOVERY_REPAYMENT', 'CHARGE_PAYMENT') or loan_txn.transaction_type_enum = 28 ");
             sqlBuilder.append("         then 103 ");
-            sqlBuilder.append("     when renum.enum_value in ('DISBURSEMENT', 'WAIVE_INTEREST', 'WRITEOFF', 'WAIVE_CHARGES') ");
+            sqlBuilder.append(
+                    "     when renum.enum_value in ('DISBURSEMENT', 'WAIVE_INTEREST', 'WRITEOFF', 'WAIVE_CHARGES') or loan_txn.transaction_type_enum in ("
+                            + LOAN_CASH_REFUNDS + ") ");
             sqlBuilder.append("         then 104 ");
             sqlBuilder.append("     else ");
             sqlBuilder.append("         105 ");
             sqlBuilder.append(" end as cash_txn_type, ");
             sqlBuilder.append(" loan_txn.amount as txn_amount, loan_txn.transaction_date as txn_date, ");
+            sqlBuilder.append(" concat (" + LOAN_TXN_NAME
+                    + ", ', Loan:', loan.id, '-', loan.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
             sqlBuilder.append(
-                    " concat (renum.enum_value, ', Loan:', loan.id, '-', loan.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
-            sqlBuilder.append(" 'loans' as entity_type, loan.id as entity_id, loan_txn.created_date as created_date, ");
+                    " 'loans' as entity_type, loan.id as entity_id, coalesce(loan_txn.created_on_utc, loan_txn.created_date) as created_date, ");
             sqlBuilder.append(" loan.currency_code as currency_code, ");
             sqlBuilder.append(
                     " o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
@@ -593,7 +626,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" left join m_loan loan on loan_txn.loan_id = loan.id ");
             sqlBuilder.append(" left join m_client cl on loan.client_id = cl.id ");
             sqlBuilder.append(" left join m_office o on cl.office_id = o.id ");
-            sqlBuilder.append(" left join m_appuser user_ on loan_txn.created_by = user_.id ");
+            sqlBuilder.append(LOAN_TXN_USER);
             sqlBuilder.append(" left join m_staff staff on user_.staff_id = staff.id ");
             sqlBuilder.append(" left join m_cashiers c on c.staff_id = staff.id ");
             sqlBuilder.append(" left join m_payment_detail payDetails on payDetails.id = loan_txn.payment_detail_id ");
@@ -621,7 +654,8 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" cli_txn.amount as txn_amount, cli_txn.transaction_date as txn_date, ");
             sqlBuilder.append(
                     " concat (renum.enum_value, ', Client:', cl.id, '-', cl.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
-            sqlBuilder.append(" 'client' as entity_type, cl.id as entity_id, cli_txn.created_date as created_date, ");
+            sqlBuilder.append(
+                    " 'client' as entity_type, cl.id as entity_id, coalesce(cli_txn.created_on_utc, cli_txn.created_date) as created_date, ");
             sqlBuilder.append(" cli_txn.currency_code as currency_code, ");
             sqlBuilder.append(
                     " o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
@@ -676,19 +710,19 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
     private static final class CashierTransactionSummaryMapper implements RowMapper<CashierTransactionTypeTotalsData> {
 
-        String cashierTxnSummarySchema(String nextDay) {
+        String cashierTxnSummarySchema() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
             sqlBuilder.append(" cash_txn_type, sum(txn_amount) AS txn_total FROM ");
-            sqlBuilder.append(cashierTxnSummarySource(nextDay));
+            sqlBuilder.append(cashierTxnSummarySource());
             sqlBuilder.append("    group by cash_txn_type ");
 
             return sqlBuilder.toString();
         }
 
         /** The cash rows of one cashier, as a derived table aliased txns. Binds cashier id and currency four times. */
-        String cashierTxnSummarySource(String nextDay) {
+        String cashierTxnSummarySource() {
 
             final StringBuilder sqlBuilder = new StringBuilder(400);
 
@@ -705,7 +739,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append("    left join m_office o on o.id = t.office_id ");
             sqlBuilder.append("    left join m_staff s on s.id = c.staff_id ");
             sqlBuilder.append("    where txn.cashier_id = ? ");
-            sqlBuilder.append(" AND ((  txn.created_date between c.start_date AND c.end_date ) or txn.txn_type = 101) ");
+            // Whatever its date: the row names its cashier, and a till may be settled on or after its last day
             sqlBuilder.append(" and   txn.currency_code = ? ");
             sqlBuilder.append(" ) cashier_txns ");
             sqlBuilder.append("    UNION ");
@@ -738,7 +772,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" left join m_account_transfer_transaction acnttrans ");
             sqlBuilder.append(" on (acnttrans.from_savings_transaction_id = sav_txn.id ");
             sqlBuilder.append(" or acnttrans.to_savings_transaction_id = sav_txn.id) ");
-            sqlBuilder.append("    where sav_txn.is_reversed = false and c.id = ? ");
+            sqlBuilder.append("    where sav_txn.is_reversed = false and sav_txn.is_reversal = false and c.id = ? ");
             sqlBuilder.append(" and sav.currency_code = ? ");
             sqlBuilder.append("    and sav_txn.transaction_date between c.start_date and c.end_date ");
             sqlBuilder.append("    and payType.is_cash_payment = true ");
@@ -749,16 +783,18 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append("    select loan_txn.id as txn_id, c.id as cashier_id, ");
             sqlBuilder.append("    case ");
             sqlBuilder.append(
-                    "        when renum.enum_value in ('REPAYMENT_AT_DISBURSEMENT','REPAYMENT', 'RECOVERY_REPAYMENT', 'CHARGE_PAYMENT') ");
+                    "        when renum.enum_value in ('REPAYMENT_AT_DISBURSEMENT','REPAYMENT', 'RECOVERY_REPAYMENT', 'CHARGE_PAYMENT') or loan_txn.transaction_type_enum = 28 ");
             sqlBuilder.append("            then 103 ");
-            sqlBuilder.append("        when renum.enum_value in ('DISBURSEMENT', 'WAIVE_INTEREST', 'WRITEOFF', 'WAIVE_CHARGES') ");
+            sqlBuilder.append(
+                    "        when renum.enum_value in ('DISBURSEMENT', 'WAIVE_INTEREST', 'WRITEOFF', 'WAIVE_CHARGES') or loan_txn.transaction_type_enum in ("
+                            + LOAN_CASH_REFUNDS + ") ");
             sqlBuilder.append("            then 104 ");
             sqlBuilder.append("        else ");
             sqlBuilder.append("            105 ");
             sqlBuilder.append("    end as cash_txn_type, ");
             sqlBuilder.append("    loan_txn.amount as txn_amount, loan_txn.transaction_date as txn_date, ");
-            sqlBuilder.append(
-                    "    concat (renum.enum_value, ', Loan:', loan.id, '-', loan.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
+            sqlBuilder.append("    concat (" + LOAN_TXN_NAME
+                    + ", ', Loan:', loan.id, '-', loan.account_no, ',Client:', cl.id, '-',cl.display_name) as txn_note, ");
             sqlBuilder.append("    'loans' as entity_type, loan.id as entity_id, loan_txn.created_date as created_date, ");
             sqlBuilder.append(
                     "    o.id as office_id, o.name as office_name, null as teller_id, null as teller_name, staff.display_name as cashier_name ");
@@ -768,7 +804,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append("    left join m_loan loan on loan_txn.loan_id = loan.id ");
             sqlBuilder.append("    left join m_client cl on loan.client_id = cl.id ");
             sqlBuilder.append("    left join m_office o on cl.office_id = o.id ");
-            sqlBuilder.append("    left join m_appuser user_ on loan_txn.created_by = user_.id ");
+            sqlBuilder.append(LOAN_TXN_USER);
             sqlBuilder.append("    left join m_staff staff on user_.staff_id = staff.id ");
             sqlBuilder.append("    left join m_cashiers c on c.staff_id = staff.id ");
             sqlBuilder.append(" left join m_payment_detail payDetails on payDetails.id = loan_txn.payment_detail_id ");
@@ -778,7 +814,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" or acnttrans.to_loan_transaction_id = loan_txn.id) ");
             sqlBuilder.append("    where loan_txn.is_reversed = false and c.id = ? ");
             sqlBuilder.append(" and loan.currency_code = ? ");
-            sqlBuilder.append("    and loan_txn.transaction_date between c.start_date and " + nextDay);
+            sqlBuilder.append("    and loan_txn.transaction_date between c.start_date and c.end_date ");
             sqlBuilder.append("    and payType.is_cash_payment = true ");
             sqlBuilder.append("    AND acnttrans.id IS NULL  ");
             sqlBuilder.append("    ) ");
@@ -811,7 +847,7 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
             sqlBuilder.append(" left join m_payment_type payType on payType.id = payDetails.payment_type_id ");
             sqlBuilder.append("    where cli_txn.is_reversed = false AND c.id = ?    ");
             sqlBuilder.append(" and cli_txn.currency_code = ? ");
-            sqlBuilder.append("    and cli_txn.transaction_date between c.start_date and " + nextDay);
+            sqlBuilder.append("    and cli_txn.transaction_date between c.start_date and c.end_date ");
             sqlBuilder.append(" and payType.is_cash_payment = true  ");
             sqlBuilder.append("    ) ");
             sqlBuilder.append("    ) txns ");

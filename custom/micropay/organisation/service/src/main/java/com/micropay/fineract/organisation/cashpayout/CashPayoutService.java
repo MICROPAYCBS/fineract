@@ -11,6 +11,7 @@ package com.micropay.fineract.organisation.cashpayout;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.micropay.fineract.organisation.service.TillPostingDates;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -103,6 +104,7 @@ public class CashPayoutService {
     private final TellerCommandFromApiJsonDeserializer tellerDeserializer;
     private final LegalTenderBreakdownValidator legalTenderValidator;
     private final LegalTenderBreakdownWritePlatformService legalTenderWriteService;
+    private final TillPostingDates postingDates;
 
     // ---- Reading
 
@@ -254,6 +256,7 @@ public class CashPayoutService {
         validator.reset().parameter(REFERENCE).value(reference).ignoreIfNull()
                 .notExceedingLengthOf(CashPayoutConstants.REFERENCE_MAX_LENGTH);
         validator.throwValidationErrors();
+        postingDates.requireOpen(office, txnDate);
 
         final List<CashLegalTenderLine> lines = legalTenderValidator.validateAndBuildLinesRequired(cashCommand, currencyCode, amount,
                 CashLegalTenderSourceType.CASHIER_TXN, null);
@@ -381,13 +384,13 @@ public class CashPayoutService {
         }
         try {
             return body.get(name).getAsLong();
-        } catch (NumberFormatException | UnsupportedOperationException e) {
+        } catch (NumberFormatException | UnsupportedOperationException | IllegalStateException e) {
             return null;
         }
     }
 
     private static String stringOf(JsonObject body, String name) {
-        if (!body.has(name) || body.get(name).isJsonNull()) {
+        if (!body.has(name) || !body.get(name).isJsonPrimitive()) {
             return null;
         }
         return StringUtils.trimToNull(body.get(name).getAsString());

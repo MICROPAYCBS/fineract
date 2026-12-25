@@ -24,6 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.micropay.fineract.organisation.service.TillPostingDates;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -115,6 +116,8 @@ class CashPayoutServiceTest {
     private LegalTenderBreakdownValidator legalTenderValidator;
     @Mock
     private LegalTenderBreakdownWritePlatformService legalTenderWriteService;
+    @Mock
+    private TillPostingDates postingDates;
 
     private CashPayoutService service;
     private AppUser user;
@@ -129,7 +132,8 @@ class CashPayoutServiceTest {
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 12, 15))));
         this.service = new CashPayoutService(this.jdbc, this.context, new FromJsonHelper(), this.cashierRepository,
                 this.cashierTxnRepository, this.journalEntryRepository, this.financialActivityAccounts, this.glAccounts,
-                this.tellerReadService, this.tellerDeserializer, this.legalTenderValidator, this.legalTenderWriteService);
+                this.tellerReadService, this.tellerDeserializer, this.legalTenderValidator, this.legalTenderWriteService,
+                this.postingDates);
 
         this.office = mock(Office.class);
         lenient().when(this.office.getId()).thenReturn(1L);
@@ -547,5 +551,25 @@ class CashPayoutServiceTest {
                 .thenReturn(true);
 
         assertThrows(NoAuthorizationException.class, () -> this.service.payInAccounts());
+    }
+
+    @Test
+    void cashIsNotPaidOutOrTakenInOnAClosedDate() {
+        Mockito.doThrow(new GeneralPlatformDomainRuleException("error.msg.till.accounting.closed", "closed")).when(this.postingDates)
+                .requireOpen(this.office, LocalDate.of(2026, 12, 15));
+        assertThrows(GeneralPlatformDomainRuleException.class, () -> this.service.payOut(CASHIER_ID, command(payout("200"), null)));
+        assertThrows(GeneralPlatformDomainRuleException.class, () -> this.service.payIn(CASHIER_ID, command(payin("200"), null)));
+        assertNothingPosted();
+    }
+
+    @Test
+    void valuesOfTheWrongKindAreValidationErrors() {
+        final String object = payout("200").replace("\"Boda rider\"", "{\"a\": 1}");
+        assertEquals(Set.of("payee"), failedParameters(
+                assertThrows(PlatformApiDataValidationException.class, () -> this.service.payOut(CASHIER_ID, command(object, null)))));
+        final String list = payout("200").replace("\"glAccountId\": " + ACCOUNT_ID, "\"glAccountId\": [1, 2]");
+        assertEquals(Set.of("glAccountId"), failedParameters(
+                assertThrows(PlatformApiDataValidationException.class, () -> this.service.payOut(CASHIER_ID, command(list, null)))));
+        assertNothingPosted();
     }
 }

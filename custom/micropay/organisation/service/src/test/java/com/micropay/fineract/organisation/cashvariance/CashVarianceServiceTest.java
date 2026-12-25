@@ -23,6 +23,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.micropay.fineract.organisation.service.TillPostingDates;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -112,6 +113,8 @@ class CashVarianceServiceTest {
     private TellerCommandFromApiJsonDeserializer tellerDeserializer;
     @Mock
     private LegalTenderBreakdownValidator legalTenderValidator;
+    @Mock
+    private TillPostingDates postingDates;
 
     private CashVarianceService service;
     private AppUser user;
@@ -130,7 +133,7 @@ class CashVarianceServiceTest {
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 12, 15))));
         this.service = new CashVarianceService(this.jdbc, this.context, new FromJsonHelper(), this.cashierRepository,
                 this.cashierTxnRepository, this.journalEntryRepository, this.financialActivityAccounts, this.glAccounts,
-                this.tellerReadService, this.tellerWriteService, this.tellerDeserializer, this.legalTenderValidator);
+                this.tellerReadService, this.tellerWriteService, this.tellerDeserializer, this.legalTenderValidator, this.postingDates);
 
         this.office = mock(Office.class);
         lenient().when(this.office.getId()).thenReturn(OFFICE_ID);
@@ -589,5 +592,51 @@ class CashVarianceServiceTest {
                 .thenReturn(0L);
 
         assertThrows(CashVarianceService.CashVarianceNotFoundException.class, () -> this.service.requireExists(VARIANCE_ID));
+    }
+
+    @Test
+    void theCountIsSettledThroughTheCashiersOwnTeller() {
+        tillHolds("1000");
+        this.service.close(CASHIER_ID, command(count("1000", null, null), null));
+        final ArgumentCaptor<JsonCommand> settle = ArgumentCaptor.forClass(JsonCommand.class);
+        verify(this.tellerWriteService).settleCashFromCashier(eq(CASHIER_ID), settle.capture());
+        assertEquals(2L, settle.getValue().entityId());
+        assertEquals(CASHIER_ID, settle.getValue().subentityId());
+    }
+
+    @Test
+    void nothingIsPostedOnAClosedDate() {
+        org.mockito.Mockito.doThrow(new GeneralPlatformDomainRuleException("error.msg.till.accounting.closed", "closed"))
+                .when(this.postingDates).requireOpen(eq(this.office), any());
+        assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> this.service.close(CASHIER_ID, command(count("900", "Short", null), null)));
+        varianceRow(CashVarianceConstants.TYPE_SHORTAGE, CashVarianceConstants.STATUS_APPROVED, "100");
+        assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> this.service.resolve(VARIANCE_ID, CashVarianceConstants.RECOVER, command(resolution("40", null, null), null)));
+        verify(this.journalEntryRepository, never()).saveAndFlush(any());
+        verify(this.tellerWriteService, never()).settleCashFromCashier(any(), any());
+    }
+
+    @Test
+    void anExpectedAmountThatIsNoNumberIsAValidationError() {
+        for (String wrong : List.of("\"abc\"", "{}", "[1, 2]")) {
+            assertEquals(Set.of("expectedAmount"), failedParameters(assertThrows(PlatformApiDataValidationException.class,
+                    () -> this.service.close(CASHIER_ID, command(count("900", "Short", wrong), null)))));
+        }
+        tillHolds("1000");
+        this.service.close(CASHIER_ID, command(count("1000", null, "null"), null));
+    }
+
+    @Test
+    void aWriteOffNeedsAnAccountThatTakesPostings() {
+        varianceRow(CashVarianceConstants.TYPE_SHORTAGE, CashVarianceConstants.STATUS_APPROVED, "100");
+        this.chosen.setDisabled(true);
+        assertEquals("error.msg.cash.variance.account.not.usable", code(assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> this.service.resolve(VARIANCE_ID, CashVarianceConstants.WRITEOFF, command(resolution("40", 30L, "Left"), null)))));
+        this.chosen.setDisabled(false);
+        this.chosen.setUsage(2);
+        assertEquals("error.msg.cash.variance.account.not.usable", code(assertThrows(GeneralPlatformDomainRuleException.class,
+                () -> this.service.resolve(VARIANCE_ID, CashVarianceConstants.WRITEOFF, command(resolution("40", 30L, "Left"), null)))));
+        verify(this.journalEntryRepository, never()).saveAndFlush(any());
     }
 }

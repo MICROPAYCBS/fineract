@@ -46,6 +46,7 @@ import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
+import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
@@ -99,6 +100,7 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
     private final CashierTransactionDataValidator cashierTransactionDataValidator;
     private final LegalTenderBreakdownValidator legalTenderBreakdownValidator;
     private final LegalTenderBreakdownWritePlatformService legalTenderBreakdownWritePlatformService;
+    private final TillPostingDates postingDates;
 
     @Override
     @Transactional
@@ -113,6 +115,7 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
             // final Office parent =
             // validateUserPriviledgeOnOfficeAndRetrieve(currentUser, officeId);
             final Office tellerOffice = this.officeRepositoryWrapper.findOneWithNotFoundDetection(officeId);
+            this.context.validateAccessRights(tellerOffice.getHierarchy());
             final Teller teller = Teller.fromJson(tellerOffice, command);
 
             // pre save to generate id for use in office hierarchy
@@ -146,6 +149,7 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
 
             final Teller teller = validateUserPriviledgeOnTellerAndRetrieve(currentUser, tellerId);
 
+            this.context.validateAccessRights(tellerOffice.getHierarchy());
             final Map<String, Object> changes = teller.update(tellerOffice, command);
 
             if (!changes.isEmpty()) {
@@ -187,9 +191,9 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
     @Override
     @Transactional
     public CommandProcessingResult deleteTeller(Long tellerId) {
-        // TODO Auto-generated method stub
 
         Teller teller = tellerRepositoryWrapper.findOneWithNotFoundDetection(tellerId);
+        this.context.validateAccessRights(teller.getOffice().getHierarchy());
         Set<Cashier> isTellerIdPresentInCashier = teller.getCashiers();
 
         for (final Cashier tellerIdInCashier : isTellerIdPresentInCashier) {
@@ -232,6 +236,7 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
             String endTime = " ";
             final Teller teller = this.tellerRepositoryWrapper.findOneWithNotFoundDetection(tellerId);
             final Office tellerOffice = teller.getOffice();
+            this.context.validateAccessRights(tellerOffice.getHierarchy());
 
             final Long staffId = command.longValueOfParameterNamed("staffId");
 
@@ -328,7 +333,23 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
 
         validateUserPriviledgeOnTellerAndRetrieve(currentUser, tellerId);
 
-        return this.cashierRepository.findById(cashierId).orElse(null);
+        return findCashierOfTeller(tellerId, cashierId);
+    }
+
+    /** The cashier, which must belong to the teller when one is named. */
+    private Cashier findCashierOfTeller(final Long tellerId, final Long cashierId) {
+        final Cashier cashier = this.cashierRepository.findById(cashierId).orElseThrow(() -> new CashierNotFoundException(cashierId));
+        if (tellerId != null && !tellerId.equals(cashier.getTeller().getId())) {
+            throw new CashierNotFoundException(cashierId);
+        }
+        return cashier;
+    }
+
+    /** The cashier of the teller, whose branch must be the user's own or one below it. */
+    private Cashier findCashierInUserScope(final Long tellerId, final Long cashierId) {
+        final Cashier cashier = findCashierOfTeller(tellerId, cashierId);
+        this.context.validateAccessRights(cashier.getTeller().getOffice().getHierarchy());
+        return cashier;
     }
 
     @Override
@@ -337,6 +358,11 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
         try {
             final AppUser currentUser = this.context.authenticatedUser();
             final Cashier cashier = validateUserPriviledgeOnCashierAndRetrieve(currentUser, tellerId, cashierId);
+            // The database deletes the cash transactions of a deleted cashier with it, while their journal entries stay
+            if (this.cashierTxnRepository.count((root, query, builder) -> builder.equal(root.get("cashier").get("id"), cashierId)) > 0) {
+                throw new GeneralPlatformDomainRuleException("error.msg.cashier.has.transactions",
+                        "This cashier has cash transactions and cannot be deleted. Change the end date instead.", cashierId);
+            }
             this.cashierRepository.delete(cashier);
 
         } catch (final JpaSystemException | DataIntegrityViolationException dve) {
@@ -361,30 +387,23 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
 
     @Override
     public CommandProcessingResult allocateCashToCashier(final Long cashierId, JsonCommand command) {
-        return doTransactionForCashier(cashierId, CashierTxnType.ALLOCATE, command); // For
-                                                                                     // fund
-                                                                                     // allocation
-                                                                                     // to
-                                                                                     // cashier
+        return doTransactionForCashier(cashierId, CashierTxnType.ALLOCATE, command);
     }
 
     @Override
     public CommandProcessingResult settleCashFromCashier(final Long cashierId, JsonCommand command) {
 
+        findCashierInUserScope(command.entityId(), cashierId);
         this.cashierTransactionDataValidator.validateSettleCashAndCashOutTransactions(cashierId, command);
 
-        return doTransactionForCashier(cashierId, CashierTxnType.SETTLE, command); // For
-                                                                                   // fund
-                                                                                   // settlement
-                                                                                   // from
-                                                                                   // cashier
+        return doTransactionForCashier(cashierId, CashierTxnType.SETTLE, command);
     }
 
     private CommandProcessingResult doTransactionForCashier(final Long cashierId, final CashierTxnType txnType, JsonCommand command) {
         try {
             this.context.authenticatedUser();
 
-            final Cashier cashier = this.cashierRepository.findById(cashierId).orElseThrow(() -> new CashierNotFoundException(cashierId));
+            final Cashier cashier = findCashierInUserScope(command.entityId(), cashierId);
 
             this.fromApiJsonDeserializer.validateForCashTxnForCashier(command.json());
 
@@ -393,6 +412,7 @@ public class MicropayTellerWritePlatformServiceJpaImpl implements TellerWritePla
             final List<CashLegalTenderLine> legalTenderLines = this.legalTenderBreakdownValidator.validateAndBuildLinesRequired(command,
                     currencyCode, txnAmount, CashLegalTenderSourceType.CASHIER_TXN, null);
 
+            this.postingDates.requireOpen(cashier.getTeller().getOffice(), command.localDateValueOfParameterNamed("txnDate"));
             final CashierTransaction cashierTxn = CashierTransaction.fromJson(cashier, command);
             cashierTxn.setTxnType(txnType.getId());
 

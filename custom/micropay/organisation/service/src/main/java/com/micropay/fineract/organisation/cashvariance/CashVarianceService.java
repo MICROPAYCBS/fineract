@@ -13,6 +13,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
+import com.micropay.fineract.organisation.service.TillPostingDates;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -112,6 +113,7 @@ public class CashVarianceService {
     private final TellerWritePlatformService tellerWriteService;
     private final TellerCommandFromApiJsonDeserializer tellerDeserializer;
     private final LegalTenderBreakdownValidator legalTenderValidator;
+    private final TillPostingDates postingDates;
 
     // ---- Reading
 
@@ -211,13 +213,11 @@ public class CashVarianceService {
 
         // The settle body is what the teller module validates and replays; expectedAmount is ours alone
         final JsonObject body = JsonParser.parseString(StringUtils.isBlank(command.json()) ? "{}" : command.json()).getAsJsonObject();
-        final BigDecimal declaredExpected = body.has(EXPECTED_AMOUNT) && !body.get(EXPECTED_AMOUNT).isJsonNull()
-                ? body.get(EXPECTED_AMOUNT).getAsBigDecimal()
-                : null;
+        final BigDecimal declaredExpected = expectedAmount(body);
         body.remove(EXPECTED_AMOUNT);
         final String settleJson = body.toString();
-        final JsonCommand settleCommand = JsonCommand.from(settleJson, fromJsonHelper.parse(settleJson), fromJsonHelper, null, cashierId,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+        final JsonCommand settleCommand = JsonCommand.from(settleJson, fromJsonHelper.parse(settleJson), fromJsonHelper, null,
+                cashier.getTeller().getId(), cashierId, null, null, null, null, null, null, null, null, null, null, null);
 
         tellerDeserializer.validateForCashTxnForCashier(settleJson);
         final String currencyCode = StringUtils.trimToNull(settleCommand.stringValueOfParameterNamed(CURRENCY_CODE));
@@ -228,6 +228,7 @@ public class CashVarianceService {
         validator.reset().parameter(CURRENCY_CODE).value(currencyCode).notBlank();
         validator.reset().parameter(TXN_AMOUNT).value(counted).notNull().zeroOrPositiveAmount();
         validator.throwValidationErrors();
+        postingDates.requireOpen(office, txnDate);
         if (counted.signum() > 0) {
             // Checks the counted denominations add up; the lines themselves are saved when the cash is settled
             legalTenderValidator.validateAndBuildLinesRequired(settleCommand, currencyCode, counted, CashLegalTenderSourceType.CASHIER_TXN,
@@ -351,6 +352,7 @@ public class CashVarianceService {
         final Map<String, Object> row = lock(varianceId, CashVarianceConstants.STATUS_APPROVED, "recovered, written off or cleared");
         final Office office = cashierOffice(row);
         requireInScope(user, office);
+        postingDates.requireOpen(office, txnDate);
         final String type = String.valueOf(row.get("variance_type"));
         final boolean overage = CashVarianceConstants.TYPE_OVERAGE.equals(type);
         if (overage != CashVarianceConstants.CLEAR.equals(action)) {
@@ -367,6 +369,10 @@ public class CashVarianceService {
         final GLAccount varianceAccount = varianceAccount(type);
         final GLAccount other = glAccountId != null ? glAccounts.findOneWithNotFoundDetection(glAccountId)
                 : requireAccount(FinancialActivity.CASH_AT_MAINVAULT);
+        if (other.isHeaderAccount() || other.isDisabled()) {
+            throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.account.not.usable",
+                    "The account " + other.getName() + " cannot take postings. Choose an enabled detail account.", glAccountId);
+        }
         if (other.getId().equals(varianceAccount.getId())) {
             throw new GeneralPlatformDomainRuleException("error.msg.cash.variance.same.account",
                     "Choose an account other than the one that holds the " + (overage ? "overage" : "shortage") + ".", varianceId);
@@ -393,6 +399,22 @@ public class CashVarianceService {
     }
 
     // ---- Helpers
+
+    /** The till balance the cashier saw, or null when it was not sent. */
+    private static BigDecimal expectedAmount(JsonObject body) {
+        final JsonElement value = body.get(EXPECTED_AMOUNT);
+        if (value == null || value.isJsonNull()) {
+            return null;
+        }
+        try {
+            return value.getAsBigDecimal();
+        } catch (NumberFormatException | UnsupportedOperationException | IllegalStateException e) {
+            final DataValidatorBuilder validator = new DataValidatorBuilder(new ArrayList<>()).resource("cash.variance.close");
+            validator.reset().parameter(EXPECTED_AMOUNT).value(value.toString()).failWithCode("not.a.number");
+            validator.throwValidationErrors();
+            return null;
+        }
+    }
 
     private Long cashierTxn(Cashier cashier, CashierTxnType type, BigDecimal amount, String currencyCode, LocalDate txnDate, String note,
             Long varianceId) {
