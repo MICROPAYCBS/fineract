@@ -28,6 +28,7 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.transactionbatch.domain.TransactionBatch;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchItem;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchItemRepository;
+import org.apache.fineract.transactionbatch.domain.TransactionBatchSettingRepository;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchSide;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchStatus;
 import org.apache.fineract.transactionbatch.exception.TransactionBatchRuleException;
@@ -46,13 +47,18 @@ public class TransactionBatchSubmitService {
     private final TransactionBatchItemRepository itemRepository;
     private final TransactionBatchAccountRules accountRules;
     private final TransactionBatchBranchRules branchRules;
+    private final TransactionBatchSettingRepository settingRepository;
     private final ConfigurationDomainService configurationDomainService;
     private final CommandSourceRepository commandSourceRepository;
 
     @Transactional
     public CommandProcessingResult submit(final JsonCommand command) {
         final TransactionBatch batch = this.access.requireBatch(command.entityId());
-        this.access.assertEditable(batch);
+        if (command.commandId() == null) {
+            this.access.assertEditable(batch);
+        } else {
+            this.access.assertApprovable(batch, command.commandId());
+        }
         validateContents(batch);
         if (command.commandId() == null) {
             final boolean makerChecker = this.configurationDomainService.isMakerCheckerEnabledForTask("SUBMIT_TRANSACTIONBATCH");
@@ -103,6 +109,11 @@ public class TransactionBatchSubmitService {
             }
             // Runs for the maker at submit and for the checker at approval.
             this.branchRules.requireLineBranch(batch, item);
+            // Without these accounts a line can neither post nor go to suspense.
+            if (!this.settingRepository.existsById(item.getCurrencyCode())) {
+                throw new TransactionBatchRuleException("setting.missing",
+                        "No clearing and suspense accounts are configured for " + item.getCurrencyCode(), item.getCurrencyCode());
+            }
             lines.add(new Line(item.getCurrencyCode(), item.getValueDate(), item.side() == TransactionBatchSide.DEBIT, item.getAmount()));
         }
         final List<Row> rows = TransactionBatchSummaryCalculator.summarise(lines);

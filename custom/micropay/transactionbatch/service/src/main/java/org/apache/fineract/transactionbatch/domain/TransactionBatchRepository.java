@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -32,4 +33,8 @@ public interface TransactionBatchRepository extends JpaRepository<TransactionBat
             order by b.id
             """)
     List<Long> findDueIds(@Param("active") Integer active, @Param("businessDate") LocalDate businessDate);
+
+    @Modifying
+    @Query("update TransactionBatch b set b.copiedFromBatchId = null where b.copiedFromBatchId = :id")
+    void forgetCopiedFrom(@Param("id") Long id);
 }

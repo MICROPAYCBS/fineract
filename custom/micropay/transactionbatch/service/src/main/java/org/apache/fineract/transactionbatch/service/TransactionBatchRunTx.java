@@ -16,6 +16,8 @@ package org.apache.fineract.transactionbatch.service;
 import static org.apache.fineract.transactionbatch.api.TransactionBatchApiConstants.MODULE_ENABLED_PROPERTY;
 
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.transactionbatch.domain.TransactionBatch;
@@ -47,10 +49,16 @@ public class TransactionBatchRunTx {
     private final TransactionBatchPostingRepository postingRepository;
     private final TransactionBatchAccess access;
 
+    /**
+     * The run to post: a recurring batch has one per posting date, a one-off batch has one in all. A one-off run that
+     * is still open on a later day is carried on, because a second run would post its finished lines again.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public TransactionBatchRun start(final Long batchId, final LocalDate runDate) {
-        this.batchRepository.findByIdForUpdate(batchId).orElseThrow();
-        return this.runRepository.findByBatchIdAndRunDate(batchId, runDate).orElseGet(() -> {
+        final TransactionBatch batch = this.batchRepository.findByIdForUpdate(batchId).orElseThrow();
+        final Optional<TransactionBatchRun> existing = batch.isRecurring() ? this.runRepository.findByBatchIdAndRunDate(batchId, runDate)
+                : this.runRepository.findByBatchIdOrderByRunNoAsc(batchId).stream().reduce((earlier, later) -> later);
+        return existing.orElseGet(() -> {
             final TransactionBatchRun run = new TransactionBatchRun();
             run.setBatchId(batchId);
             run.setRunNo(this.runRepository.maxRunNo(batchId) + 1);
@@ -89,12 +97,23 @@ public class TransactionBatchRunTx {
             finish(batch);
             return;
         }
-        final LocalDate next = TransactionBatchFrequency.fromInt(batch.getFrequencyUnit()).plus(runDate, batch.getFrequencyNumber());
+        final LocalDate next = nextPostingDate(batch, runDate);
         batch.setNextPostingDate(next);
         if (batch.getExpiryDate() != null && next.isAfter(batch.getExpiryDate())) {
             finish(batch);
         }
         this.access.touch(batch);
+    }
+
+    /**
+     * Counted from the first run and not from the last one, so a batch that starts on the 31st returns to the 31st
+     * after a shorter month.
+     */
+    private LocalDate nextPostingDate(final TransactionBatch batch, final LocalDate runDate) {
+        final TransactionBatchFrequency frequency = TransactionBatchFrequency.fromInt(batch.getFrequencyUnit());
+        final List<TransactionBatchRun> runs = this.runRepository.findByBatchIdOrderByRunNoAsc(batch.getId());
+        final LocalDate next = frequency.plus(runs.get(0).getRunDate(), batch.getFrequencyNumber() * runs.size());
+        return next.isAfter(runDate) ? next : frequency.plus(runDate, batch.getFrequencyNumber());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

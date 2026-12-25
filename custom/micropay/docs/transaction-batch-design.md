@@ -211,14 +211,18 @@ Selection (BR-22: Active only):
   missed, each is run in turn, oldest first, until `next_posting_date > business date`.
 
 Per batch, under a row lock on the batch:
-1. Find or create the run row for (`batch_id`, run date). A run already `COMPLETED` is skipped.
-2. For each item with no posting record in this run, in item order:
+1. Find or create the run row. A recurring batch has one run per posting date; a one-off batch has one run in all, which
+   is carried on when it is still open on a later day (a second run would post its finished lines again). A run already
+   `COMPLETED` is skipped.
+2. For each item with no posting record in this run, in item order (a one-off line with a value date after the business
+   date waits for that date, and the batch stays Active until then):
    - In a **new transaction**: post the line (5.4), insert the posting record `POSTED`, update the item. Commit.
    - On any exception: roll that transaction back, then in **another new transaction** post the suspense entry, insert the
      posting record `SUSPENDED` with the exception message, update the item. Commit. Carry on with the next item (BR-16).
 3. Mark the run `COMPLETED` with counts.
 4. One-off: set `POSTED` or `PARTIALLY_POSTED`, stamp posted by/on.
-   Recurring: advance `next_posting_date` by the frequency. If it is now past `expiry_date`, the last run is done: set
+   Recurring: advance `next_posting_date` by the frequency, counted from the first run, so a batch that starts on the
+   31st returns to the 31st after a shorter month. If it is now past `expiry_date`, the last run is done: set
    `POSTED` or `PARTIALLY_POSTED` (counting unrepaired suspended records across all runs). Otherwise stay `ACTIVE`.
 
 Because the posting record is written in the same transaction as the posting, and (`run_id`, `item_id`) is unique, a crash

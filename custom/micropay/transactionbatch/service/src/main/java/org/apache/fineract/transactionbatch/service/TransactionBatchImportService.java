@@ -15,6 +15,7 @@ package org.apache.fineract.transactionbatch.service;
 
 import static org.apache.fineract.transactionbatch.api.TransactionBatchApiConstants.MODULE_ENABLED_PROPERTY;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -24,8 +25,10 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVFormat;
@@ -34,6 +37,7 @@ import org.apache.commons.csv.CSVRecord;
 import org.apache.fineract.accounting.glaccount.domain.GLAccount;
 import org.apache.fineract.accounting.glaccount.domain.GLAccountRepository;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
+import org.apache.fineract.infrastructure.core.exception.AbstractPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
 import org.apache.fineract.organisation.office.domain.OfficeRepository;
@@ -42,6 +46,7 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountRepository;
 import org.apache.fineract.transactionbatch.data.TransactionBatchImportResult;
 import org.apache.fineract.transactionbatch.domain.TransactionBatch;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchAccountType;
+import org.apache.fineract.transactionbatch.domain.TransactionBatchItem;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchItemRepository;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchSide;
 import org.apache.fineract.transactionbatch.exception.TransactionBatchRuleException;
@@ -51,6 +56,7 @@ import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.util.NumberToTextConverter;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -67,6 +73,8 @@ public class TransactionBatchImportService {
 
     private static final String[] COLUMNS = { "Account Type", "Account Number", "Transaction Type", "Amount", "Currency", "Narrative",
             "Reference", "Value Date", "Branch" };
+    private static final int AMOUNT = 3;
+    private static final int BYTE_ORDER_MARK = 0xFEFF;
 
     private final TransactionBatchAccess access;
     private final TransactionBatchWritePlatformService writes;
@@ -81,20 +89,19 @@ public class TransactionBatchImportService {
         this.access.user().validateHasPermissionTo("IMPORT_TRANSACTIONBATCHITEM");
         final TransactionBatch batch = this.access.requireBatch(batchId);
         this.access.assertEditable(batch);
-        final List<String[]> rows = read(fileName, input);
+        final List<ImportRow> rows = read(fileName, input);
         final int cap = this.access.config().getImportRowCap();
         if (rows.size() > cap) {
             throw new PlatformApiDataValidationException("validation.msg.transactionbatch.import.cap.exceeded",
                     "The file has more rows than the import cap of " + cap, "file", rows.size(), cap);
         }
         final List<ApiParameterError> errors = new ArrayList<>();
-        final List<ItemFields> ready = new ArrayList<>();
+        final Map<Integer, ItemFields> ready = new LinkedHashMap<>();
         final Set<String> fileReferences = new HashSet<>();
-        int rowNumber = 1;
-        for (final String[] row : rows) {
-            rowNumber++;
+        for (final ImportRow row : rows) {
+            final int rowNumber = row.number();
             try {
-                final ItemFields fields = toFields(batch, row, rowNumber);
+                final ItemFields fields = toFields(batch, row.values(), rowNumber);
                 final String reference = fields.reference();
                 if (reference != null
                         && (!fileReferences.add(reference) || this.itemRepository.existsByBatch_IdAndReference(batch.getId(), reference))) {
@@ -103,21 +110,40 @@ public class TransactionBatchImportService {
                             reference));
                     continue;
                 }
-                ready.add(fields);
+                ready.put(rowNumber, fields);
             } catch (final PlatformApiDataValidationException ex) {
                 errors.addAll(ex.getErrors());
             } catch (final RuntimeException ex) {
-                errors.add(ApiParameterError.parameterError("validation.msg.transactionbatch.import.row.invalid", ex.getMessage(), "row",
-                        rowNumber));
+                errors.add(rowError(rowNumber, ex));
             }
         }
+        throwIf(errors);
+        ready.forEach((rowNumber, fields) -> {
+            final TransactionBatchItem item;
+            try {
+                item = this.writes.buildItem(batch, fields);
+            } catch (final AbstractPlatformDomainRuleException ex) {
+                errors.add(rowError(rowNumber, ex));
+                return;
+            }
+            this.itemRepository.saveAndFlush(item);
+        });
+        // Rolls back the rows already saved: a file is imported whole or not at all.
+        throwIf(errors);
+        return new TransactionBatchImportResult(batch.getId(), ready.size());
+    }
+
+    private static ApiParameterError rowError(final int rowNumber, final RuntimeException ex) {
+        final String prefix = "Row " + rowNumber;
+        final String message = String.valueOf(ex.getMessage());
+        return ApiParameterError.parameterError("validation.msg.transactionbatch.import.row.invalid",
+                message.startsWith(prefix + " ") ? message : prefix + ": " + message, "row", rowNumber);
+    }
+
+    private static void throwIf(final List<ApiParameterError> errors) {
         if (!errors.isEmpty()) {
             throw new PlatformApiDataValidationException(errors);
         }
-        for (final ItemFields fields : ready) {
-            this.itemRepository.saveAndFlush(this.writes.buildItem(batch, fields));
-        }
-        return new TransactionBatchImportResult(batch.getId(), ready.size());
     }
 
     private ItemFields toFields(final TransactionBatch batch, final String[] row, final int rowNumber) {
@@ -199,7 +225,10 @@ public class TransactionBatchImportService {
                 reference, valueDate);
     }
 
-    private List<String[]> read(final String fileName, final InputStream input) {
+    private List<ImportRow> read(final String fileName, final InputStream input) {
+        if (input == null) {
+            throw new PlatformApiDataValidationException("validation.msg.transactionbatch.import.required", "A file is required", "file");
+        }
         final String name = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
         try {
             if (name.endsWith(".xlsx")) {
@@ -208,7 +237,8 @@ public class TransactionBatchImportService {
             if (name.endsWith(".csv") || name.isEmpty()) {
                 return readCsv(input);
             }
-        } catch (final IOException ex) {
+        } catch (final IOException | RuntimeException ex) {
+            // The CSV and Excel readers report a damaged file with runtime exceptions of their own.
             throw new PlatformApiDataValidationException("validation.msg.transactionbatch.import.unreadable",
                     "The import file could not be read", "file", ex);
         }
@@ -216,25 +246,31 @@ public class TransactionBatchImportService {
                 "file", fileName);
     }
 
-    private List<String[]> readCsv(final InputStream input) throws IOException {
+    private List<ImportRow> readCsv(final InputStream input) throws IOException {
         final CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).setIgnoreHeaderCase(true).setTrim(true)
-                .setIgnoreEmptyLines(true).get();
-        try (CSVParser parser = format.parse(new InputStreamReader(input, StandardCharsets.UTF_8))) {
-            final List<String[]> rows = new ArrayList<>();
+                .setIgnoreEmptyLines(true).setAllowMissingColumnNames(true).get();
+        // Excel starts a "CSV UTF-8" file with a byte order mark, which would become part of the first column name.
+        final BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+        reader.mark(1);
+        if (reader.read() != BYTE_ORDER_MARK) {
+            reader.reset();
+        }
+        try (CSVParser parser = format.parse(reader)) {
+            final List<ImportRow> rows = new ArrayList<>();
             for (final CSVRecord record : parser) {
                 final String[] row = new String[COLUMNS.length];
                 for (int i = 0; i < COLUMNS.length; i++) {
-                    row[i] = record.isMapped(COLUMNS[i]) ? blankToNull(record.get(COLUMNS[i])) : null;
+                    row[i] = record.isSet(COLUMNS[i]) ? blankToNull(record.get(COLUMNS[i])) : null;
                 }
                 if (!empty(row)) {
-                    rows.add(row);
+                    rows.add(new ImportRow((int) parser.getCurrentLineNumber(), row));
                 }
             }
             return rows;
         }
     }
 
-    private List<String[]> readXlsx(final InputStream input) throws IOException {
+    private List<ImportRow> readXlsx(final InputStream input) throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(input)) {
             final XSSFSheet sheet = workbook.getNumberOfSheets() == 0 ? null : workbook.getSheetAt(0);
             if (sheet == null || sheet.getPhysicalNumberOfRows() == 0) {
@@ -254,7 +290,7 @@ public class TransactionBatchImportService {
                     }
                 }
             }
-            final List<String[]> rows = new ArrayList<>();
+            final List<ImportRow> rows = new ArrayList<>();
             for (int r = 1; r <= sheet.getLastRowNum(); r++) {
                 final Row row = sheet.getRow(r);
                 if (row == null) {
@@ -266,24 +302,40 @@ public class TransactionBatchImportService {
                         continue;
                     }
                     final Cell cell = row.getCell(index[i]);
-                    values[i] = cellText(formatter, cell);
+                    values[i] = cellText(formatter, cell, i == AMOUNT);
                 }
                 if (!empty(values)) {
-                    rows.add(values);
+                    rows.add(new ImportRow(r + 1, values));
                 }
             }
             return rows;
         }
     }
 
-    private static String cellText(final DataFormatter formatter, final Cell cell) {
+    private static String cellText(final DataFormatter formatter, final Cell cell, final boolean amount) {
         if (cell == null) {
             return null;
         }
-        if (cell.getCellType() == CellType.NUMERIC && DateUtil.isCellDateFormatted(cell)) {
-            return cell.getLocalDateTimeCellValue().toLocalDate().toString();
+        final boolean formula = cell.getCellType() == CellType.FORMULA;
+        final CellType type = formula ? cell.getCachedFormulaResultType() : cell.getCellType();
+        if (type == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(cell)) {
+                return cell.getLocalDateTimeCellValue().toLocalDate().toString();
+            }
+            // The value itself and not the text on screen, which may be rounded ("1,235" for 1234.56) or shortened
+            // ("1.23E+11" for a long account number).
+            if (amount || formula || "General".equalsIgnoreCase(cell.getCellStyle().getDataFormatString())) {
+                return new BigDecimal(NumberToTextConverter.toText(cell.getNumericCellValue())).toPlainString();
+            }
+        }
+        if (formula) {
+            return type == CellType.STRING ? blankToNull(cell.getStringCellValue()) : null;
         }
         return blankToNull(formatter.formatCellValue(cell).trim());
+    }
+
+    /** One filled row of the file, with the number it has in the file. */
+    private record ImportRow(int number, String[] values) {
     }
 
     private static String cell(final String[] row, final int index) {

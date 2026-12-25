@@ -24,6 +24,7 @@ import org.apache.fineract.transactionbatch.domain.TransactionBatchRepository;
 import org.apache.fineract.transactionbatch.domain.TransactionBatchStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** A rejected SUBMIT leaves the batch Rejected. The hold itself never stored SUBMITTED. */
 @Service
@@ -33,7 +34,9 @@ public class TransactionBatchRejectionCleanupService implements CleanupService {
 
     private final TransactionBatchRepository batchRepository;
 
+    /** Rejecting a command runs without a transaction, so the change needs its own to be saved. */
     @Override
+    @Transactional
     public void cleanup(final CommandSource commandSource) {
         if (!"TRANSACTIONBATCH".equals(commandSource.getEntityName()) || !"SUBMIT".equals(commandSource.getActionName())) {
             return;
@@ -41,17 +44,17 @@ public class TransactionBatchRejectionCleanupService implements CleanupService {
         if (commandSource.getResourceId() == null) {
             return;
         }
-        this.batchRepository.findById(commandSource.getResourceId()).ifPresent(this::reject);
+        this.batchRepository.findById(commandSource.getResourceId()).ifPresent(batch -> reject(batch, commandSource));
     }
 
-    private void reject(final TransactionBatch batch) {
+    private void reject(final TransactionBatch batch, final CommandSource commandSource) {
         if (!batch.isInactive()) {
             return;
         }
         batch.setStatus(TransactionBatchStatus.REJECTED.getValue());
+        batch.setSubmittedBy(commandSource.getMaker() == null ? null : commandSource.getMaker().getId());
+        batch.setSubmittedOn(DateUtils.getBusinessLocalDate());
+        batch.setDecidedBy(commandSource.getChecker() == null ? null : commandSource.getChecker().getId());
         batch.setDecidedOn(DateUtils.getBusinessLocalDate());
-        if (batch.getSubmittedOn() == null) {
-            batch.setSubmittedOn(DateUtils.getBusinessLocalDate());
-        }
     }
 }

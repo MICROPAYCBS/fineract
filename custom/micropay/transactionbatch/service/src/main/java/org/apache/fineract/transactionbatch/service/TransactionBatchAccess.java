@@ -78,11 +78,25 @@ public class TransactionBatchAccess {
     }
 
     public void assertEditable(final TransactionBatch batch) {
-        if (!batch.isInactive()) {
-            throw new TransactionBatchRuleException("not.inactive", "Only an Inactive batch can be changed");
-        }
+        assertInactive(batch);
         if (pendingCommandId(batch.getId()) != null) {
             throw new TransactionBatchRuleException("pending.submit", "The batch is submitted and awaiting approval");
+        }
+    }
+
+    /** While a held submit is approved it is still the batch's pending command, so only another one is in the way. */
+    public void assertApprovable(final TransactionBatch batch, final Long approvedCommandId) {
+        final Long pending = pendingCommandId(batch.getId());
+        if (pending == null || pending.equals(approvedCommandId)) {
+            assertInactive(batch);
+            return;
+        }
+        assertEditable(batch);
+    }
+
+    private static void assertInactive(final TransactionBatch batch) {
+        if (!batch.isInactive()) {
+            throw new TransactionBatchRuleException("not.inactive", "Only an Inactive batch can be changed");
         }
     }
 

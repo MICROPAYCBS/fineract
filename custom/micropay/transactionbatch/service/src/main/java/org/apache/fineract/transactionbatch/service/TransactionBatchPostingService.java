@@ -85,14 +85,17 @@ public class TransactionBatchPostingService {
                 }
                 runDate = businessDate;
             }
-            final List<TransactionBatchItem> items = this.itemRepository.findByBatch_IdOrderByIdAsc(batchId);
-            if (periodClosed(batch, items, runDate)) {
-                log.info("Skipping transaction batch {} on {} because an office period is closed", batchId, runDate);
-                return;
-            }
             final TransactionBatchRun run = this.runTx.start(batchId, runDate);
-            if (!run.isCompleted() && !postItems(run, items, runDate)) {
-                return;
+            if (!run.isCompleted()) {
+                final List<TransactionBatchItem> items = this.itemRepository.findByBatch_IdOrderByIdAsc(batchId);
+                final List<TransactionBatchItem> due = dueItems(batch, run, items, businessDate);
+                if (periodClosed(batch, due, runDate)) {
+                    log.info("Skipping transaction batch {} on {} because an office period is closed", batchId, runDate);
+                    return;
+                }
+                if (!postItems(run, due, runDate, items.size())) {
+                    return;
+                }
             }
             if (!run.isCompleted()) {
                 this.runTx.complete(run.getId());
@@ -104,12 +107,21 @@ public class TransactionBatchPostingService {
         }
     }
 
-    private boolean postItems(final TransactionBatchRun run, final List<TransactionBatchItem> items, final LocalDate runDate) {
+    /**
+     * The lines this run has not posted yet. A one-off line dated after the business date is left for that date, with
+     * the run still open: neither it nor its suspense entry can be booked ahead.
+     */
+    private List<TransactionBatchItem> dueItems(final TransactionBatch batch, final TransactionBatchRun run,
+            final List<TransactionBatchItem> items, final LocalDate businessDate) {
+        final Set<Long> posted = new HashSet<>(this.postingRepository.findItemIdsByRunId(run.getId()));
+        return items.stream().filter(item -> !posted.contains(item.getId()))
+                .filter(item -> batch.isRecurring() || !item.getValueDate().isAfter(businessDate)).toList();
+    }
+
+    private boolean postItems(final TransactionBatchRun run, final List<TransactionBatchItem> due, final LocalDate runDate,
+            final int numberOfItems) {
         boolean suspenseFailed = false;
-        for (final TransactionBatchItem item : items) {
-            if (this.postingRepository.findByRunIdAndItemId(run.getId(), item.getId()).isPresent()) {
-                continue;
-            }
+        for (final TransactionBatchItem item : due) {
             try {
                 this.itemPoster.post(run.getId(), item.getId(), runDate);
             } catch (final RuntimeException ex) {
@@ -126,13 +138,16 @@ public class TransactionBatchPostingService {
             return false;
         }
         final Set<Long> posted = new HashSet<>(this.postingRepository.findItemIdsByRunId(run.getId()));
-        return posted.size() >= items.size();
+        return posted.size() >= numberOfItems;
     }
 
     private boolean periodClosed(final TransactionBatch batch, final List<TransactionBatchItem> items, final LocalDate runDate) {
         for (final TransactionBatchItem item : items) {
             final LocalDate date = batch.isRecurring() ? runDate : item.getValueDate();
             if (this.journalPoster.isClosed(batch.getOfficeId(), date)) {
+                return true;
+            }
+            if (item.getOfficeId() != null && this.journalPoster.isClosed(item.getOfficeId(), date)) {
                 return true;
             }
             if (item.accountType().isSavings()) {

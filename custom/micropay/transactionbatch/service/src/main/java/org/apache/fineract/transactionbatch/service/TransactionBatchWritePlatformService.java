@@ -16,6 +16,7 @@ package org.apache.fineract.transactionbatch.service;
 import static org.apache.fineract.transactionbatch.api.TransactionBatchApiConstants.MODULE_ENABLED_PROPERTY;
 import static org.apache.fineract.transactionbatch.api.TransactionBatchApiConstants.REFERENCE;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -83,6 +84,7 @@ public class TransactionBatchWritePlatformService {
         final TransactionBatch batch = this.access.requireBatch(command.entityId());
         this.access.assertEditable(batch);
         this.itemRepository.deleteByBatch_Id(batch.getId());
+        this.batchRepository.forgetCopiedFrom(batch.getId());
         this.batchRepository.delete(batch);
         return new CommandProcessingResultBuilder().withEntityId(batch.getId()).build();
     }
@@ -215,6 +217,7 @@ public class TransactionBatchWritePlatformService {
         if (narrative == null || narrative.isBlank()) {
             throw new TransactionBatchRuleException("narrative.required", "Narrative is required");
         }
+        requireStorable(fields.amount(), narrative, fields.reference());
         item.setAccountType(accountType.getValue());
         item.setSide(side.getValue());
         item.setCurrencyCode(fields.currencyCode());
@@ -247,6 +250,21 @@ public class TransactionBatchWritePlatformService {
             final int start = (int) this.itemRepository.countByBatch_Id(batch.getId()) + 1;
             item.setReference(this.references.nextUnused(batch.getCode(), DateUtils.getBusinessLocalDate(), start,
                     candidate -> referenceTaken(batch, item, candidate)));
+        }
+    }
+
+    /** An import does not pass the request validator, so the column limits are checked here for both. */
+    private static void requireStorable(final BigDecimal amount, final String narrative, final String reference) {
+        final BigDecimal plain = amount.stripTrailingZeros();
+        if (plain.precision() - plain.scale() > 13 || plain.scale() > 6) {
+            throw new TransactionBatchRuleException("amount.invalid",
+                    "Amount can have at most 13 digits before the decimal point and 6 after it");
+        }
+        if (narrative.length() > 500) {
+            throw new TransactionBatchRuleException("narrative.too.long", "Narrative can have at most 500 characters");
+        }
+        if (reference != null && reference.length() > 100) {
+            throw new TransactionBatchRuleException("reference.too.long", "Reference can have at most 100 characters");
         }
     }
 
