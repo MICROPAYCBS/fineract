@@ -223,9 +223,10 @@ class LimitEvaluatorsTest {
         final TreasuryCounterparty closed = counterparty(6L, "1000000", "80");
         closed.setStatus(TreasuryCounterpartyStatus.CLOSED);
         when(repository.findAllByOrderByNameAsc()).thenReturn(List.of(bank, closed));
-        when(service.exposure(5L)).thenReturn(new TreasuryExposureData(5L, "B5", "Bank 5", "UGX", new BigDecimal("1000000"),
-                BigDecimal.valueOf(80), new BigDecimal("700000"), null, null, "OK",
-                List.of(new TreasuryExposureData.DealExposure(1L, "SETTLED", "UGX", new BigDecimal("700000"), LocalDate.of(2027, 1, 1)))));
+        when(service.exposure(5L))
+                .thenReturn(new TreasuryExposureData(5L, "B5", "Bank 5", "UGX", new BigDecimal("1000000"), BigDecimal.valueOf(80), "UGX",
+                        new BigDecimal("700000"), null, null, "OK", List.of(), List.of(new TreasuryExposureData.DealExposure(1L, "SETTLED",
+                                "UGX", new BigDecimal("700000"), new BigDecimal("700000"), LocalDate.of(2027, 1, 1)))));
         final CounterpartyExposureLimitEvaluator evaluator = new CounterpartyExposureLimitEvaluator(repository, service);
         final TreasuryLimit percent = limit(1L, LimitMetric.COUNTERPARTY_EXPOSURE, LimitComparison.MAX, "60", "90", LimitUnit.PERCENT);
         final List<Observation> observations = evaluator.observe(percent, context(null, null));
@@ -239,6 +240,32 @@ class LimitEvaluatorsTest {
         assertEquals(LimitLevel.HARD, evaluator.observe(amount, context(null, null)).getFirst().level());
         amount.setScopeId(7L);
         assertTrue(evaluator.observe(amount, context(null, null)).isEmpty(), "another counterparty");
+    }
+
+    @Test
+    void anExposureThatCannotBeConvertedIsNotTakenForALowOne() {
+        final TreasuryCounterpartyRepository repository = mock(TreasuryCounterpartyRepository.class);
+        final TreasuryCounterpartyService service = mock(TreasuryCounterpartyService.class);
+        final TreasuryCounterparty bank = counterparty(5L, "1000000", "80");
+        when(repository.findAllByOrderByNameAsc()).thenReturn(List.of(bank));
+        when(service.exposure(5L)).thenReturn(partOfExposure("100000"), partOfExposure("100000"), partOfExposure("1000001"));
+        final CounterpartyExposureLimitEvaluator evaluator = new CounterpartyExposureLimitEvaluator(repository, service);
+        final TreasuryLimit ownLevels = own(1L, LimitMetric.COUNTERPARTY_EXPOSURE);
+        final TreasuryLimit percent = limit(2L, LimitMetric.COUNTERPARTY_EXPOSURE, LimitComparison.MAX, "60", "90", LimitUnit.PERCENT);
+
+        final Observation unknown = evaluator.observe(ownLevels, context(null, null)).getFirst();
+        assertNull(unknown.value(), "not known, so an open breach stays as it is");
+        assertNull(unknown.level());
+        assertTrue(unknown.detail().contains("without those in EUR (no MID rate)"), unknown.detail());
+        assertNull(evaluator.observe(percent, context(null, null)).getFirst().value());
+
+        assertEquals(LimitLevel.HARD, evaluator.observe(ownLevels, context(null, null)).getFirst().level(),
+                "what is known is above the limit already");
+    }
+
+    private static TreasuryExposureData partOfExposure(final String known) {
+        return new TreasuryExposureData(5L, "B5", "Bank 5", "UGX", new BigDecimal("1000000"), BigDecimal.valueOf(80), "UGX",
+                new BigDecimal(known), null, null, "RATE_MISSING", List.of("EUR"), List.of());
     }
 
     // ---------- ACCOUNT_BALANCE ----------

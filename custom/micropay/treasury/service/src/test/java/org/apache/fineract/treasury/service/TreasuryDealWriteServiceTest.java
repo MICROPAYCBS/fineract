@@ -317,7 +317,8 @@ class TreasuryDealWriteServiceTest {
 
     private void limit(final LimitCheck.Outcome outcome, final String utilisation) {
         when(this.counterpartyService.check(eq(this.counterparty), any()))
-                .thenReturn(new LimitCheck.Result(outcome, new BigDecimal("1200000000"), new BigDecimal(utilisation), BigDecimal.ZERO));
+                .thenReturn(new LimitCheck.Result(outcome, new BigDecimal("1200000000"), new BigDecimal(utilisation), BigDecimal.ZERO,
+                        new BigDecimal("1200000000")));
     }
 
     private void actAs(final long userId) {

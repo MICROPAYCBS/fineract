@@ -21,17 +21,23 @@ import static org.apache.fineract.treasury.api.TreasuryDealApiConstants.SHORT_CO
 import static org.apache.fineract.treasury.api.TreasuryDealApiConstants.WARNING_PERCENT_PARAM;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
+import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.treasury.data.TreasuryCounterpartyData;
 import org.apache.fineract.treasury.data.TreasuryExposureData;
 import org.apache.fineract.treasury.deal.DealStatus;
@@ -53,7 +59,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Counterparties and their exposure. Exposure is the sum, over the counterparty's asset deals that are approved,
  * confirmed or settled, of what each adds: principal, or face value for bills and bonds. Liability deals (borrowing
- * from the counterparty) and balances in treasury accounts held with it are not counted.
+ * from the counterparty) and balances in treasury accounts held with it are not counted. Deals in another currency than
+ * the limit are converted to it at the latest MID rates.
  */
 @Service
 @RequiredArgsConstructor
@@ -61,6 +68,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class TreasuryCounterpartyService {
 
     static final String ENTITY = "counterparty";
+    /** The limit status of an exposure that cannot be converted in full. */
+    static final String RATE_MISSING = "RATE_MISSING";
     static final BigDecimal DEFAULT_WARNING_PERCENT = BigDecimal.valueOf(80);
     private static final List<DealStatus> OPEN = Arrays.stream(DealStatus.values()).filter(DealStatus::isOpen).toList();
     private static final List<DealStatus> EXPOSED = Arrays.stream(DealStatus.values()).filter(DealStatus::countsTowardsExposure).toList();
@@ -70,6 +79,7 @@ public class TreasuryCounterpartyService {
     private final TreasuryDealRepository dealRepository;
     private final TreasuryReferenceDataLookup referenceDataLookup;
     private final JdbcTemplate jdbcTemplate;
+    private final TreasuryFxRateService fxRateService;
 
     @Transactional
     public CommandProcessingResult create(final JsonCommand command) {
@@ -128,29 +138,78 @@ public class TreasuryCounterpartyService {
     public TreasuryExposureData exposure(final Long counterpartyId) {
         final TreasuryCounterparty counterparty = find(counterpartyId);
         final List<TreasuryDeal> deals = exposedDeals(counterpartyId);
-        final BigDecimal exposure = sum(deals);
-        final LimitCheck.Result result = LimitCheck.evaluate(counterparty.getExposureLimit(), counterparty.getWarningPercent(), exposure,
-                BigDecimal.ZERO);
+        final String currency = exposureCurrency(counterparty, deals);
+        final Function<TreasuryDeal, Optional<BigDecimal>> converter = converter(currency);
+        final List<String> withoutRate = withoutRate(deals, converter);
+        final BigDecimal exposure = sum(deals, converter);
+        final LimitCheck.Result result = withoutRate.isEmpty()
+                ? LimitCheck.evaluate(counterparty.getExposureLimit(), counterparty.getWarningPercent(), exposure, BigDecimal.ZERO)
+                : LimitCheck.evaluateKnownPart(counterparty.getExposureLimit(), counterparty.getWarningPercent(), exposure);
+        final boolean unknown = !withoutRate.isEmpty() && result.outcome() != LimitCheck.Outcome.EXCEEDED;
         return new TreasuryExposureData(counterpartyId, counterparty.getShortCode(), counterparty.getName(),
-                counterparty.getLimitCurrencyCode(), counterparty.getExposureLimit(), counterparty.getWarningPercent(), exposure,
-                result.utilisation(), result.available(), result.outcome().name(),
+                counterparty.getLimitCurrencyCode(), counterparty.getExposureLimit(), counterparty.getWarningPercent(), currency, exposure,
+                result.utilisation(), result.available(), unknown ? RATE_MISSING : result.outcome().name(), withoutRate,
                 deals.stream().map(deal -> new TreasuryExposureData.DealExposure(deal.getId(), deal.getStatus().name(),
-                        deal.getCurrencyCode(), deal.getExposureAmount(), deal.getMaturityDate())).toList());
+                        deal.getCurrencyCode(), deal.getExposureAmount(), converter.apply(deal).orElse(null), deal.getMaturityDate()))
+                        .toList());
     }
 
     /**
-     * Exposure of the counterparty without the given deal, in the deal's currency. A limit set in another currency
-     * cannot be compared until FX rates exist, so such a deal is refused.
+     * Exposure of the counterparty with the given deal, in the currency of its limit. A deal is refused when it, or
+     * another deal that counts, is in a currency without a MID rate. Without a limit only the deals in the deal's own
+     * currency are added up, and no rate is needed.
      */
     LimitCheck.Result check(final TreasuryCounterparty counterparty, final TreasuryDeal deal) {
-        if (counterparty.getExposureLimit() != null && !Objects.equals(counterparty.getLimitCurrencyCode(), deal.getCurrencyCode())) {
-            throw new TreasuryWorkflowException(ENTITY, "limit.currency.mismatch",
-                    "The limit of counterparty " + counterparty.getShortCode() + " is in " + counterparty.getLimitCurrencyCode()
-                            + " and deals in " + deal.getCurrencyCode() + " cannot be checked against it",
-                    counterparty.getId(), counterparty.getLimitCurrencyCode(), deal.getCurrencyCode());
+        final List<TreasuryDeal> deals = new ArrayList<>(exposedDeals(counterparty.getId(), deal.getId(), deal.getRolledFromDealId()));
+        deals.add(deal);
+        final BigDecimal inDealCurrency = deals.stream().filter(d -> Objects.equals(d.getCurrencyCode(), deal.getCurrencyCode()))
+                .map(TreasuryDeal::getExposureAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (counterparty.getExposureLimit() == null) {
+            return LimitCheck.evaluate(null, counterparty.getWarningPercent(), inDealCurrency, BigDecimal.ZERO);
         }
-        return LimitCheck.evaluate(counterparty.getExposureLimit(), counterparty.getWarningPercent(),
-                sum(exposedDeals(counterparty.getId(), deal.getId(), deal.getRolledFromDealId())), deal.getExposureAmount());
+        final Function<TreasuryDeal, Optional<BigDecimal>> converter = converter(counterparty.getLimitCurrencyCode());
+        final List<String> withoutRate = withoutRate(deals, converter);
+        if (!withoutRate.isEmpty()) {
+            throw new TreasuryWorkflowException(ENTITY, "limit.rate.missing",
+                    "The limit of counterparty " + counterparty.getShortCode() + " is in " + counterparty.getLimitCurrencyCode()
+                            + " and its exposure cannot be converted: enter a MID rate for " + String.join(", ", withoutRate),
+                    counterparty.getId(), counterparty.getLimitCurrencyCode(), String.join(", ", withoutRate));
+        }
+        return LimitCheck
+                .evaluate(counterparty.getExposureLimit(), counterparty.getWarningPercent(), sum(deals, converter), BigDecimal.ZERO)
+                .inDealCurrency(inDealCurrency);
+    }
+
+    /** The currency of the limit; without one that of the deals, or the base currency when they are in several. */
+    private String exposureCurrency(final TreasuryCounterparty counterparty, final List<TreasuryDeal> deals) {
+        if (counterparty.getExposureLimit() != null) {
+            return counterparty.getLimitCurrencyCode();
+        }
+        final List<String> currencies = deals.stream().map(TreasuryDeal::getCurrencyCode).distinct().toList();
+        return currencies.size() == 1 ? currencies.getFirst() : this.fxRateService.baseCurrency();
+    }
+
+    /**
+     * Converts what a deal adds to the currency, at the MID rates in effect on the business date; empty without a rate.
+     */
+    private Function<TreasuryDeal, Optional<BigDecimal>> converter(final String currency) {
+        final Map<String, Optional<BigDecimal>> rates = new HashMap<>();
+        return deal -> {
+            if (currency.equals(deal.getCurrencyCode())) {
+                return Optional.of(deal.getExposureAmount());
+            }
+            return rates
+                    .computeIfAbsent(deal.getCurrencyCode(),
+                            from -> this.fxRateService.crossMid(from, currency, DateUtils.getBusinessLocalDate()))
+                    .map(rate -> deal.getExposureAmount().multiply(rate).setScale(this.referenceDataLookup.decimalPlaces(currency),
+                            RoundingMode.HALF_UP));
+        };
+    }
+
+    /** The currencies that lack a rate: of the deals that cannot be converted. */
+    private static List<String> withoutRate(final List<TreasuryDeal> deals, final Function<TreasuryDeal, Optional<BigDecimal>> converter) {
+        return deals.stream().filter(deal -> converter.apply(deal).isEmpty()).map(TreasuryDeal::getCurrencyCode).distinct().sorted()
+                .toList();
     }
 
     /**
@@ -167,8 +226,8 @@ public class TreasuryCounterpartyService {
                 .filter(deal -> deal.getExposureAmount() != null && deal.getExposureAmount().signum() > 0).toList();
     }
 
-    private static BigDecimal sum(final List<TreasuryDeal> deals) {
-        return deals.stream().map(TreasuryDeal::getExposureAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    private static BigDecimal sum(final List<TreasuryDeal> deals, final Function<TreasuryDeal, Optional<BigDecimal>> converter) {
+        return deals.stream().map(converter).flatMap(Optional::stream).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     TreasuryCounterparty find(final Long counterpartyId) {

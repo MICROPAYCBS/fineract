@@ -59,11 +59,17 @@ public class CounterpartyExposureLimitEvaluator implements LimitEvaluator {
             final TreasuryExposureData exposure = this.counterpartyService.exposure(counterparty.getId());
             final BigDecimal amount = exposure.deals().stream().filter(d -> context.currencyCode().equals(d.currencyCode()))
                     .map(TreasuryExposureData.DealExposure::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-            final LimitCheck.Result result = LimitCheck.evaluate(counterparty.getExposureLimit(), counterparty.getWarningPercent(),
-                    exposure.exposure(), BigDecimal.ZERO);
+            final boolean complete = exposure.currenciesWithoutRate().isEmpty();
+            final LimitCheck.Result result = complete
+                    ? LimitCheck.evaluate(counterparty.getExposureLimit(), counterparty.getWarningPercent(), exposure.exposure(),
+                            BigDecimal.ZERO)
+                    : LimitCheck.evaluateKnownPart(counterparty.getExposureLimit(), counterparty.getWarningPercent(), exposure.exposure());
             final Observation observation = observe(limit, counterparty, context.currencyCode(), result, amount, "COUNTERPARTY",
                     counterparty.getId(),
-                    "Exposure " + LimitSubjects.amount(exposure.exposure()) + " over " + exposure.deals().size() + " deals"
+                    "Exposure " + LimitSubjects.amount(exposure.exposure()) + " " + exposure.exposureCurrencyCode() + " over "
+                            + exposure.deals().size() + " deals"
+                            + (complete ? ""
+                                    : ", without those in " + String.join(", ", exposure.currenciesWithoutRate()) + " (no MID rate)")
                             + (counterparty.getExposureLimit() == null ? ""
                                     : ", limit " + LimitSubjects.amount(counterparty.getExposureLimit()) + " "
                                             + counterparty.getLimitCurrencyCode()));

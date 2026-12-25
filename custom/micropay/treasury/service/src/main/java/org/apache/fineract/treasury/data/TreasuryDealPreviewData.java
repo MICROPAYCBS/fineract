@@ -31,10 +31,10 @@ public record TreasuryDealPreviewData(String currencyCode, Long officeId, String
 
     /**
      * The counterparty limit check of an asset deal (null for a liability): OK, WARNING or EXCEEDED, with the exposure
-     * after the deal; referralAllowed says whether a deal above the limit would be held for an over-limit approval
-     * rather than refused.
+     * after the deal, in the currency of the limit (exposureCurrencyCode; the deal's without a limit); referralAllowed
+     * says whether a deal above the limit would be held for an over-limit approval rather than refused.
      */
-    public record Limit(String outcome, BigDecimal exposureAfter, BigDecimal utilisation, BigDecimal available, BigDecimal exposureLimit,
-            BigDecimal warningPercent, boolean referralAllowed) {
+    public record Limit(String outcome, String exposureCurrencyCode, BigDecimal exposureAfter, BigDecimal utilisation, BigDecimal available,
+            BigDecimal exposureLimit, BigDecimal warningPercent, boolean referralAllowed) {
     }
 }

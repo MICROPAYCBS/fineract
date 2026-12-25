@@ -31,20 +31,36 @@ public final class LimitCheck {
     /**
      * @param utilisation
      *            exposure after the deal as a percentage of the limit, 2 decimals; {@code null} without a limit
+     * @param exposureInDealCurrency
+     *            the part of the exposure after the deal that is in the currency of the deal itself, not converted
      */
-    public record Result(Outcome outcome, BigDecimal exposureAfter, BigDecimal utilisation, BigDecimal available) {
+    public record Result(Outcome outcome, BigDecimal exposureAfter, BigDecimal utilisation, BigDecimal available,
+            BigDecimal exposureInDealCurrency) {
+
+        public Result inDealCurrency(final BigDecimal exposure) {
+            return new Result(this.outcome, this.exposureAfter, this.utilisation, this.available, exposure);
+        }
+    }
+
+    /**
+     * The limit against an exposure of which some deals could not be converted. What is known may already be above the
+     * limit; otherwise neither the utilisation nor what is available can be told.
+     */
+    public static Result evaluateKnownPart(final BigDecimal limit, final BigDecimal warningPercent, final BigDecimal knownExposure) {
+        final Result result = evaluate(limit, warningPercent, knownExposure, BigDecimal.ZERO);
+        return result.outcome() == Outcome.EXCEEDED ? result : new Result(Outcome.OK, knownExposure, null, null, knownExposure);
     }
 
     public static Result evaluate(final BigDecimal limit, final BigDecimal warningPercent, final BigDecimal currentExposure,
             final BigDecimal dealAmount) {
         final BigDecimal after = currentExposure.add(dealAmount);
         if (limit == null) {
-            return new Result(Outcome.OK, after, null, null);
+            return new Result(Outcome.OK, after, null, null, after);
         }
         final BigDecimal utilisation = limit.signum() == 0 ? (after.signum() > 0 ? BigDecimal.valueOf(100_000) : BigDecimal.ZERO)
                 : after.multiply(BigDecimal.valueOf(100)).divide(limit, 2, RoundingMode.HALF_UP);
         final Outcome outcome = after.compareTo(limit) > 0 ? Outcome.EXCEEDED
                 : utilisation.compareTo(warningPercent) >= 0 ? Outcome.WARNING : Outcome.OK;
-        return new Result(outcome, after, utilisation, limit.subtract(after));
+        return new Result(outcome, after, utilisation, limit.subtract(after), after);
     }
 }

@@ -11,6 +11,7 @@ package org.apache.fineract.integrationtests.treasury;
 
 import static org.apache.fineract.client.feign.util.FeignCalls.fail;
 
+import com.google.gson.JsonParser;
 import com.micropay.fineract.integrationtests.MicropayCurrencyHelper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -32,6 +33,7 @@ import org.apache.fineract.client.models.PutRolesRoleIdPermissionsRequest;
 import org.apache.fineract.client.models.SingleDebitOrCreditEntryCommand;
 import org.apache.fineract.client.models.TreasuryAccountRequest;
 import org.apache.fineract.client.models.TreasuryDealData;
+import org.apache.fineract.client.models.TreasuryExposureData;
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
@@ -131,6 +133,46 @@ public class TreasuryDealIntegrationTest extends FeignIntegrationTest {
                 () -> deals().captureDeal(deal(type, counterparty, account, today, "1").dayCount("ACT_364")));
         assertThat(wrongDayCount.getStatus()).isEqualTo(400);
         assertThat(wrongDayCount.getResponseBody()).contains("dayCount");
+    }
+
+    /** EUR has no rate until the test enters one, which it cancels at the end. */
+    @Test
+    void aDealIsConvertedToTheCurrencyOfTheLimit() {
+        MicropayCurrencyHelper.ensureSelected("EUR", "UGX");
+        final long gl = this.glAccounts.createAssetAccount("TRS_DEAL_EUR").getAccountID();
+        final long incomeGl = this.glAccounts.createIncomeAccount("TRS_DEAL_EUR_INC").getAccountID();
+        final long account = ok(() -> accounts().createAccount(new TreasuryAccountRequest().code(code("TRS_")).name("Euro")
+                .accountType("BANK").glAccountId(gl).officeId(HEAD_OFFICE).currencyCode("EUR"))).getResourceId();
+        final long counterparty = ok(() -> deals().createCounterparty(new PostTreasuryCounterpartiesRequest().name("Euro Bank")
+                .shortCode(code("CP")).counterpartyType("BANK").exposureLimit(new BigDecimal("5000000")).limitCurrencyCode("UGX")))
+                .getResourceId();
+        final long type = ok(() -> deals().createDealType(
+                new PostTreasuryDealTypesRequest().code(code("MM")).name("Placement").instrumentKind("MONEY_MARKET_PLACEMENT")
+                        .principalGlAccountId(gl).interestReceivableGlAccountId(gl).interestIncomeGlAccountId(incomeGl)))
+                .getResourceId();
+        final LocalDate today = Utils.getLocalDateOfTenant();
+        assertThat(fail(() -> deals().captureDeal(deal(type, counterparty, account, today, "1000"))).getResponseBody())
+                .contains("limit.rate.missing", "EUR");
+
+        final String rate = FeignRawHttpHelper.post("/treasury/fx-rates",
+                "{\"quoteCurrency\": \"EUR\", \"rateDate\": \"" + today + "\", \"rate\": 4000}");
+        try {
+            final CommandProcessingResult captured = ok(() -> deals().captureDeal(deal(type, counterparty, account, today, "1000")));
+            assertThat(String.valueOf(captured.getChanges().get("warning"))).contains("80.00%");
+            ok(() -> userWith("APPROVE_TREASURYDEAL").create(TreasuryDealsApi.class).actOnDeal(captured.getResourceId(), "approve",
+                    new PostTreasuryDealsDealIdRequest()));
+
+            final TreasuryExposureData exposure = ok(() -> deals().retrieveExposure(counterparty));
+            assertThat(exposure.getExposure()).isEqualByComparingTo("4000000");
+            assertThat(exposure.getExposureCurrencyCode()).isEqualTo("UGX");
+            assertThat(exposure.getDeals().getFirst().getAmount()).isEqualByComparingTo("1000");
+            assertThat(fail(() -> deals().captureDeal(deal(type, counterparty, account, today, "251"))).getResponseBody())
+                    .contains("limit.exceeded", "5004000", "UGX");
+        } finally {
+            final long rateId = JsonParser.parseString(rate).getAsJsonObject().get("resourceId").getAsLong();
+            FeignRawHttpHelper.post("/treasury/fx-rates/" + rateId + "?command=cancel", "{}");
+        }
+        assertThat(ok(() -> deals().retrieveExposure(counterparty)).getLimitStatus()).isEqualTo("RATE_MISSING");
     }
 
     private static PostTreasuryDealsRequest deal(final long type, final long counterparty, final long account, final LocalDate today,

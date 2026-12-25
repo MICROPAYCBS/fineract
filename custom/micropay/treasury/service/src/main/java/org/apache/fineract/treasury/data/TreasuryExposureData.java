@@ -17,11 +17,20 @@ import java.util.List;
  * A counterparty's exposure: the asset deals approved, confirmed or settled with it. {@code utilisation} is the
  * exposure as a percentage of the limit, {@code available} the limit less the exposure; both {@code null} without a
  * limit.
+ *
+ * @param exposureCurrencyCode
+ *            the currency of {@code exposure}: that of the limit, else that of the deals, or the base currency when
+ *            they are in several
+ * @param currenciesWithoutRate
+ *            currencies of deals left out of {@code exposure} because they have no MID rate; {@code limitStatus} is
+ *            then RATE_MISSING, unless the other deals are above the limit already
  */
 public record TreasuryExposureData(Long counterpartyId, String shortCode, String name, String limitCurrencyCode, BigDecimal exposureLimit,
-        BigDecimal warningPercent, BigDecimal exposure, BigDecimal utilisation, BigDecimal available, String limitStatus,
-        List<DealExposure> deals) {
+        BigDecimal warningPercent, String exposureCurrencyCode, BigDecimal exposure, BigDecimal utilisation, BigDecimal available,
+        String limitStatus, List<String> currenciesWithoutRate, List<DealExposure> deals) {
 
-    public record DealExposure(Long dealId, String status, String currencyCode, BigDecimal amount, LocalDate maturityDate) {
+    /** A deal in its own currency, and converted to {@code exposureCurrencyCode} (null without a rate). */
+    public record DealExposure(Long dealId, String status, String currencyCode, BigDecimal amount, BigDecimal convertedAmount,
+            LocalDate maturityDate) {
     }
 }

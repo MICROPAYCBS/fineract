@@ -219,7 +219,7 @@ A statement turns `RECONCILED` when none of its lines is unmatched, and back to 
 
 Types: `BANK`, `DFI`, `CENTRAL_BANK`, `MOBILE_NETWORK_OPERATOR`, `GOVERNMENT`, `OTHER`. `ratingCodeValueId` may point at a value of code `TreasuryCounterpartyRating` (installed empty). Without `exposureLimit` there is no limit. A counterparty with open deals cannot be closed.
 
-`GET /v1/treasury/counterparties/{id}/exposure` gives the exposure, utilisation (% of the limit), what is still available, and the deals counted.
+`GET /v1/treasury/counterparties/{id}/exposure` gives the exposure, utilisation (% of the limit), what is still available, and the deals counted, each in its own currency and converted (`convertedAmount`). The exposure is in the currency of the limit (`exposureCurrencyCode`); without a limit in that of the deals, or the base currency when they are in several. Deals in a currency without a `MID` rate are left out and their currencies listed in `currenciesWithoutRate`; `limitStatus` is then `RATE_MISSING`, unless the rest is above the limit already.
 
 ### Deal types
 
@@ -283,7 +283,7 @@ Under maker-checker a step is credited to its maker. After settlement a deal end
 
 ### Counterparty limits
 
-At capture, at every edit and again at approval, an asset deal is checked against its counterparty's limit. The exposure is the sum of what the counterparty's other approved, confirmed and settled asset deals add (principal, or face value for bills and bonds) plus the new deal. Borrowings from the counterparty and balances in treasury accounts held with it are not counted. At or above `warningPercent` the response carries a `warning` and the deal's history a `LIMIT_WARNING`. Above the limit the deal is refused, unless the currency's `allowLimitReferral` setting is on: then it is captured with `limitExceeded` and a `LIMIT_EXCEEDED` event, and its approver needs `APPROVE_TREASURYDEAL_OVERLIMIT`. A limit in another currency than the deal is refused until FX rates are available.
+At capture, at every edit and again at approval, an asset deal is checked against its counterparty's limit. The exposure is the sum of what the counterparty's other approved, confirmed and settled asset deals add (principal, or face value for bills and bonds) plus the new deal. Borrowings from the counterparty and balances in treasury accounts held with it are not counted. At or above `warningPercent` the response carries a `warning` and the deal's history a `LIMIT_WARNING`. Above the limit the deal is refused, unless the currency's `allowLimitReferral` setting is on: then it is captured with `limitExceeded` and a `LIMIT_EXCEEDED` event, and its approver needs `APPROVE_TREASURYDEAL_OVERLIMIT`. Deals in another currency than the limit are converted to it at the latest `MID` rates (through the base currency); while a currency has no rate, a deal that needs it is refused (`limit.rate.missing`). Without a limit no rate is needed.
 
 ### Accrual, cash flows and maturity
 
@@ -500,7 +500,7 @@ What is observed:
 - ratios and gaps are read back from the stored runs, so they evaluate the same afterwards;
 - deposits are the current balances of active savings, fixed and recurring deposit accounts per client or group, as the ladder reads them (related parties are not grouped);
 - borrowings are the principal outstanding of settled liability deals valued on or before the as-of date, per counterparty;
-- counterparty exposure is today's, over the asset deals approved, confirmed or settled: with `useOwnLevels` the level is the capture check's outcome (`WARNING`, or `HARD` when `EXCEEDED`), so the deal check and the evaluation agree;
+- counterparty exposure is today's, over the asset deals approved, confirmed or settled; own levels and `PERCENT` compare all of it, converted, in the evaluation of the limit's currency, and `AMOUNT` only the deals in the evaluated currency; when a deal cannot be converted there is no value and an open breach stays as it is: with `useOwnLevels` the level is the capture check's outcome (`WARNING`, or `HARD` when `EXCEEDED`), so the deal check and the evaluation agree;
 - account balances are the GL balances on the as-of date, as the position snapshot reads them. With `useOwnLevels` below the minimum or above the maximum is a `HARD` breach. The position snapshot job still stores its level status and logs; only the limit writes account breaches, so nothing is alerted twice.
 
 ### The breach log

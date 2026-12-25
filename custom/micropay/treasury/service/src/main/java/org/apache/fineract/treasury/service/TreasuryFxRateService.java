@@ -11,6 +11,8 @@ package org.apache.fineract.treasury.service;
 
 import static org.apache.fineract.treasury.api.TreasuryApiConstants.MODULE_ENABLED_PROPERTY;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -136,6 +138,25 @@ public class TreasuryFxRateService {
     /** The MID rate in effect on the date, however old. */
     public Optional<FxRates.Rate> mid(final String quoteCurrency, final LocalDate date) {
         return FxRates.latest(rates(quoteCurrency), FxRateType.MID, date);
+    }
+
+    public String baseCurrency() {
+        return this.fxConfig.baseCurrency();
+    }
+
+    /**
+     * What one unit of a currency is worth in another, through the base currency at the MID rates in effect on the
+     * date, however old; empty when either has no rate.
+     */
+    public Optional<BigDecimal> crossMid(final String from, final String to, final LocalDate date) {
+        if (from.equals(to)) {
+            return Optional.of(BigDecimal.ONE);
+        }
+        return inBase(from, date).flatMap(fromRate -> inBase(to, date).map(toRate -> fromRate.divide(toRate, MathContext.DECIMAL128)));
+    }
+
+    private Optional<BigDecimal> inBase(final String currency, final LocalDate date) {
+        return currency.equals(baseCurrency()) ? Optional.of(BigDecimal.ONE) : mid(currency, date).map(FxRates.Rate::rate);
     }
 
     /** The closing MID rate for revaluation: refused when there is none or it is older than the maximum age. */

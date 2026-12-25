@@ -23,6 +23,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.treasury.deal.LimitCheck;
@@ -49,6 +51,7 @@ import org.apache.fineract.treasury.limits.LimitEvaluator;
 import org.apache.fineract.treasury.limits.LimitMetric;
 import org.apache.fineract.treasury.limits.LimitScopeType;
 import org.apache.fineract.treasury.limits.LimitStatus;
+import org.apache.fineract.treasury.limits.LimitUnit;
 import org.apache.fineract.treasury.limits.Observation;
 import org.apache.fineract.treasury.liquidity.RunType;
 import org.apache.fineract.useradministration.domain.AppUserRepositoryWrapper;
@@ -134,6 +137,14 @@ public class TreasuryLimitEngine {
             List<Long> breachIds) {
 
         static final Summary NONE = new Summary(null, 0, 0, 0, 0, 0, 0, List.of());
+
+        /** Both together, with the id of the later evaluation that stored something. */
+        Summary and(final Summary other) {
+            return new Summary(other.evaluationId == null ? this.evaluationId : other.evaluationId, this.limits + other.limits,
+                    this.created + other.created, this.escalated + other.escalated, this.repeated + other.repeated,
+                    this.cleared + other.cleared, this.notified + other.notified,
+                    Stream.concat(this.breachIds.stream(), other.breachIds.stream()).toList());
+        }
     }
 
     // ---------- evaluations ----------
@@ -279,11 +290,29 @@ public class TreasuryLimitEngine {
         return captureCheck(counterparty, deal, result, userId, true);
     }
 
+    /**
+     * Limits on an amount are checked in the deal's currency, those against the counterparty's own exposure limit in
+     * the currency of that limit, as the evaluation of each currency does.
+     */
     private Summary captureCheck(final TreasuryCounterparty counterparty, final TreasuryDeal deal, final LimitCheck.Result result,
             final Long userId, final boolean refused) {
-        final EvaluationContext context = new EvaluationContext(DateUtils.getBusinessLocalDate(), deal.getCurrencyCode(), null, null, null,
-                this.referenceDataLookup.decimalPlaces(deal.getCurrencyCode()));
-        final List<TreasuryLimit> limits = applicable(context, EnumSet.of(LimitMetric.COUNTERPARTY_EXPOSURE)).stream()
+        if (counterparty.getExposureLimit() == null || deal.getCurrencyCode().equals(counterparty.getLimitCurrencyCode())) {
+            return captureCheck(counterparty, deal, result, userId, refused, deal.getCurrencyCode(), limit -> true);
+        }
+        return captureCheck(counterparty, deal, result, userId, refused, deal.getCurrencyCode(), TreasuryLimitEngine::isOnAmount)
+                .and(captureCheck(counterparty, deal, result, userId, refused, counterparty.getLimitCurrencyCode(),
+                        limit -> !isOnAmount(limit)));
+    }
+
+    private static boolean isOnAmount(final TreasuryLimit limit) {
+        return !limit.isUseOwnLevels() && limit.getUnit() == LimitUnit.AMOUNT;
+    }
+
+    private Summary captureCheck(final TreasuryCounterparty counterparty, final TreasuryDeal deal, final LimitCheck.Result result,
+            final Long userId, final boolean refused, final String currency, final Predicate<TreasuryLimit> included) {
+        final EvaluationContext context = new EvaluationContext(DateUtils.getBusinessLocalDate(), currency, null, null, null,
+                this.referenceDataLookup.decimalPlaces(currency));
+        final List<TreasuryLimit> limits = applicable(context, EnumSet.of(LimitMetric.COUNTERPARTY_EXPOSURE)).stream().filter(included)
                 .filter(l -> l.getScopeType() != LimitScopeType.COUNTERPARTY || counterparty.getId().equals(l.getScopeId())).toList();
         if (limits.isEmpty()) {
             return Summary.NONE;
@@ -294,13 +323,13 @@ public class TreasuryLimitEngine {
                 + (deal.getId() == null ? "a deal being captured" : "deal " + deal.getId()) + " of "
                 + deal.getExposureAmount().stripTrailingZeros().toPlainString() + " " + deal.getCurrencyCode() + " takes the exposure to "
                 + result.exposureAfter().stripTrailingZeros().toPlainString()
-                + (counterparty.getExposureLimit() == null ? ""
+                + (counterparty.getExposureLimit() == null ? " " + deal.getCurrencyCode()
                         : " against a limit of " + counterparty.getExposureLimit().stripTrailingZeros().toPlainString() + " "
                                 + counterparty.getLimitCurrencyCode());
         final Tally tally = new Tally();
         for (final TreasuryLimit limit : limits) {
             final Observation observation = CounterpartyExposureLimitEvaluator.observe(limit, counterparty, context.currencyCode(), result,
-                    result.exposureAfter(), sourceType, deal.getId(), detail);
+                    result.exposureInDealCurrency(), sourceType, deal.getId(), detail);
             if (observation != null) {
                 record(limit, context, observation, evaluation, tally, userId);
             }

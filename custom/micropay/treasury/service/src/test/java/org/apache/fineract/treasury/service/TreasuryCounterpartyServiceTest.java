@@ -34,7 +34,7 @@ class TreasuryCounterpartyServiceTest {
     private final TreasuryCounterpartyRepository counterpartyRepository = mock(TreasuryCounterpartyRepository.class);
     private final TreasuryDealRepository dealRepository = mock(TreasuryDealRepository.class);
     private final TreasuryCounterpartyService service = new TreasuryCounterpartyService(null, this.counterpartyRepository,
-            this.dealRepository, mock(TreasuryReferenceDataLookup.class), mock(JdbcTemplate.class));
+            this.dealRepository, mock(TreasuryReferenceDataLookup.class), mock(JdbcTemplate.class), mock(TreasuryFxRateService.class));
     private final TreasuryCounterparty counterparty = new TreasuryCounterparty();
 
     @BeforeEach

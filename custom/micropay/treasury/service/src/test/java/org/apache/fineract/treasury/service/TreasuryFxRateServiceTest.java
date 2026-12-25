@@ -12,9 +12,11 @@ package org.apache.fineract.treasury.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +32,9 @@ import org.apache.fineract.treasury.data.TreasuryFxRateData;
 import org.apache.fineract.treasury.domain.TreasuryFxRate;
 import org.apache.fineract.treasury.domain.TreasuryFxRateRepository;
 import org.apache.fineract.treasury.exception.TreasuryWorkflowException;
+import org.apache.fineract.treasury.fx.FxRateSource;
 import org.apache.fineract.treasury.fx.FxRateStatus;
+import org.apache.fineract.treasury.fx.FxRateType;
 import org.apache.fineract.treasury.serialization.TreasuryFxDataValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -165,5 +169,29 @@ class TreasuryFxRateServiceTest {
     private static void assertRefused(final String code, final org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
         assertThatThrownBy(action).isInstanceOfSatisfying(TreasuryWorkflowException.class,
                 e -> assertThat(e.getGlobalisationMessageCode()).isEqualTo("error.msg.treasury.fx.rate." + code));
+    }
+
+    @Test
+    void oneCurrencyIsWorthAnotherThroughTheBaseCurrency() {
+        when(this.repository.findByBaseCurrencyAndQuoteCurrencyAndStatusOrderByRateDateAscIdAsc(eq("UGX"), any(), eq(FxRateStatus.ACTIVE)))
+                .thenAnswer(call -> "USD".equals(call.getArgument(1)) ? List.of(mid("3700", 30), mid("9999", -1))
+                        : "KES".equals(call.getArgument(1)) ? List.of(mid("37", 0)) : List.of());
+
+        assertThat(this.service.crossMid("USD", "UGX", TODAY).orElseThrow()).as("however old").isEqualByComparingTo("3700");
+        assertThat(this.service.crossMid("USD", "KES", TODAY).orElseThrow()).isEqualByComparingTo("100");
+        assertThat(this.service.crossMid("KES", "USD", TODAY).orElseThrow()).isEqualByComparingTo("0.01");
+        assertThat(this.service.crossMid("EUR", "EUR", TODAY).orElseThrow()).as("needs no rate").isEqualByComparingTo("1");
+        assertThat(this.service.crossMid("EUR", "UGX", TODAY)).isEmpty();
+        assertThat(this.service.crossMid("UGX", "EUR", TODAY)).isEmpty();
+    }
+
+    private static TreasuryFxRate mid(final String value, final int daysAgo) {
+        final TreasuryFxRate rate = new TreasuryFxRate();
+        rate.setId(1L);
+        rate.setRateDate(TODAY.minusDays(daysAgo));
+        rate.setRateType(FxRateType.MID);
+        rate.setSource(FxRateSource.BOU);
+        rate.setRate(new BigDecimal(value));
+        return rate;
     }
 }

@@ -307,6 +307,41 @@ class TreasuryLimitEngineTest {
         assertEquals(70L, breach.getSourceId());
     }
 
+    @Test
+    void aDealInAnotherCurrencyIsCheckedAgainstTheLimitInTheCurrencyOfTheLimit() {
+        final TreasuryLimit ownLevels = own(11L, LimitMetric.COUNTERPARTY_EXPOSURE);
+        ownLevels.setCurrencyCode("UGX");
+        final TreasuryLimit dollars = limit(12L, LimitMetric.COUNTERPARTY_EXPOSURE, LimitComparison.MAX, null, "200", LimitUnit.AMOUNT);
+        dollars.setCurrencyCode("USD");
+        final TreasuryLimit shillings = limit(13L, LimitMetric.COUNTERPARTY_EXPOSURE, LimitComparison.MAX, null, "1", LimitUnit.AMOUNT);
+        shillings.setCurrencyCode("UGX");
+        when(this.limits.findByStatusOrderByCodeAsc(LimitStatus.ACTIVE)).thenReturn(List.of(ownLevels, dollars, shillings));
+        final TreasuryCounterparty bank = new TreasuryCounterparty();
+        bank.setId(5L);
+        bank.setShortCode("B5");
+        bank.setExposureLimit(new BigDecimal("1000000"));
+        bank.setLimitCurrencyCode("UGX");
+        bank.setWarningPercent(BigDecimal.valueOf(80));
+        final TreasuryDeal deal = new TreasuryDeal();
+        deal.setCurrencyCode("USD");
+        deal.setExposureAmount(new BigDecimal("250"));
+        final LimitCheck.Result result = LimitCheck
+                .evaluate(bank.getExposureLimit(), bank.getWarningPercent(), BigDecimal.ZERO, new BigDecimal("925000"))
+                .inDealCurrency(new BigDecimal("250"));
+
+        final TreasuryLimitEngine.Summary summary = this.engine.dealChecked(bank, deal, result, 7L);
+
+        assertEquals(2, summary.limits(), "the limit on an amount of shillings does not count dollars");
+        assertEquals(2, summary.created());
+        assertEquals(2, summary.breachIds().size());
+        assertEquals(List.of("USD", "UGX"), this.stored.stream().map(TreasuryBreach::getCurrencyCode).toList());
+        assertEquals(new BigDecimal("250"), this.stored.getFirst().getObservedValue());
+        assertEquals(LimitLevel.WARNING, this.stored.getLast().getLevel());
+        assertEquals(new BigDecimal("92.50"), this.stored.getLast().getObservedValue());
+        assertTrue(this.stored.getLast().getDetail().contains("of 250 USD takes the exposure to 925000 against a limit of 1000000 UGX"),
+                this.stored.getLast().getDetail());
+    }
+
     private TreasuryLimitEngine.Summary observe(final String observed) {
         this.value.set(observed == null ? null : new BigDecimal(observed));
         final EvaluationContext context = new EvaluationContext(AS_OF, "UGX", null, null, run(13L, RunType.RATIOS, null), 2);

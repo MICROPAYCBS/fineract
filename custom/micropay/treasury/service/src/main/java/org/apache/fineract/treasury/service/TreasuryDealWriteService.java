@@ -144,8 +144,8 @@ public class TreasuryDealWriteService {
         if (deal.getExposureAmount() != null && deal.getExposureAmount().signum() != 0) {
             final TreasuryCounterparty counterparty = this.counterpartyService.find(deal.getCounterpartyId());
             final LimitCheck.Result result = this.counterpartyService.check(counterparty, deal);
-            limit = new TreasuryDealPreviewData.Limit(result.outcome().name(), result.exposureAfter(), result.utilisation(),
-                    result.available(), counterparty.getExposureLimit(), counterparty.getWarningPercent(),
+            limit = new TreasuryDealPreviewData.Limit(result.outcome().name(), exposureCurrency(counterparty, deal), result.exposureAfter(),
+                    result.utilisation(), result.available(), counterparty.getExposureLimit(), counterparty.getWarningPercent(),
                     this.settingService.settingsFor(deal.getCurrencyCode()).isAllowLimitReferral());
         }
         return new TreasuryDealPreviewData(deal.getCurrencyCode(), deal.getOfficeId(),
@@ -461,8 +461,8 @@ public class TreasuryDealWriteService {
                     recordRefusal(counterparty, deal, result, userId);
                     throw new TreasuryWorkflowException(ENTITY, "limit.exceeded",
                             "The deal would take counterparty " + counterparty.getShortCode() + " to "
-                                    + result.exposureAfter().toPlainString() + " " + deal.getCurrencyCode() + ", above its limit of "
-                                    + counterparty.getExposureLimit().toPlainString(),
+                                    + result.exposureAfter().toPlainString() + " " + exposureCurrency(counterparty, deal)
+                                    + ", above its limit of " + counterparty.getExposureLimit().toPlainString(),
                             counterparty.getId(), result.exposureAfter(), counterparty.getExposureLimit());
                 }
                 deal.setLimitExceeded(true);
@@ -485,14 +485,22 @@ public class TreasuryDealWriteService {
         if (result == null) {
             return;
         }
-        this.limitEngine.dealChecked(this.counterpartyService.find(deal.getCounterpartyId()), deal, result, userId);
+        final TreasuryCounterparty counterparty = this.counterpartyService.find(deal.getCounterpartyId());
+        this.limitEngine.dealChecked(counterparty, deal, result, userId);
         if (result.outcome() == LimitCheck.Outcome.OK) {
             return;
         }
         event(deal,
                 result.outcome() == LimitCheck.Outcome.EXCEEDED ? TreasuryDealEventType.LIMIT_EXCEEDED
                         : TreasuryDealEventType.LIMIT_WARNING,
-                userId, "Limit utilisation " + result.utilisation() + "%, exposure " + result.exposureAfter().toPlainString(), null);
+                userId, "Limit utilisation " + result.utilisation() + "%, exposure " + result.exposureAfter().toPlainString() + " "
+                        + exposureCurrency(counterparty, deal),
+                null);
+    }
+
+    /** The currency a limit check adds up in. */
+    private static String exposureCurrency(final TreasuryCounterparty counterparty, final TreasuryDeal deal) {
+        return counterparty.getExposureLimit() == null ? deal.getCurrencyCode() : counterparty.getLimitCurrencyCode();
     }
 
     private void recordRefusal(final TreasuryCounterparty counterparty, final TreasuryDeal deal, final LimitCheck.Result result,

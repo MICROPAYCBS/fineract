@@ -25,8 +25,10 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.treasury.data.TreasuryCounterpartyData;
 import org.apache.fineract.treasury.data.TreasuryExposureData;
 import org.apache.fineract.treasury.deal.DealStatus;
@@ -37,7 +39,9 @@ import org.apache.fineract.treasury.domain.TreasuryCounterpartyStatus;
 import org.apache.fineract.treasury.domain.TreasuryCounterpartyType;
 import org.apache.fineract.treasury.domain.TreasuryDeal;
 import org.apache.fineract.treasury.domain.TreasuryDealRepository;
+import org.apache.fineract.treasury.limits.LimitFixtures;
 import org.apache.fineract.treasury.serialization.TreasuryDealDataValidator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -53,13 +57,19 @@ class TreasuryCounterpartyWriteTest {
     private final TreasuryDealRepository deals = mock(TreasuryDealRepository.class);
     private final TreasuryReferenceDataLookup lookup = mock(TreasuryReferenceDataLookup.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final TreasuryFxRateService rates = mock(TreasuryFxRateService.class);
     private final TreasuryCounterpartyService service = new TreasuryCounterpartyService(new TreasuryDealDataValidator(new FromJsonHelper()),
-            this.repository, this.deals, this.lookup, this.jdbc);
+            this.repository, this.deals, this.lookup, this.jdbc, this.rates);
     private List<TreasuryCounterparty> stored;
 
     @BeforeEach
     void setUp() {
+        StoredEntities.setTenant();
         this.stored = StoredEntities.keep(this.repository);
+        when(this.rates.baseCurrency()).thenReturn("UGX");
+        when(this.rates.crossMid(anyString(), anyString(), eq(LimitFixtures.AS_OF))).thenReturn(Optional.empty());
+        when(this.rates.crossMid("USD", "UGX", LimitFixtures.AS_OF)).thenReturn(Optional.of(new BigDecimal("3700.555")));
+        when(this.lookup.decimalPlaces("UGX")).thenReturn(0);
         when(this.lookup.isOrganisationCurrency(anyString())).thenAnswer(call -> List.of("UGX", "USD").contains(call.getArgument(0)));
         when(this.jdbc.queryForObject(contains("m_code_value"), eq(Long.class), eq("TreasuryCounterpartyRating"), any(), eq(true)))
                 .thenAnswer(call -> List.of(5L, 6L).contains(call.getArgument(3)) ? 1L : 0L);
@@ -150,14 +160,86 @@ class TreasuryCounterpartyWriteTest {
         assertRefused("counterparty.not.found", () -> this.service.exposure(9L));
     }
 
-    @Test
-    void aDealIsCheckedOnlyAgainstALimitInItsCurrency() {
-        final TreasuryCounterparty bank = create(BANK);
-        final TreasuryDeal dollars = deal(8L, "USD", "10");
+    @AfterEach
+    void tearDown() {
+        ThreadLocalContextUtil.reset();
+    }
 
-        assertRefused("counterparty.limit.currency.mismatch", () -> this.service.check(bank, dollars));
-        update("{\"exposureLimit\": null}");
-        assertThat(this.service.check(bank, dollars).outcome()).isEqualTo(LimitCheck.Outcome.OK);
+    @Test
+    void dealsInOtherCurrenciesAreConvertedToThatOfTheLimit() {
+        final TreasuryCounterparty bank = create(BANK.replace(": 1000,", ": 50000,"));
+        stored(deal(1L, "USD", "10"), deal(2L, "UGX", "1000"));
+
+        final TreasuryExposureData exposure = this.service.exposure(1L);
+        assertThat(exposure.exposure()).as("10 dollars at 3700.555, in whole shillings, and 1000").isEqualByComparingTo("38006");
+        assertThat(exposure.exposureCurrencyCode()).isEqualTo("UGX");
+        assertThat(exposure.utilisation()).isEqualByComparingTo("76.01");
+        assertThat(exposure.limitStatus()).isEqualTo("OK");
+        assertThat(exposure.currenciesWithoutRate()).isEmpty();
+        assertThat(exposure.deals()).extracting(TreasuryExposureData.DealExposure::amount).containsExactly(BigDecimal.TEN,
+                new BigDecimal("1000"));
+        assertThat(exposure.deals().getFirst().convertedAmount()).isEqualByComparingTo("37006");
+
+        final LimitCheck.Result shillings = this.service.check(bank, deal(null, "UGX", "3000"));
+        assertThat(shillings.outcome()).isEqualTo(LimitCheck.Outcome.WARNING);
+        assertThat(shillings.exposureAfter()).isEqualByComparingTo("41006");
+        assertThat(shillings.exposureInDealCurrency()).isEqualByComparingTo("4000");
+        final LimitCheck.Result dollars = this.service.check(bank, deal(null, "USD", "4"));
+        assertThat(dollars.outcome()).isEqualTo(LimitCheck.Outcome.EXCEEDED);
+        assertThat(dollars.exposureAfter()).isEqualByComparingTo("52808");
+        assertThat(dollars.exposureInDealCurrency()).isEqualByComparingTo("14");
+    }
+
+    @Test
+    void aDealIsRefusedWhenTheExposureCannotBeConverted() {
+        final TreasuryCounterparty bank = create(BANK);
+        assertRefused("counterparty.limit.rate.missing", () -> this.service.check(bank, deal(null, "EUR", "1")));
+
+        stored(deal(1L, "EUR", "1"));
+        assertRefused("counterparty.limit.rate.missing", () -> this.service.check(bank, deal(null, "UGX", "1")));
+    }
+
+    @Test
+    void withoutALimitNoRateIsNeeded() {
+        final TreasuryCounterparty bank = create(BANK.replace("\"exposureLimit\": 1000, ", ""));
+        stored(deal(1L, "EUR", "5"), deal(2L, "USD", "6"));
+
+        final LimitCheck.Result result = this.service.check(bank, deal(null, "EUR", "7"));
+
+        assertThat(result.outcome()).isEqualTo(LimitCheck.Outcome.OK);
+        assertThat(result.exposureAfter()).as("the deals in euro").isEqualByComparingTo("12");
+    }
+
+    @Test
+    void anExposureThatCannotBeConvertedSaysSo() {
+        create(BANK);
+        stored(deal(1L, "EUR", "5"), deal(2L, "UGX", "600"));
+
+        TreasuryExposureData exposure = this.service.exposure(1L);
+        assertThat(exposure.currenciesWithoutRate()).containsExactly("EUR");
+        assertThat(exposure.limitStatus()).isEqualTo("RATE_MISSING");
+        assertThat(exposure.exposure()).isEqualByComparingTo("600");
+        assertThat(exposure.utilisation()).isNull();
+        assertThat(exposure.available()).isNull();
+        assertThat(exposure.deals().getFirst().convertedAmount()).isNull();
+
+        stored(deal(1L, "EUR", "5"), deal(2L, "UGX", "1001"));
+        exposure = this.service.exposure(1L);
+        assertThat(exposure.limitStatus()).as("the shillings alone are above it").isEqualTo("EXCEEDED");
+    }
+
+    @Test
+    void withoutALimitTheExposureIsInTheCurrencyOfTheDealsOrTheBaseCurrency() {
+        create(BANK.replace("\"exposureLimit\": 1000, ", ""));
+        assertThat(this.service.exposure(1L).exposureCurrencyCode()).isEqualTo("UGX");
+
+        stored(deal(1L, "EUR", "5"));
+        assertThat(this.service.exposure(1L).exposureCurrencyCode()).isEqualTo("EUR");
+        assertThat(this.service.exposure(1L).exposure()).isEqualByComparingTo("5");
+
+        stored(deal(1L, "USD", "1"), deal(2L, "UGX", "1"));
+        assertThat(this.service.exposure(1L).exposureCurrencyCode()).isEqualTo("UGX");
+        assertThat(this.service.exposure(1L).exposure()).isEqualByComparingTo("3702");
     }
 
     @Test
@@ -187,6 +269,10 @@ class TreasuryCounterpartyWriteTest {
         assertThat(exposure.exposure()).isEqualByComparingTo("400");
         assertThat(exposure.available()).isEqualByComparingTo("600");
         assertThat(exposure.deals()).extracting(TreasuryExposureData.DealExposure::dealId).containsExactly(3L);
+    }
+
+    private void stored(final TreasuryDeal... deals) {
+        when(this.deals.findByCounterpartyIdAndStatusIn(eq(1L), any())).thenReturn(List.of(deals));
     }
 
     private TreasuryCounterparty create(final String body) {
