@@ -21,6 +21,7 @@ import static org.apache.fineract.treasury.api.TreasuryApiConstants.NAME_PARAM;
 import static org.apache.fineract.treasury.api.TreasuryApiConstants.OFFICE_ID_PARAM;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,12 +31,14 @@ import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
 import org.apache.fineract.treasury.data.TreasuryAccountRequest;
+import org.apache.fineract.treasury.deal.DealStatus;
 import org.apache.fineract.treasury.domain.TreasuryAccount;
 import org.apache.fineract.treasury.domain.TreasuryAccountRepository;
 import org.apache.fineract.treasury.domain.TreasuryAccountStatus;
 import org.apache.fineract.treasury.domain.TreasuryAccountType;
 import org.apache.fineract.treasury.domain.TreasuryAgentFloatRepository;
 import org.apache.fineract.treasury.domain.TreasuryAgentFloatStatus;
+import org.apache.fineract.treasury.domain.TreasuryDealRepository;
 import org.apache.fineract.treasury.domain.TreasuryTransferRepository;
 import org.apache.fineract.treasury.domain.TreasuryTransferStatus;
 import org.apache.fineract.treasury.exception.TreasuryAccountException;
@@ -51,15 +54,19 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(value = MODULE_ENABLED_PROPERTY, havingValue = "true")
 public class TreasuryAccountWritePlatformServiceImpl implements TreasuryAccountWritePlatformService {
 
+    private static final List<DealStatus> OPEN_DEALS = Arrays.stream(DealStatus.values()).filter(DealStatus::isOpen).toList();
+
     private final TreasuryAccountDataValidator validator;
     private final TreasuryAccountRepository accountRepository;
     private final TreasuryReferenceDataLookup referenceDataLookup;
     private final TreasuryTransferRepository transferRepository;
     private final TreasuryAgentFloatRepository agentFloatRepository;
+    private final TreasuryDealRepository dealRepository;
 
     /**
-     * An account with transfers not yet received or cancelled, or with active agent floats, cannot be closed or moved
-     * to another GL account, office or currency: the pending legs were worked out against the current ones.
+     * An account with transfers not yet received or cancelled, with active agent floats, or that open deals settle
+     * through, cannot be closed or moved to another GL account, office or currency: the pending legs were worked out
+     * against the current ones, and a deal keeps the currency it was captured in.
      */
     private void requireNoOpenWork(final TreasuryAccount account, final String action) {
         final long openTransfers = this.transferRepository.countByAccountAndStatusIn(account.getId(),
@@ -75,6 +82,12 @@ public class TreasuryAccountWritePlatformServiceImpl implements TreasuryAccountW
             throw new TreasuryAccountException("active.agent.floats",
                     "Treasury account " + account.getCode() + " backs " + activeFloats + " active agent floats and cannot " + action,
                     account.getId(), activeFloats);
+        }
+        final long openDeals = this.dealRepository.countBySettlementAccountIdAndStatusIn(account.getId(), OPEN_DEALS);
+        if (openDeals > 0) {
+            throw new TreasuryAccountException("open.deals",
+                    "Treasury account " + account.getCode() + " settles " + openDeals + " open deals and cannot " + action, account.getId(),
+                    openDeals);
         }
     }
 
@@ -143,8 +156,10 @@ public class TreasuryAccountWritePlatformServiceImpl implements TreasuryAccountW
         }
         this.validator.validateBalanceRange(account.getMinBalance(), account.getMaxBalance());
         if (changes.containsKey(GL_ACCOUNT_ID_PARAM) || changes.containsKey(OFFICE_ID_PARAM) || changes.containsKey(CURRENCY_CODE_PARAM)) {
-            requireNoOpenWork(account, "have its GL account, office or currency changed");
+            // first, since the counts below write the change to the database, where an unknown GL account is a raw
+            // error
             validateReferences(account);
+            requireNoOpenWork(account, "have its GL account, office or currency changed");
         }
         if (!changes.isEmpty()) {
             this.accountRepository.saveAndFlush(account);

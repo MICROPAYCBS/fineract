@@ -53,9 +53,11 @@ import org.apache.fineract.treasury.data.TreasuryDealTypeData;
 import org.apache.fineract.treasury.deal.DayCount;
 import org.apache.fineract.treasury.deal.DealClassification;
 import org.apache.fineract.treasury.deal.DealDirection;
+import org.apache.fineract.treasury.deal.DealStatus;
 import org.apache.fineract.treasury.deal.FeeMethod;
 import org.apache.fineract.treasury.deal.InstrumentKind;
 import org.apache.fineract.treasury.deal.InterestMethod;
+import org.apache.fineract.treasury.domain.TreasuryDealRepository;
 import org.apache.fineract.treasury.domain.TreasuryDealType;
 import org.apache.fineract.treasury.domain.TreasuryDealTypeRepository;
 import org.apache.fineract.treasury.exception.TreasuryWorkflowException;
@@ -92,6 +94,7 @@ public class TreasuryDealTypeService {
 
     private final TreasuryDealDataValidator validator;
     private final TreasuryDealTypeRepository dealTypeRepository;
+    private final TreasuryDealRepository dealRepository;
     private final TreasuryReferenceDataLookup referenceDataLookup;
 
     @Transactional
@@ -119,8 +122,10 @@ public class TreasuryDealTypeService {
     @Transactional
     public CommandProcessingResult update(final Long dealTypeId, final JsonCommand command) {
         final TreasuryDealType type = find(dealTypeId);
+        final Map<String, Long> before = balanceAccounts(type);
         final Map<String, Object> changes = apply(type, this.validator.validateDealType(command.json(), false));
         validateAccounts(type);
+        requireBalanceAccountsKept(type, before);
         if (!changes.isEmpty()) {
             this.dealTypeRepository.saveAndFlush(type);
         }
@@ -135,6 +140,41 @@ public class TreasuryDealTypeService {
     @Transactional(readOnly = true)
     public TreasuryDealTypeData retrieveOne(final Long dealTypeId) {
         return TreasuryDealTypeData.from(find(dealTypeId));
+    }
+
+    /** The accounts that hold a balance while a deal is open. */
+    private static Map<String, Long> balanceAccounts(final TreasuryDealType type) {
+        final Map<String, Long> accounts = new LinkedHashMap<>();
+        accounts.put(PRINCIPAL_GL_PARAM, type.getPrincipalGlAccountId());
+        accounts.put(INTEREST_RECEIVABLE_GL_PARAM, type.getInterestReceivableGlAccountId());
+        accounts.put(INTEREST_PAYABLE_GL_PARAM, type.getInterestPayableGlAccountId());
+        accounts.put(PREMIUM_GL_PARAM, type.getPremiumGlAccountId());
+        accounts.put(DISCOUNT_GL_PARAM, type.getDiscountGlAccountId());
+        accounts.put(DEFERRED_FEE_GL_PARAM, type.getDeferredFeeGlAccountId());
+        accounts.put(FAIR_VALUE_ADJUSTMENT_GL_PARAM, type.getFairValueAdjustmentGlAccountId());
+        accounts.put(FAIR_VALUE_RESERVE_GL_PARAM, type.getFairValueReserveGlAccountId());
+        accounts.put(ECL_ALLOWANCE_GL_PARAM, type.getEclAllowanceGlAccountId());
+        return accounts;
+    }
+
+    /**
+     * What a settled deal put on an account is taken off through the deal type's account, so while the type has settled
+     * deals such an account may be added, but not replaced or removed: the balance would stay behind on the old one.
+     */
+    private void requireBalanceAccountsKept(final TreasuryDealType type, final Map<String, Long> before) {
+        final Map<String, Long> after = balanceAccounts(type);
+        final List<String> replaced = before.entrySet().stream()
+                .filter(e -> e.getValue() != null && !Objects.equals(e.getValue(), after.get(e.getKey()))).map(Map.Entry::getKey).toList();
+        if (replaced.isEmpty()) {
+            return;
+        }
+        final long settled = this.dealRepository.countByDealTypeIdAndStatusIn(type.getId(), List.of(DealStatus.SETTLED));
+        if (settled > 0) {
+            throw new TreasuryWorkflowException(
+                    ENTITY, "gl.account.in.use", "Deal type " + type.getCode() + " has " + settled
+                            + " settled deals with balances on its accounts, so " + String.join(", ", replaced) + " cannot be changed",
+                    type.getId(), settled);
+        }
     }
 
     TreasuryDealType find(final Long dealTypeId) {

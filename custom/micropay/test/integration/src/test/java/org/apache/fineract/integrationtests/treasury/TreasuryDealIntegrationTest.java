@@ -18,6 +18,7 @@ import java.util.List;
 import org.apache.fineract.client.feign.FineractFeignClient;
 import org.apache.fineract.client.feign.services.TreasuryAccountsApi;
 import org.apache.fineract.client.feign.services.TreasuryDealsApi;
+import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
 import org.apache.fineract.client.models.CommandProcessingResult;
 import org.apache.fineract.client.models.Event;
 import org.apache.fineract.client.models.JournalEntryCommand;
@@ -34,6 +35,7 @@ import org.apache.fineract.client.models.TreasuryDealData;
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignAccountHelper;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignJournalEntryHelper;
+import org.apache.fineract.integrationtests.client.feign.helpers.FeignRawHttpHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.assertj.core.api.Assertions;
@@ -104,6 +106,31 @@ public class TreasuryDealIntegrationTest extends FeignIntegrationTest {
 
         assertThat(fail(() -> deals().captureDeal(deal(type, counterparty, account, today, "200"))).getResponseBody())
                 .contains("limit.exceeded");
+
+        // the settled deal still pays into the account and holds its principal on the deal type's account
+        assertThat(fail(() -> accounts().actOnAccount(account, "close")).getResponseBody()).contains("open.deals");
+        assertThat(fail(() -> accounts().updateAccount(account, new TreasuryAccountRequest().glAccountId(fundGl))).getResponseBody())
+                .contains("open.deals");
+        assertThat(fail(() -> accounts().updateAccount(account, new TreasuryAccountRequest().glAccountId(999999999L))).getResponseBody())
+                .contains("gl.account.not.found");
+        ok(() -> accounts().updateAccount(account, new TreasuryAccountRequest().name("Deal settlement 2")));
+        // sent raw, since the client has no body for this call
+        Assertions
+                .assertThatThrownBy(
+                        () -> FeignRawHttpHelper.put("/treasury/deal-types/" + type, "{\"principalGlAccountId\": " + receivableGl + "}"))
+                .hasMessageContaining("gl.account.in.use");
+        FeignRawHttpHelper.put("/treasury/deal-types/" + type, "{\"name\": \"Placement 2\", \"eclAllowanceGlAccountId\": " + fundGl + "}");
+        assertThat(ok(() -> deals().retrieveDealType(type)).getName()).isEqualTo("Placement 2");
+
+        final long unused = createAccount(fundGl);
+        assertThat(fail(() -> accounts().updateAccount(unused, new TreasuryAccountRequest().glAccountId(999999999L))).getResponseBody())
+                .contains("gl.account.not.found");
+        ok(() -> accounts().actOnAccount(unused, "close"));
+
+        final CallFailedRuntimeException wrongDayCount = fail(
+                () -> deals().captureDeal(deal(type, counterparty, account, today, "1").dayCount("ACT_364")));
+        assertThat(wrongDayCount.getStatus()).isEqualTo(400);
+        assertThat(wrongDayCount.getResponseBody()).contains("dayCount");
     }
 
     private static PostTreasuryDealsRequest deal(final long type, final long counterparty, final long account, final LocalDate today,

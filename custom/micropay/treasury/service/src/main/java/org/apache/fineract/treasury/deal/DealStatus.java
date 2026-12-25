@@ -50,6 +50,11 @@ public enum DealStatus {
         return this == CAPTURED || this == APPROVED || this == CONFIRMED;
     }
 
+    /** Deals with cash still to move: not yet settled, or settled and not yet at their end. */
+    public boolean isOpen() {
+        return canCancel() || this == SETTLED;
+    }
+
     /** Deals that use a counterparty's limit. */
     public boolean countsTowardsExposure() {
         return this == APPROVED || this == CONFIRMED || this == SETTLED;

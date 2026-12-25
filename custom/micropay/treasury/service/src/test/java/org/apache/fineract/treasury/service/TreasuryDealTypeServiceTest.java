@@ -21,6 +21,7 @@ import java.util.Optional;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.treasury.deal.DealClassification;
 import org.apache.fineract.treasury.deal.InstrumentKind;
+import org.apache.fineract.treasury.domain.TreasuryDealRepository;
 import org.apache.fineract.treasury.domain.TreasuryDealType;
 import org.apache.fineract.treasury.domain.TreasuryDealTypeRepository;
 import org.apache.fineract.treasury.exception.TreasuryWorkflowException;
@@ -38,7 +39,7 @@ class TreasuryDealTypeServiceTest {
 
     private final TreasuryReferenceDataLookup lookup = mock(TreasuryReferenceDataLookup.class);
     private final TreasuryDealTypeService service = new TreasuryDealTypeService(new TreasuryDealDataValidator(new FromJsonHelper()),
-            mock(TreasuryDealTypeRepository.class), this.lookup);
+            mock(TreasuryDealTypeRepository.class), mock(TreasuryDealRepository.class), this.lookup);
 
     @BeforeEach
     void setUp() {

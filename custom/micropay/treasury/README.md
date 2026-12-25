@@ -121,7 +121,7 @@ Each step takes an optional body `{"transactionDate": "2026-10-16", "note": "...
 - **Across offices**: Fineract journal entries balance per office, so the receive clears cash in transit in the source office (where the send put it) and balances each office through the inter-branch clearing account: the active inter-branch GL rule for the two offices and the currency, or else the `INTER_BRANCH_RECON` financial activity account. Approving a cross-office transfer checks that one is set up.
 - **Separation of duties**: no user takes two steps in a row on one transfer (requester and approver, approver and sender, sender and receiver, last poster and reverser all differ), whatever their permissions. Every step can also go through maker-checker.
 - **Reversal** mirrors upstream journal reversal: an opposite entry for each original under a new transaction id, the original marked reversed and linked to it, both recorded in `m_treasury_posting`. It is dated on the business date (or a `transactionDate` not before the last step), not on the original date, so it never falls in a closed period. A reversed transfer drops out of `pendingIn` and the in-transit list from its reversal date.
-- An account with open transfers or active agent floats cannot be closed or moved to another GL account, office or currency.
+- An account with open transfers or active agent floats, or that open deals settle through, cannot be closed or moved to another GL account, office or currency.
 
 `GET /v1/treasury/transfers?status=SENT&accountId=3&officeId=1&fromDate=2026-10-01&toDate=2026-10-31` lists transfers (every filter optional). `GET /v1/treasury/transfers/in-transit?officeId=1` lists sent transfers not yet received, oldest first, with `daysInTransit` (business date less send date). The day-end snapshot stores `pending_in` and `pending_out` as they stood on the snapshot day.
 
@@ -239,7 +239,7 @@ A type has a default day count (`ACT_365` unless set; also `ACT_360`, `THIRTY_36
 - optional `feeIncomeGlAccountId` (income) and `feeExpenseGlAccountId` (expense); a deal with fees needs the fee expense account to settle;
 - optional, see Holdings: `fairValueAdjustmentGlAccountId` (asset), `fairValueGainGlAccountId` (income), `fairValueLossGlAccountId` (expense), `fairValueReserveGlAccountId` (equity), `impairmentExpenseGlAccountId` (expense), `eclAllowanceGlAccountId` (asset).
 
-Code and kind cannot change; `active: false` retires a type.
+Code and kind cannot change; `active: false` retires a type. While deals of the type are settled, the accounts that hold their balances (principal, interest receivable and payable, premium, discount, deferred fee, fair value adjustment and reserve, loss allowance) can be added but not replaced or removed; make a new deal type for new accounts. Income and expense accounts can change at any time.
 
 ### Deals
 

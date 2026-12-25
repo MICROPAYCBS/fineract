@@ -18,9 +18,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
-import java.sql.Date;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -81,25 +78,25 @@ class TreasuryReconciliationReadServiceTest {
             final RowMapper<Object> mapper = call.getArgument(2);
             if (sql.contains("acc_gl_journal_entry je")) {
                 this.entryQueries.add(params);
-                return rows(this.entries, mapper);
+                return StoredEntities.rows(this.entries, mapper);
             }
             if (sql.startsWith("SELECT MIN(period_from)")) {
                 final LocalDate from = this.statements.stream().map(s -> (LocalDate) s.get("period_from")).min(LocalDate::compareTo)
                         .orElse(null);
                 final Map<String, Object> row = new HashMap<>();
                 row.put("period_from", from);
-                return rows(List.of(row), mapper);
+                return StoredEntities.rows(List.of(row), mapper);
             }
             if (sql.contains("m_treasury_recon_match_item")) {
-                return rows(this.items, mapper);
+                return StoredEntities.rows(this.items, mapper);
             }
             if (sql.contains("m_treasury_recon_match m")) {
-                return rows(byId(this.matches, params), mapper);
+                return StoredEntities.rows(byId(this.matches, params), mapper);
             }
             if (sql.contains("m_treasury_statement s")) {
-                return rows(byId(this.statements, params), mapper);
+                return StoredEntities.rows(byId(this.statements, params), mapper);
             }
-            return rows(this.lines, mapper);
+            return StoredEntities.rows(this.lines, mapper);
         });
         when(this.jdbc.queryForList(anyString(), any(SqlParameterSource.class), eq(String.class))).thenReturn(List.of("Deposit"));
     }
@@ -239,39 +236,5 @@ class TreasuryReconciliationReadServiceTest {
     private static List<Map<String, Object>> byId(final List<Map<String, Object>> rows, final SqlParameterSource params) {
         final Object id = ((MapSqlParameterSource) params).getValues().get("id");
         return rows.stream().filter(r -> id == null || id.equals(r.get("id"))).toList();
-    }
-
-    private static List<Object> rows(final List<Map<String, Object>> rows, final RowMapper<Object> mapper) throws SQLException {
-        final List<Object> mapped = new ArrayList<>();
-        for (final Map<String, Object> row : rows) {
-            mapped.add(mapper.mapRow(resultSet(row), mapped.size()));
-        }
-        return mapped;
-    }
-
-    /**
-     * The columns of one row; a column read by index is the one last found by name, and {@code wasNull} answers for the
-     * last read.
-     */
-    private static ResultSet resultSet(final Map<String, Object> row) {
-        final Object[] last = { null };
-        final String[] found = { null };
-        return mock(ResultSet.class, call -> {
-            if ("wasNull".equals(call.getMethod().getName())) {
-                return last[0] == null;
-            }
-            if ("findColumn".equals(call.getMethod().getName())) {
-                found[0] = call.getArgument(0);
-                return 1;
-            }
-            final Object value = row.get(call.getArgument(0) instanceof String name ? name : found[0]);
-            last[0] = value;
-            return switch (call.getMethod().getName()) {
-                case "getLong" -> value == null ? 0L : value;
-                case "getInt" -> value == null ? 0 : value;
-                case "getDate" -> value == null ? null : Date.valueOf((LocalDate) value);
-                default -> value;
-            };
-        });
     }
 }

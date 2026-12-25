@@ -62,8 +62,7 @@ public class TreasuryCounterpartyService {
 
     static final String ENTITY = "counterparty";
     static final BigDecimal DEFAULT_WARNING_PERCENT = BigDecimal.valueOf(80);
-    private static final List<DealStatus> OPEN = Arrays.stream(DealStatus.values())
-            .filter(status -> status.canCancel() || status == DealStatus.SETTLED).toList();
+    private static final List<DealStatus> OPEN = Arrays.stream(DealStatus.values()).filter(DealStatus::isOpen).toList();
     private static final List<DealStatus> EXPOSED = Arrays.stream(DealStatus.values()).filter(DealStatus::countsTowardsExposure).toList();
 
     private final TreasuryDealDataValidator validator;

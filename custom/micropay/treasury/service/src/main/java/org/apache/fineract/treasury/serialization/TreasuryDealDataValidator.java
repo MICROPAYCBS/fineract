@@ -299,7 +299,6 @@ public class TreasuryDealDataValidator {
         v.reset().parameter(FEES_PARAM).value((BigDecimal) values.get(FEES_PARAM)).ignoreIfNull().zeroOrPositiveAmount();
         final String dayCount = text(object, DAY_COUNT_PARAM);
         v.reset().parameter(DAY_COUNT_PARAM).value(upper(dayCount)).ignoreIfNull().isOneOfTheseStringValues(names(DayCount.values()));
-        values.put(DAY_COUNT_PARAM, dayCount == null ? null : DayCount.valueOf(upper(dayCount)));
         final Integer frequency = this.fromApiJsonHelper.extractIntegerSansLocaleNamed(FREQUENCY_PARAM, object);
         if (frequency != null && !FREQUENCIES.contains(frequency)) {
             v.reset().parameter(FREQUENCY_PARAM).value(frequency).failWithCode("must.be.0.1.2.4.or.12");
@@ -310,7 +309,6 @@ public class TreasuryDealDataValidator {
         final String classification = text(object, CLASSIFICATION_PARAM);
         v.reset().parameter(CLASSIFICATION_PARAM).value(upper(classification)).ignoreIfNull()
                 .isOneOfTheseStringValues(names(DealClassification.values()));
-        values.put(CLASSIFICATION_PARAM, classification == null ? null : DealClassification.valueOf(upper(classification)));
         final String isin = text(object, ISIN_PARAM);
         v.reset().parameter(ISIN_PARAM).value(isin).ignoreIfNull().matchesRegularExpression(ISIN_PATTERN,
                 "The parameter `isin` must be a 12-character ISIN");
@@ -324,6 +322,8 @@ public class TreasuryDealDataValidator {
             v.reset().anyOfNotNull();
         }
         throwIfAny(errors);
+        values.put(DAY_COUNT_PARAM, dayCount == null ? null : DayCount.valueOf(upper(dayCount)));
+        values.put(CLASSIFICATION_PARAM, classification == null ? null : DealClassification.valueOf(upper(classification)));
         return new Request(Set.copyOf(object.keySet()), values);
     }
 
