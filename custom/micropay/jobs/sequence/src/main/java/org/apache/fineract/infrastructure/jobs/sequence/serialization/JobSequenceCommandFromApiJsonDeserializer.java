@@ -84,6 +84,10 @@ public class JobSequenceCommandFromApiJsonDeserializer {
             final Set<Integer> orders = new HashSet<>();
             int index = 0;
             for (final JsonElement stepElement : array) {
+                if (!stepElement.isJsonObject()) {
+                    base.reset().parameter(STEPS + "[" + index++ + "]").failWithCode("invalid");
+                    continue;
+                }
                 final JobSequenceStepRequest step = parseStep(stepElement.getAsJsonObject(), base, index++, orders);
                 if (step != null) {
                     steps.add(step);
