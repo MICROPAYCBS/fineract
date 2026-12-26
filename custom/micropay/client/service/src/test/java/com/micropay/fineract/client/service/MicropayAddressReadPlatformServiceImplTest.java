@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -108,6 +109,21 @@ class MicropayAddressReadPlatformServiceImplTest {
         assertThrows(ClientNotFoundException.class, () -> this.service.retrieveAddressbyStatus(CLIENT_ID, "true"));
 
         verifyNoInteractions(this.jdbcTemplate);
+    }
+
+    /** The staff app refuses to save an address whose country is 0. */
+    @Test
+    void aMissingRegionAndCountryAreReadAsNone() throws SQLException {
+        this.service.retrieveAllClientAddress(CLIENT_ID);
+        this.service.retrieveAddressFields(CLIENT_ID);
+        final ArgumentCaptor<RowMapper<AddressData>> mappers = ArgumentCaptor.captor();
+        verify(this.jdbcTemplate, times(2)).query(any(String.class), mappers.capture(), any(Object[].class));
+
+        for (final RowMapper<AddressData> mapper : mappers.getAllValues()) {
+            final AddressData address = mapper.mapRow(new RowStub(new HashMap<>(Map.of("id", 1L))).resultSet(), 0);
+
+            assertThat(address).extracting("stateProvinceId", "countryId").containsOnlyNulls();
+        }
     }
 
     @Test

@@ -35,6 +35,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.codes.data.CodeValueData;
 import org.apache.fineract.infrastructure.codes.service.CodeValueReadPlatformService;
 import org.apache.fineract.infrastructure.core.component.FetcherRule;
+import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.address.data.AddressData;
 import org.apache.fineract.portfolio.address.filter.ClientAddressSearchParam;
@@ -82,9 +83,9 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
             final String county_district = rs.getString("county_district");
 
-            final long state_province_id = rs.getLong("state_province_id");
+            final Long state_province_id = JdbcSupport.getLong(rs, "state_province_id");
 
-            final long country_id = rs.getLong("country_id");
+            final Long country_id = JdbcSupport.getLong(rs, "country_id");
 
             final String postal_code = rs.getString("postal_code");
 
@@ -151,9 +152,9 @@ public class MicropayAddressReadPlatformServiceImpl implements AddressReadPlatfo
 
             final String county_district = rs.getString("county_district");
 
-            final long state_province_id = rs.getLong("state_province_id");
+            final Long state_province_id = JdbcSupport.getLong(rs, "state_province_id");
 
-            final long country_id = rs.getLong("country_id");
+            final Long country_id = JdbcSupport.getLong(rs, "country_id");
 
             final String country_name = rs.getString("country_name");
 
