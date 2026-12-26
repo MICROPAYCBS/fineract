@@ -31,7 +31,8 @@ public final class DatatableColumnValidationValidator {
         }
 
         final String value = rawValue.trim();
-        if (columnHeader.getColumnLength() != null && value.length() > columnHeader.getColumnLength()) {
+        if (columnHeader.getColumnLength() != null && columnHeader.getColumnLength() > 0
+                && value.length() > columnHeader.getColumnLength()) {
             throw validationException(columnHeader.getColumnName(), "validation.msg.datatable.column.exceeds.max.length",
                     "Value exceeds maximum length of " + columnHeader.getColumnLength(), columnHeader.getColumnLength());
         }

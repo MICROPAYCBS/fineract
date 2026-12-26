@@ -174,7 +174,8 @@ public class MicropayAccountNumberFormatWritePlatformServiceJpaRepositoryImpl im
                 final Boolean newValue = command
                         .booleanObjectValueOfParameterNamed(AccountNumberFormatConstants.structuredEnabledParamName);
                 actualChanges.put(AccountNumberFormatConstants.structuredEnabledParamName, newValue);
-                accountNumberFormatForUpdate.setStructuredEnabled(newValue);
+                accountNumberFormatForUpdate.setStructuredEnabled(Boolean.TRUE.equals(newValue)); // the column is not
+                                                                                                  // nullable
             }
 
             validateStructuredRule(accountNumberFormatForUpdate);
@@ -241,8 +242,14 @@ public class MicropayAccountNumberFormatWritePlatformServiceJpaRepositoryImpl im
     }
 
     private void validatePrefixShortName(final AccountNumberFormat format) {
-        if (AccountNumberPrefixType.PREFIX_SHORT_NAME.getValue().equals(format.getPrefixEnum())
-                && StringUtils.isBlank(format.getPrefixCharacter())) {
+        final boolean shortName = AccountNumberPrefixType.PREFIX_SHORT_NAME.getValue().equals(format.getPrefixEnum());
+        final int longest = shortName ? 10 : 50;
+        if (StringUtils.length(format.getPrefixCharacter()) > longest) {
+            throw new PlatformApiDataValidationException(List.of(ApiParameterError.parameterError(
+                    "validation.msg.accountNumberFormat.prefixCharacter.exceeds.max.length",
+                    "Prefix text can have at most " + longest + " characters.", AccountNumberFormatConstants.prefixCharacterParamName)));
+        }
+        if (shortName && StringUtils.isBlank(format.getPrefixCharacter())) {
             throw new PlatformApiDataValidationException(
                     List.of(ApiParameterError.parameterError("validation.msg.accountNumberFormat.prefixCharacter.required",
                             "Prefix text is required when the prefix type is prefix short name.",

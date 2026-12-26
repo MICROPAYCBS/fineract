@@ -30,19 +30,23 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -57,7 +61,6 @@ import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.database.DatabaseSpecificSQLGenerator;
-import org.apache.fineract.infrastructure.core.service.database.JdbcJavaType;
 import org.apache.fineract.infrastructure.dataqueries.data.GenericResultsetData;
 import org.apache.fineract.infrastructure.dataqueries.data.ReportData;
 import org.apache.fineract.infrastructure.dataqueries.data.ReportParameterData;
@@ -181,7 +184,12 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
             }
         }
         if ("DATE".equalsIgnoreCase(formatType)) {
-            return java.sql.Date.valueOf(value);
+            try {
+                return java.sql.Date.valueOf(value);
+            } catch (IllegalArgumentException e) {
+                throw new PlatformDataIntegrityException("error.msg.report.invalid.date.parameter",
+                        "Parameter value '" + value + "' is not a valid date", e);
+            }
         }
         // No declared format type — typically an office/product-cascaded lookup parameter
         // substituted into another report's SQL (e.g. ${officeId} inside loanOfficerIdSelectAll).
@@ -440,17 +448,6 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
     @Override
     public String retrieveReportPDF(final String reportName, final String type, final Map<String, String> queryParams) {
 
-        final Path fileLocation = Path.of(fineractProperties.getContent().getFilesystem().getRootFolder());
-        if (!Files.isDirectory(fileLocation)) {
-            try {
-                Files.createDirectories(fileLocation);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-
-        final Path generatePdf = fileLocation.resolve(reportName + ".pdf");
-
         try {
             final GenericResultsetData result = retrieveGenericResultset(reportName, type, queryParams);
 
@@ -463,15 +460,8 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
 
             final Document document = new Document(PageSize.B0.rotate());
 
-            // Validate filename characters and use Path.of() for safe handling
-            if (!reportName.matches("^[a-zA-Z0-9_.-]+$")) {
-                throw new IllegalArgumentException("Invalid report name format");
-            }
-            Path validatedPath = Path.of(fileLocation.toString(), reportName + ".pdf").normalize();
-            if (!validatedPath.startsWith(fileLocation)) {
-                throw new IllegalArgumentException("Path traversal attempt detected");
-            }
-            PdfWriter.getInstance(document, Files.newOutputStream(validatedPath));
+            final Path generatePdf = newPdfFile(reportName);
+            PdfWriter.getInstance(document, Files.newOutputStream(generatePdf));
             document.open();
 
             final PdfPTable table = new PdfPTable(chSize);
@@ -485,17 +475,13 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
             table.completeRow();
 
             Integer rSize;
-            JdbcJavaType currColType;
-            String currVal;
             log.debug("NO. of Rows: {}", data.size());
             for (ResultsetRowData element : data) {
                 row = element.getRow();
                 rSize = row.size();
                 for (int j = 0; j < rSize; j++) {
-                    currVal = (String) row.get(j);
-                    if (currVal != null) {
-                        table.addCell(currVal);
-                    }
+                    // an empty cell is written too, otherwise the rest of the row moves one column to the left
+                    table.addCell(Objects.toString(row.get(j), ""));
                 }
             }
             table.completeRow();
@@ -506,6 +492,25 @@ public class MicropayReadReportingServiceImpl implements ReadReportingService {
             log.error("error.msg.reporting.error:", e);
             throw ErrorHandler.getMappable(e);
         }
+    }
+
+    /**
+     * Every export gets its own file: with one file per report, two users who exported it at the same moment could
+     * receive each other's rows. Files of earlier exports are removed after an hour, when they have long been sent.
+     */
+    private Path newPdfFile(final String reportName) throws IOException {
+        final Path folder = Path.of(fineractProperties.getContent().getFilesystem().getRootFolder(), "report-exports");
+        Files.createDirectories(folder);
+        final FileTime expiry = FileTime.from(Instant.now().minus(1, ChronoUnit.HOURS));
+        try (DirectoryStream<Path> earlier = Files.newDirectoryStream(folder, "*.pdf")) {
+            for (final Path file : earlier) {
+                if (Files.getLastModifiedTime(file).compareTo(expiry) < 0) {
+                    Files.deleteIfExists(file);
+                }
+            }
+        }
+        // report names hold spaces, brackets and slashes, which do not belong in a file name
+        return Files.createTempFile(folder, reportName.replaceAll("[^a-zA-Z0-9_-]+", "_") + "-", ".pdf");
     }
 
     @Override

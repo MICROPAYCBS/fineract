@@ -34,7 +34,9 @@ import static org.apache.fineract.infrastructure.dataqueries.data.ResultsetColum
 import static org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnHeaderData.DisplayType.INTEGER;
 import static org.apache.fineract.infrastructure.dataqueries.data.ResultsetColumnHeaderData.DisplayType.TIME;
 
+import com.google.gson.JsonPrimitive;
 import java.sql.Date;
+import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -254,8 +256,6 @@ public class MicropayGenericDataServiceImpl implements GenericDataService {
         final List<ResultsetRowData> data = grs.getData();
         List<Object> row;
         Integer rSize;
-        final String doubleQuote = "\"";
-        final String slashDoubleQuote = "\\\"";
         ResultsetColumnHeaderData.DisplayType colDisplayType;
         Object currVal;
 
@@ -266,7 +266,7 @@ public class MicropayGenericDataServiceImpl implements GenericDataService {
             rSize = row.size();
             for (int j = 0; j < rSize; j++) {
                 ResultsetColumnHeaderData columnHeader = columnHeaders.get(j);
-                writer.append(doubleQuote + columnHeader.getColumnName() + doubleQuote + ": ");
+                writer.append(new JsonPrimitive(columnHeader.getColumnName())).append(": ");
                 colDisplayType = columnHeader.getColumnDisplayType();
                 final JdbcJavaType colType = columnHeader.getColumnType();
                 if (colDisplayType == null) {
@@ -284,13 +284,15 @@ public class MicropayGenericDataServiceImpl implements GenericDataService {
                                 localDateTime.getDayOfMonth(), localDateTime.getHour(), localDateTime.getMinute(),
                                 localDateTime.getSecond(), localDateTime.getNano()));
                     } else if (colDisplayType == TIME) {
-                        final LocalTime localTime = (LocalTime) currVal;
+                        final LocalTime localTime = currVal instanceof Time time ? time.toLocalTime() : (LocalTime) currVal;
                         writer.append(format("[%d,%d,%d,%d]", localTime.getHour(), localTime.getMinute(), localTime.getSecond(),
                                 localTime.getNano()));
                     } else if (colDisplayType == DECIMAL || colDisplayType == INTEGER || colDisplayType == CODELOOKUP) {
                         writer.append(currVal);
                     } else {
-                        writer.append(doubleQuote + replace(String.valueOf(currVal), doubleQuote, slashDoubleQuote) + doubleQuote);
+                        // escapes line breaks, tabs and backslashes too: one of them in a text made the whole answer
+                        // invalid JSON
+                        writer.append(new JsonPrimitive(String.valueOf(currVal)));
                     }
                 } else {
                     writer.append("null");

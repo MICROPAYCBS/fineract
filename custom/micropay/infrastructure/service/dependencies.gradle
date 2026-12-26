@@ -47,4 +47,12 @@ dependencies {
     implementation('org.springframework.boot:spring-boot-starter-validation')
     implementation('org.apache.commons:commons-csv')
     implementation('com.github.librepdf:openpdf')
+    testImplementation('org.springframework.boot:spring-boot-starter-test') {
+        exclude group: 'com.jayway.jsonpath', module: 'json-path'
+        exclude group: 'org.junit.vintage', module: 'junit-vintage-engine'
+        exclude group: 'jakarta.activation'
+        exclude group: 'javax.activation'
+        exclude group: 'org.skyscreamer'
+    }
+    testRuntimeOnly('com.h2database:h2')
 }
