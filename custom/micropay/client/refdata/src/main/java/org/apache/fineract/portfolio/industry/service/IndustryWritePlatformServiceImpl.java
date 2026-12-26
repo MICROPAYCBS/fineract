@@ -25,6 +25,7 @@ import org.apache.fineract.portfolio.industry.serialization.IndustryCommandFromA
 import org.apache.fineract.portfolio.sector.domain.SectorRepository;
 import org.apache.fineract.portfolio.sector.exception.SectorNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,8 +53,8 @@ public class IndustryWritePlatformServiceImpl implements IndustryWritePlatformSe
                     industryCode);
         }
 
+        validateSector(json);
         final Industry industry = mapFromJson(new Industry(), json, true);
-        validateSector(industry.getSectorId());
         this.industryRepository.saveAndFlush(industry);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(industry.getId()).build();
     }
@@ -75,8 +76,10 @@ public class IndustryWritePlatformServiceImpl implements IndustryWritePlatformSe
                         industryCode);
             }
         }
+        // before the new sector is set, because the query for it would write the industry first
+        validateSector(json);
         mapFromJson(industry, json, false);
-        validateSector(industry.getSectorId());
+        this.apiJsonDeserializer.validateTurnoverRange(industry.getExpectedTurnoverMin(), industry.getExpectedTurnoverMax());
         this.industryRepository.saveAndFlush(industry);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(industry.getId()).build();
     }
@@ -88,7 +91,9 @@ public class IndustryWritePlatformServiceImpl implements IndustryWritePlatformSe
         final Industry industry = findWithNotFoundDetection(industryId);
         try {
             this.industryRepository.delete(industry);
-        } catch (final DataIntegrityViolationException e) {
+            // the database refuses a record in use only when the delete reaches it
+            this.industryRepository.flush();
+        } catch (final JpaSystemException | DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.industry.in.use",
                     "Industry cannot be deleted because it is referenced by other records.", e);
         }
@@ -100,7 +105,8 @@ public class IndustryWritePlatformServiceImpl implements IndustryWritePlatformSe
         return this.industryRepository.findById(industryId).orElseThrow(() -> new IndustryNotFoundException(industryId));
     }
 
-    private void validateSector(final Long sectorId) {
+    private void validateSector(final JsonObject json) {
+        final Long sectorId = this.fromApiJsonHelper.extractLongNamed(IndustryCommandFromApiJsonDeserializer.SECTOR_ID, json);
         if (sectorId == null) {
             return;
         }

@@ -40,7 +40,9 @@ import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer
 import org.apache.fineract.portfolio.customerclass.data.CustomerClassData;
 import org.apache.fineract.portfolio.customerclass.data.CustomerClassRequest;
 import org.apache.fineract.portfolio.customerclass.data.CustomerClassTemplateData;
+import org.apache.fineract.portfolio.customerclass.serialization.CustomerClassCommandFromApiJsonDeserializer;
 import org.apache.fineract.portfolio.customerclass.service.CustomerClassReadPlatformService;
+import org.apache.fineract.portfolio.refdata.UpdateBody;
 import org.springframework.stereotype.Component;
 
 @Path("/v1/customerclasses")
@@ -129,7 +131,7 @@ public class CustomerClassApiResource {
     @Path("/{customerClassId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Update customer class", description = "Updates a customer class. A changed class code must stay unique. "
+    @Operation(summary = "Update customer class", description = "Updates a customer class. A changed class code must stay unique. A null clears an optional value; it is ignored for codes, names, flags and status. "
             + "On update, customerType may be INDIVIDUAL, CORPORATE, GROUP, or JOINT. The command is submitted through maker-checker.", operationId = "updateCustomerClass")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = CustomerClassRequest.class)))
     @ApiResponse(responseCode = "200", description = "Command accepted. "
@@ -139,9 +141,9 @@ public class CustomerClassApiResource {
     @ApiResponse(responseCode = "404", description = "The customer class was not found.")
     public CommandProcessingResult update(
             @PathParam("customerClassId") @Parameter(description = "Customer class identifier", required = true, example = "1") final Long customerClassId,
-            final CustomerClassRequest request) {
+            @Parameter(hidden = true) final UpdateBody<CustomerClassRequest> body) {
         final CommandWrapper commandRequest = new MicropayCommandWrapperBuilder().updateCustomerClass(customerClassId)
-                .withJson(this.toApiJsonSerializer.serialize(request)).build();
+                .withJson(body.toJson(this.toApiJsonSerializer, CustomerClassCommandFromApiJsonDeserializer.CLEARABLE_PARAMETERS)).build();
         return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
     }
 

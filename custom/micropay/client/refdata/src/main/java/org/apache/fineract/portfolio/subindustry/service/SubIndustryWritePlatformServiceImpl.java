@@ -24,6 +24,7 @@ import org.apache.fineract.portfolio.subindustry.domain.SubIndustryRepository;
 import org.apache.fineract.portfolio.subindustry.exception.SubIndustryNotFoundException;
 import org.apache.fineract.portfolio.subindustry.serialization.SubIndustryCommandFromApiJsonDeserializer;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,8 +53,8 @@ public class SubIndustryWritePlatformServiceImpl implements SubIndustryWritePlat
                     SubIndustryCommandFromApiJsonDeserializer.SUB_INDUSTRY_CODE, subIndustryCode);
         }
 
+        validateIndustry(json);
         final SubIndustry subIndustry = mapFromJson(new SubIndustry(), json, true);
-        validateIndustry(subIndustry.getIndustryId());
         this.subIndustryRepository.saveAndFlush(subIndustry);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(subIndustry.getId()).build();
     }
@@ -75,8 +76,10 @@ public class SubIndustryWritePlatformServiceImpl implements SubIndustryWritePlat
                         SubIndustryCommandFromApiJsonDeserializer.SUB_INDUSTRY_CODE, subIndustryCode);
             }
         }
+        // before the new industry is set, because the query for it would write the sub-industry first
+        validateIndustry(json);
         mapFromJson(subIndustry, json, false);
-        validateIndustry(subIndustry.getIndustryId());
+        this.apiJsonDeserializer.validateTurnoverRange(subIndustry.getExpectedTurnoverMin(), subIndustry.getExpectedTurnoverMax());
         this.subIndustryRepository.saveAndFlush(subIndustry);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(subIndustry.getId()).build();
     }
@@ -88,7 +91,9 @@ public class SubIndustryWritePlatformServiceImpl implements SubIndustryWritePlat
         final SubIndustry subIndustry = findWithNotFoundDetection(subIndustryId);
         try {
             this.subIndustryRepository.delete(subIndustry);
-        } catch (final DataIntegrityViolationException e) {
+            // the database refuses a record in use only when the delete reaches it
+            this.subIndustryRepository.flush();
+        } catch (final JpaSystemException | DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.subindustry.in.use",
                     "Sub-industry cannot be deleted because it is referenced by other records.", e);
         }
@@ -100,7 +105,8 @@ public class SubIndustryWritePlatformServiceImpl implements SubIndustryWritePlat
         return this.subIndustryRepository.findById(subIndustryId).orElseThrow(() -> new SubIndustryNotFoundException(subIndustryId));
     }
 
-    private void validateIndustry(final Long industryId) {
+    private void validateIndustry(final JsonObject json) {
+        final Long industryId = this.fromApiJsonHelper.extractLongNamed(SubIndustryCommandFromApiJsonDeserializer.INDUSTRY_ID, json);
         if (industryId == null) {
             return;
         }

@@ -40,6 +40,9 @@ public final class SectorCommandFromApiJsonDeserializer {
     public static final String STATUS = "status";
     public static final String RESOURCE = "Sector";
 
+    /** Optional values that an update clears when it sends null. */
+    public static final Set<String> CLEARABLE_PARAMETERS = Set.of(DESCRIPTION, PARENT_ID, RISK_LEVEL, REGULATORY_CODE);
+
     private static final Set<String> SUPPORTED_PARAMETERS = new HashSet<>(
             Arrays.asList(SECTOR_CODE, SECTOR_NAME, DESCRIPTION, PARENT_ID, RISK_LEVEL, REGULATORY_CODE, STATUS));
     private static final List<String> STATUSES = List.of("ACTIVE", "INACTIVE");

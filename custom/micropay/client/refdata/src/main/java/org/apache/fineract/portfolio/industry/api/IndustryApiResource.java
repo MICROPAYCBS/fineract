@@ -37,7 +37,9 @@ import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer;
 import org.apache.fineract.portfolio.industry.data.IndustryData;
 import org.apache.fineract.portfolio.industry.data.IndustryRequest;
+import org.apache.fineract.portfolio.industry.serialization.IndustryCommandFromApiJsonDeserializer;
 import org.apache.fineract.portfolio.industry.service.IndustryReadPlatformService;
+import org.apache.fineract.portfolio.refdata.UpdateBody;
 import org.apache.fineract.portfolio.sector.service.SectorReadPlatformService;
 import org.springframework.stereotype.Component;
 
@@ -107,7 +109,7 @@ public class IndustryApiResource {
     @Path("/{industryId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Update industry", operationId = "updateIndustry", description = "Updates the fields sent. A changed industryCode must stay unique. The command can be held by maker-checker.")
+    @Operation(summary = "Update industry", operationId = "updateIndustry", description = "Updates the fields sent. A changed industryCode must stay unique. The command can be held by maker-checker. A null clears an optional value; it is ignored for codes, names, flags and status. ")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = IndustryRequest.class)))
     @ApiResponse(responseCode = "200", description = WRITE_OK, content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     @ApiResponse(responseCode = "400", description = "A field fails validation.")
@@ -115,9 +117,9 @@ public class IndustryApiResource {
     @ApiResponse(responseCode = "404", description = "The industry does not exist (error.msg.industry.not.found), or sectorId names a sector that does not exist (error.msg.sector.not.found).")
     public CommandProcessingResult update(
             @PathParam("industryId") @Parameter(description = "Industry id", example = "1") final Long industryId,
-            final IndustryRequest request) {
+            @Parameter(hidden = true) final UpdateBody<IndustryRequest> body) {
         final CommandWrapper commandRequest = new MicropayCommandWrapperBuilder().updateIndustry(industryId)
-                .withJson(this.toApiJsonSerializer.serialize(request)).build();
+                .withJson(body.toJson(this.toApiJsonSerializer, IndustryCommandFromApiJsonDeserializer.CLEARABLE_PARAMETERS)).build();
         return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
     }
 

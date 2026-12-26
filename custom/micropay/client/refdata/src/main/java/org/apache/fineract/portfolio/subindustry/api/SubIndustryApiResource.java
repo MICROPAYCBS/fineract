@@ -36,8 +36,10 @@ import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformS
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer;
 import org.apache.fineract.portfolio.industry.service.IndustryReadPlatformService;
+import org.apache.fineract.portfolio.refdata.UpdateBody;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryData;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryRequest;
+import org.apache.fineract.portfolio.subindustry.serialization.SubIndustryCommandFromApiJsonDeserializer;
 import org.apache.fineract.portfolio.subindustry.service.SubIndustryReadPlatformService;
 import org.springframework.stereotype.Component;
 
@@ -108,7 +110,7 @@ public class SubIndustryApiResource {
     @Path("/{subIndustryId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Update sub-industry", operationId = "updateSubIndustry", description = "Updates the fields sent. A changed subIndustryCode must stay unique. The command can be held by maker-checker.")
+    @Operation(summary = "Update sub-industry", operationId = "updateSubIndustry", description = "Updates the fields sent. A changed subIndustryCode must stay unique. The command can be held by maker-checker. A null clears an optional value; it is ignored for codes, names, flags and status. ")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = SubIndustryRequest.class)))
     @ApiResponse(responseCode = "200", description = WRITE_OK, content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
     @ApiResponse(responseCode = "400", description = "A field fails validation.")
@@ -116,9 +118,9 @@ public class SubIndustryApiResource {
     @ApiResponse(responseCode = "404", description = "The sub-industry does not exist (error.msg.subindustry.not.found), or industryId names an industry that does not exist (error.msg.industry.not.found).")
     public CommandProcessingResult update(
             @PathParam("subIndustryId") @Parameter(description = "Sub-industry id", example = "1") final Long subIndustryId,
-            final SubIndustryRequest request) {
+            @Parameter(hidden = true) final UpdateBody<SubIndustryRequest> body) {
         final CommandWrapper commandRequest = new MicropayCommandWrapperBuilder().updateSubIndustry(subIndustryId)
-                .withJson(this.toApiJsonSerializer.serialize(request)).build();
+                .withJson(body.toJson(this.toApiJsonSerializer, SubIndustryCommandFromApiJsonDeserializer.CLEARABLE_PARAMETERS)).build();
         return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
     }
 

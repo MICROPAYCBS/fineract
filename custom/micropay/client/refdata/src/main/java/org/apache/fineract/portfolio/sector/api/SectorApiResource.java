@@ -35,8 +35,10 @@ import org.apache.fineract.commands.domain.CommandWrapper;
 import org.apache.fineract.commands.service.PortfolioCommandSourceWritePlatformService;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer;
+import org.apache.fineract.portfolio.refdata.UpdateBody;
 import org.apache.fineract.portfolio.sector.data.SectorData;
 import org.apache.fineract.portfolio.sector.data.SectorRequest;
+import org.apache.fineract.portfolio.sector.serialization.SectorCommandFromApiJsonDeserializer;
 import org.apache.fineract.portfolio.sector.service.SectorReadPlatformService;
 import org.springframework.stereotype.Component;
 
@@ -106,7 +108,7 @@ public class SectorApiResource {
     @Path("/{sectorId}")
     @Consumes({ MediaType.APPLICATION_JSON })
     @Produces({ MediaType.APPLICATION_JSON })
-    @Operation(summary = "Update sector", operationId = "updateSector", description = "Updates the fields sent. A changed sectorCode must stay unique. "
+    @Operation(summary = "Update sector", operationId = "updateSector", description = "Updates the fields sent. A changed sectorCode must stay unique. A null clears an optional value; it is ignored for codes, names, flags and status. "
             + "A sector cannot be its own parent. The command can be held by maker-checker.")
     @RequestBody(required = true, content = @Content(schema = @Schema(implementation = SectorRequest.class)))
     @ApiResponse(responseCode = "200", description = WRITE_OK, content = @Content(schema = @Schema(implementation = CommandProcessingResult.class)))
@@ -115,9 +117,9 @@ public class SectorApiResource {
             + "or parentId equals the sector's own id (error.msg.sector.invalid.parent).")
     @ApiResponse(responseCode = "404", description = "The sector, or the parent sector, does not exist (error.msg.sector.not.found).")
     public CommandProcessingResult update(@PathParam("sectorId") @Parameter(description = "Sector id", example = "1") final Long sectorId,
-            final SectorRequest request) {
+            @Parameter(hidden = true) final UpdateBody<SectorRequest> body) {
         final CommandWrapper commandRequest = new MicropayCommandWrapperBuilder().updateSector(sectorId)
-                .withJson(this.toApiJsonSerializer.serialize(request)).build();
+                .withJson(body.toJson(this.toApiJsonSerializer, SectorCommandFromApiJsonDeserializer.CLEARABLE_PARAMETERS)).build();
         return this.commandsSourceWritePlatformService.logCommandSource(commandRequest);
     }
 

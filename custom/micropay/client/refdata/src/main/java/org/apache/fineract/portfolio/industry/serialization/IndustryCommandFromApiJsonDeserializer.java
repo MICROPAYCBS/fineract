@@ -12,6 +12,7 @@ package org.apache.fineract.portfolio.industry.serialization;
 import com.google.gson.JsonElement;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -48,10 +49,17 @@ public final class IndustryCommandFromApiJsonDeserializer {
     public static final String STATUS = "status";
     public static final String RESOURCE = "Industry";
 
+    /** Optional values that an update clears when it sends null. */
+    public static final Set<String> CLEARABLE_PARAMETERS = Set.of(DESCRIPTION, SECTOR_ID, REGULATORY_CODE, RISK_LEVEL, AML_RISK_LEVEL,
+            CREDIT_RISK_LEVEL, EXPOSURE_LIMIT, EXPECTED_TURNOVER_MIN, EXPECTED_TURNOVER_MAX);
+
     private static final Set<String> SUPPORTED_PARAMETERS = new HashSet<>(Arrays.asList(INDUSTRY_CODE, INDUSTRY_NAME, DESCRIPTION,
             SECTOR_ID, REGULATORY_CODE, RISK_LEVEL, AML_RISK_LEVEL, CREDIT_RISK_LEVEL, PRIORITY_INDUSTRY, PROHIBITED_INDUSTRY, REQUIRES_EDD,
             EXPOSURE_LIMIT, EXPECTED_TURNOVER_MIN, EXPECTED_TURNOVER_MAX, STATUS));
     private static final List<String> STATUSES = List.of("ACTIVE", "INACTIVE");
+
+    /** The columns hold 16 digits before the decimal point. */
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("9999999999999999.99");
 
     private final FromJsonHelper fromApiJsonHelper;
 
@@ -107,10 +115,34 @@ public final class IndustryCommandFromApiJsonDeserializer {
             final String creditRiskLevel = this.fromApiJsonHelper.extractStringNamed(CREDIT_RISK_LEVEL, element);
             validator.reset().parameter(CREDIT_RISK_LEVEL).value(creditRiskLevel).ignoreIfNull().notExceedingLengthOf(20);
         }
+        validateAmount(EXPOSURE_LIMIT, element, validator);
+        final BigDecimal turnoverMin = validateAmount(EXPECTED_TURNOVER_MIN, element, validator);
+        final BigDecimal turnoverMax = validateAmount(EXPECTED_TURNOVER_MAX, element, validator);
+        validateTurnoverRange(turnoverMin, turnoverMax, validator);
         if (create || this.fromApiJsonHelper.parameterExists(STATUS, element)) {
             final String status = this.fromApiJsonHelper.extractStringNamed(STATUS, element);
             validator.reset().parameter(STATUS).value(status).ignoreIfNull().isOneOfTheseStringValues(STATUSES);
         }
+    }
+
+    /** Also compares an amount that is sent with the one that is stored. */
+    public void validateTurnoverRange(final BigDecimal turnoverMin, final BigDecimal turnoverMax) {
+        final List<ApiParameterError> errors = new ArrayList<>();
+        validateTurnoverRange(turnoverMin, turnoverMax, new DataValidatorBuilder(errors).resource(RESOURCE));
+        throwValidationErrors(errors);
+    }
+
+    private static void validateTurnoverRange(final BigDecimal turnoverMin, final BigDecimal turnoverMax,
+            final DataValidatorBuilder validator) {
+        if (turnoverMin != null && turnoverMax != null && turnoverMin.compareTo(turnoverMax) > 0) {
+            validator.reset().parameter(EXPECTED_TURNOVER_MAX).failWithCode("must.be.greater.than.or.equal.to.expectedTurnoverMin");
+        }
+    }
+
+    private BigDecimal validateAmount(final String parameter, final JsonElement element, final DataValidatorBuilder validator) {
+        final BigDecimal amount = this.fromApiJsonHelper.extractBigDecimalWithLocaleNamed(parameter, element);
+        validator.reset().parameter(parameter).value(amount).ignoreIfNull().zeroOrPositiveAmount().notGreaterThanMax(MAX_AMOUNT);
+        return amount;
     }
 
     private void validateSupported(final String json) {

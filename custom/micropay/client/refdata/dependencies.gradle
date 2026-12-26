@@ -38,6 +38,7 @@ dependencies {
     implementation('org.springframework.batch:spring-batch-core')
     implementation('jakarta.ws.rs:jakarta.ws.rs-api')
     implementation('com.google.code.gson:gson')
+    implementation('com.fasterxml.jackson.core:jackson-databind')
     implementation('com.google.guava:guava')
     implementation('org.apache.commons:commons-lang3')
     implementation('io.swagger.core.v3:swagger-annotations-jakarta')
@@ -45,4 +46,12 @@ dependencies {
     implementation('io.github.resilience4j:resilience4j-spring-boot4')
     implementation('jakarta.validation:jakarta.validation-api')
     implementation('org.springframework.boot:spring-boot-starter-validation')
+    testImplementation('org.springframework.boot:spring-boot-starter-test') {
+        exclude group: 'com.jayway.jsonpath', module: 'json-path'
+        exclude group: 'org.junit.vintage', module: 'junit-vintage-engine'
+        exclude group: 'jakarta.activation'
+        exclude group: 'javax.activation'
+        exclude group: 'org.skyscreamer'
+    }
+    testRuntimeOnly('com.h2database:h2')
 }

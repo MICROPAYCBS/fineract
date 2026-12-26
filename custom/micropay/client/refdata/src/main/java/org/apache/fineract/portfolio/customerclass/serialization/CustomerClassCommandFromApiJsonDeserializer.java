@@ -53,6 +53,10 @@ public final class CustomerClassCommandFromApiJsonDeserializer {
     public static final String STATUS = "status";
     public static final String RESOURCE = "CustomerClass";
 
+    /** Optional values that an update clears when it sends null. */
+    public static final Set<String> CLEARABLE_PARAMETERS = Set.of(DESCRIPTION, CUSTOMER_TYPE, RISK_LEVEL, KYC_LEVEL, RESTRICTION_ID,
+            MIN_AGE, MAX_AGE);
+
     private static final Set<String> SUPPORTED_PARAMETERS = new HashSet<>(
             Arrays.asList(CLASS_CODE, CLASS_NAME, DESCRIPTION, LEGAL_FORM_ID, CUSTOMER_TYPE, RISK_LEVEL, KYC_LEVEL, LOAN_ELIGIBLE,
                     RESTRICTION_ID, OVERDRAFT_ALLOWED, ENHANCED_DUE_DILIGENCE, RECLASSIFICATION_ALLOWED, MIN_AGE, MAX_AGE,
@@ -142,6 +146,23 @@ public final class CustomerClassCommandFromApiJsonDeserializer {
         }
         validateAgeRange(element, baseDataValidator);
         validateAgeForLegalForm(element, baseDataValidator);
+    }
+
+    /** Also compares an age or a legal form that is sent with what is stored. */
+    public void validateAges(final Integer legalForm, final Integer minAge, final Integer maxAge) {
+        final List<ApiParameterError> errors = new ArrayList<>();
+        final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(RESOURCE);
+        if (LegalForm.ENTITY.getValue().equals(legalForm)) {
+            if (minAge != null) {
+                validator.reset().parameter(MIN_AGE).failWithCode("not.supported.for.entity.legal.form");
+            }
+            if (maxAge != null) {
+                validator.reset().parameter(MAX_AGE).failWithCode("not.supported.for.entity.legal.form");
+            }
+        } else if (minAge != null && maxAge != null && minAge > maxAge) {
+            validator.reset().parameter(MAX_AGE).failWithCode("must.be.greater.than.or.equal.to.minAge");
+        }
+        throwValidationErrors(errors);
     }
 
     private void validateAgeForLegalForm(final JsonElement element, final DataValidatorBuilder baseDataValidator) {

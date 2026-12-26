@@ -10,6 +10,8 @@
 package org.apache.fineract.portfolio.sector.service;
 
 import com.google.gson.JsonObject;
+import java.util.HashSet;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
@@ -22,6 +24,7 @@ import org.apache.fineract.portfolio.sector.domain.SectorRepository;
 import org.apache.fineract.portfolio.sector.exception.SectorNotFoundException;
 import org.apache.fineract.portfolio.sector.serialization.SectorCommandFromApiJsonDeserializer;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,8 +50,8 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
                     "Sector with code `" + sectorCode + "` already exists.", SectorCommandFromApiJsonDeserializer.SECTOR_CODE, sectorCode);
         }
 
+        validateParent(null, json);
         final Sector sector = mapFromJson(new Sector(), json, true);
-        validateParent(sector.getId(), sector.getParentId());
         this.sectorRepository.saveAndFlush(sector);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(sector.getId()).build();
     }
@@ -69,8 +72,9 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
                         sectorCode);
             }
         }
+        // before the new parent is set, because the query for it would write the sector first
+        validateParent(sectorId, json);
         mapFromJson(sector, json, false);
-        validateParent(sectorId, sector.getParentId());
         this.sectorRepository.saveAndFlush(sector);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(sector.getId()).build();
     }
@@ -82,7 +86,9 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
         final Sector sector = findWithNotFoundDetection(sectorId);
         try {
             this.sectorRepository.delete(sector);
-        } catch (final DataIntegrityViolationException e) {
+            // the database refuses a record in use only when the delete reaches it
+            this.sectorRepository.flush();
+        } catch (final JpaSystemException | DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.sector.in.use",
                     "Sector cannot be deleted because it is referenced by other records.", e);
         }
@@ -94,7 +100,8 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
         return this.sectorRepository.findById(sectorId).orElseThrow(() -> new SectorNotFoundException(sectorId));
     }
 
-    private void validateParent(final Long sectorId, final Long parentId) {
+    private void validateParent(final Long sectorId, final JsonObject json) {
+        final Long parentId = this.fromApiJsonHelper.extractLongNamed(SectorCommandFromApiJsonDeserializer.PARENT_ID, json);
         if (parentId == null) {
             return;
         }
@@ -102,8 +109,14 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
             throw new PlatformDataIntegrityException("error.msg.sector.invalid.parent", "Sector cannot be its own parent.",
                     SectorCommandFromApiJsonDeserializer.PARENT_ID, parentId);
         }
-        if (!this.sectorRepository.existsById(parentId)) {
-            throw new SectorNotFoundException(parentId);
+        final Set<Long> above = new HashSet<>();
+        Long next = parentId;
+        while (next != null && above.add(next)) {
+            next = findWithNotFoundDetection(next).getParentId();
+        }
+        if (sectorId != null && above.contains(sectorId)) {
+            throw new PlatformDataIntegrityException("error.msg.sector.invalid.parent",
+                    "Sector cannot be placed under one of its own sub-sectors.", SectorCommandFromApiJsonDeserializer.PARENT_ID, parentId);
         }
     }
 

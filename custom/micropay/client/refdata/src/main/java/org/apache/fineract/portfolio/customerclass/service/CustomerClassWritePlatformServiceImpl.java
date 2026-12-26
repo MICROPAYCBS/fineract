@@ -23,6 +23,8 @@ import org.apache.fineract.portfolio.customerclass.domain.CustomerClassRepositor
 import org.apache.fineract.portfolio.customerclass.exception.CustomerClassNotFoundException;
 import org.apache.fineract.portfolio.customerclass.serialization.CustomerClassCommandFromApiJsonDeserializer;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +36,7 @@ public class CustomerClassWritePlatformServiceImpl implements CustomerClassWrite
     private final CustomerClassRepository customerClassRepository;
     private final CustomerClassCommandFromApiJsonDeserializer apiJsonDeserializer;
     private final FromJsonHelper fromApiJsonHelper;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     @Transactional
@@ -48,6 +51,7 @@ public class CustomerClassWritePlatformServiceImpl implements CustomerClassWrite
                     "Customer class with code `" + classCode + "` already exists.", "classCode", classCode);
         }
 
+        validateRestriction(json);
         final CustomerClass customerClass = mapFromJson(new CustomerClass(), json, true);
         this.customerClassRepository.saveAndFlush(customerClass);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(customerClass.getId()).build();
@@ -72,7 +76,9 @@ public class CustomerClassWritePlatformServiceImpl implements CustomerClassWrite
             }
         }
 
+        validateRestriction(json);
         mapFromJson(customerClass, json, false);
+        this.apiJsonDeserializer.validateAges(customerClass.getLegalFormEnum(), customerClass.getMinAge(), customerClass.getMaxAge());
         this.customerClassRepository.saveAndFlush(customerClass);
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(customerClass.getId()).build();
     }
@@ -85,11 +91,24 @@ public class CustomerClassWritePlatformServiceImpl implements CustomerClassWrite
                 .orElseThrow(() -> new CustomerClassNotFoundException(customerClassId));
         try {
             this.customerClassRepository.delete(customerClass);
-        } catch (final DataIntegrityViolationException e) {
+            // the database refuses a record in use only when the delete reaches it
+            this.customerClassRepository.flush();
+        } catch (final JpaSystemException | DataIntegrityViolationException e) {
             throw new PlatformDataIntegrityException("error.msg.customer.class.in.use",
                     "Customer class cannot be deleted because it is referenced by other records.", e);
         }
         return new CommandProcessingResultBuilder().withCommandId(command.commandId()).withEntityId(customerClassId).build();
+    }
+
+    private void validateRestriction(final JsonObject json) {
+        final Long restrictionId = this.fromApiJsonHelper.extractLongNamed(CustomerClassCommandFromApiJsonDeserializer.RESTRICTION_ID,
+                json);
+        if (restrictionId != null
+                && this.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM m_restriction WHERE id = ?", Long.class, restrictionId) == 0L) {
+            throw new PlatformDataIntegrityException("error.msg.customer.class.restriction.not.found",
+                    "Restriction with identifier " + restrictionId + " does not exist.",
+                    CustomerClassCommandFromApiJsonDeserializer.RESTRICTION_ID, restrictionId);
+        }
     }
 
     private CustomerClass mapFromJson(final CustomerClass customerClass, final JsonObject json, final boolean create) {

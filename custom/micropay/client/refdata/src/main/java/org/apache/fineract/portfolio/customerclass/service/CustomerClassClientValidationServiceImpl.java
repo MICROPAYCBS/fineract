@@ -138,7 +138,7 @@ public class CustomerClassClientValidationServiceImpl implements CustomerClassCl
         if (classLegalForm == null) {
             return;
         }
-        final LegalForm clientLegalForm = LegalForm.fromInt(client.getLegalForm());
+        final LegalForm clientLegalForm = client.getLegalForm() == null ? null : LegalForm.fromInt(client.getLegalForm());
         if (clientLegalForm == null) {
             errors.add(ApiParameterError.parameterError("validation.msg.client.customerClassId.legalForm.required",
                     "Legal form is required to assign customer class `" + customerClass.getClassName() + "`.",
@@ -238,8 +238,8 @@ public class CustomerClassClientValidationServiceImpl implements CustomerClassCl
                 if (StringUtils.isBlank(client.getMobileNo()) && StringUtils.isBlank(client.getEmailAddress())) {
                     errors.add(kycError(customerClass, "Enhanced KYC requires a mobile number or email address."));
                 }
-                if (!hasClientAddress(client.getId())) {
-                    errors.add(kycError(customerClass, "Enhanced KYC requires at least one client address."));
+                if (!hasActiveClientAddress(client.getId())) {
+                    errors.add(kycError(customerClass, "Enhanced KYC requires at least one active client address."));
                 }
             }
             default -> {
@@ -293,12 +293,12 @@ public class CustomerClassClientValidationServiceImpl implements CustomerClassCl
         return count != null && count > 0;
     }
 
-    private boolean hasClientAddress(final Long clientId) {
+    private boolean hasActiveClientAddress(final Long clientId) {
         if (clientId == null) {
             return false;
         }
-        final Integer count = this.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM m_client_address WHERE client_id = ?", Integer.class,
-                clientId);
+        final Integer count = this.jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM m_client_address WHERE client_id = ? AND is_active = ?", Integer.class, clientId, true);
         return count != null && count > 0;
     }
 
