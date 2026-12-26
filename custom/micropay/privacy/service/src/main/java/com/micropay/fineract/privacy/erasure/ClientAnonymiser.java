@@ -16,19 +16,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.apache.fineract.infrastructure.contentstore.service.ContentStoreService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
  * Anonymises one customer: the name becomes "Erased client {id}", contact details, identity numbers and the date of
- * birth are cleared, and addresses, contacts, family members, identity numbers, the photo, other bank accounts and
- * personal fields elsewhere are removed. Documents are kept, whatever the retention period; scans of identity documents
+ * birth are cleared, and addresses, contacts, family members, identity numbers, other bank accounts and personal fields
+ * elsewhere are removed. Documents and the photo are kept, whatever the retention period; scans of identity documents
  * move to the customer's own documents, since the identity record they hung on is removed. Accounts, transactions and
- * the general ledger are kept. Runs in the caller's transaction; the photo's file cannot be rolled back.
+ * the general ledger are kept. Runs in the caller's transaction and deletes no stored file.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ClientAnonymiser {
@@ -37,7 +34,6 @@ public class ClientAnonymiser {
 
     private final JdbcTemplate jdbcTemplate;
     private final PrivacySettings settings;
-    private final ContentStoreService contentStore;
     private final LinkedDataEraser linkedDataEraser;
 
     /** What was erased, as counts per kind (for the evidence record). */
@@ -53,25 +49,8 @@ public class ClientAnonymiser {
         erased.put("documentsKept", jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM m_document WHERE parent_entity_type = 'clients' AND parent_entity_id = ?", Long.class, clientId));
 
-        int filesLeft = 0;
-        // Photo
-        final List<Long> imageIds = jdbcTemplate.queryForList("SELECT image_id FROM m_client WHERE id = ? AND image_id IS NOT NULL",
-                Long.class, clientId);
-        int photos = 0;
-        for (Long imageId : imageIds) {
-            final List<Map<String, Object>> images = jdbcTemplate
-                    .queryForList("SELECT location, storage_type_enum FROM m_image WHERE id = ?", imageId);
-            jdbcTemplate.update("UPDATE m_client SET image_id = NULL WHERE id = ?", clientId);
-            jdbcTemplate.update("DELETE FROM m_image WHERE id = ?", imageId);
-            for (Map<String, Object> image : images) {
-                if (!deleteFile(image.get("location"), image.get("storage_type_enum"))) {
-                    filesLeft++;
-                }
-            }
-            photos++;
-        }
-        erased.put("photo", photos);
-        erased.put("filesNotDeleted", filesLeft);
+        erased.put("photoKept",
+                jdbcTemplate.queryForObject("SELECT COUNT(*) FROM m_client WHERE id = ? AND image_id IS NOT NULL", Long.class, clientId));
 
         erased.put("identifiers", jdbcTemplate.update("DELETE FROM m_client_identifier WHERE client_id = ?", clientId));
         final List<Long> addressIds = jdbcTemplate.queryForList("SELECT address_id FROM m_client_address WHERE client_id = ?", Long.class,
@@ -158,23 +137,5 @@ public class ClientAnonymiser {
         final Long count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?", Long.class,
                 table);
         return count != null && count > 0 ? jdbcTemplate.update(sql, args) : 0;
-    }
-
-    /** Deletes a stored file kept by the content store in use. False when it could not be deleted. */
-    private boolean deleteFile(Object location, Object storageType) {
-        if (location == null) {
-            return true;
-        }
-        if (storageType instanceof Number type && type.intValue() != contentStore.getType().getValue()) {
-            log.warn("Erasure: a file is kept in another content store ({}) and was not deleted", type);
-            return false;
-        }
-        try {
-            contentStore.delete(location.toString());
-            return true;
-        } catch (RuntimeException e) {
-            log.warn("Erasure: a file could not be deleted: {}", e.getMessage());
-            return false;
-        }
     }
 }

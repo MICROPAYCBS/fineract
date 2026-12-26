@@ -11,7 +11,6 @@
 dependencies {
     implementation(project(':fineract-core'))
     implementation(project(':fineract-provider'))
-    implementation(project(':fineract-document'))
     // The fraud engine connection (org.apache.fineract.fraud.engine) shared with the fraud module's engine proxy.
     implementation(project(':custom:micropay:fraud:service'))
     implementation('org.springframework.batch:spring-batch-core')

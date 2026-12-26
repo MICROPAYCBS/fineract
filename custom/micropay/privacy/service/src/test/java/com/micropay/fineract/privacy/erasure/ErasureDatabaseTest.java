@@ -15,10 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.micropay.fineract.privacy.erasure.ClientErasureService.ErasureNotFoundException;
@@ -36,8 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
-import org.apache.fineract.infrastructure.contentstore.data.ContentStoreType;
-import org.apache.fineract.infrastructure.contentstore.service.ContentStoreService;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
@@ -66,7 +61,6 @@ class ErasureDatabaseTest {
     private final AppUser user = mock(AppUser.class);
     private final Office office = mock(Office.class);
     private final PrivacyAccessLogService accessLog = mock(PrivacyAccessLogService.class);
-    private final ContentStoreService files = mock(ContentStoreService.class);
     private final List<String> asked = new ArrayList<>();
     private HttpServer engine;
     private int engineStatus = 200;
@@ -80,7 +74,6 @@ class ErasureDatabaseTest {
         when(this.user.getId()).thenReturn(7L);
         when(this.user.getOffice()).thenReturn(this.office);
         when(this.office.getHierarchy()).thenReturn(".");
-        when(this.files.getType()).thenReturn(ContentStoreType.FILE_SYSTEM);
     }
 
     @AfterEach
@@ -189,8 +182,8 @@ class ErasureDatabaseTest {
         assertThat(this.db.queryForMap("SELECT * FROM m_client WHERE id = 20")).containsEntry("firstname", "Erased")
                 .containsEntry("lastname", "client 20").containsEntry("display_name", "Erased client 20").containsEntry("fullname", null)
                 .containsEntry("mobile_no", null).containsEntry("email_address", null).containsEntry("date_of_birth", null)
-                .containsEntry("image_id", null).containsEntry("tax_identification_number", null).containsEntry("account_no", "0020");
-        for (String table : List.of("m_image", "m_client_identifier", "m_client_address", "m_client_contact", "m_family_members",
+                .containsEntry("image_id", 9L).containsEntry("tax_identification_number", null).containsEntry("account_no", "0020");
+        for (String table : List.of("m_client_identifier", "m_client_address", "m_client_contact", "m_family_members",
                 "m_client_other_bank_account")) {
             assertEquals(0, count(table), table);
         }
@@ -201,9 +194,7 @@ class ErasureDatabaseTest {
                 "keep");
         assertEquals("Erased", this.db.queryForObject("SELECT ubo_name FROM m_client_ubo", String.class));
         assertThat(this.db.queryForMap("SELECT phone, colour FROM dt_extra")).containsEntry("phone", null).containsEntry("colour", "red");
-        verify(this.files).delete("docs/photo.jpg");
-        verify(this.files, atLeast(0)).getType();
-        verifyNoMoreInteractions(this.files);
+        assertEquals(1, count("m_image"), "the photo is kept");
         assertThat(this.db.queryForList(
                 "SELECT id FROM m_document WHERE parent_entity_type = 'clients' AND parent_entity_id = 20 ORDER BY id", Long.class))
                 .as("documents are kept, the ID scan now with the customer").containsExactly(1L, 2L, 3L);
@@ -211,8 +202,8 @@ class ErasureDatabaseTest {
         assertNull(this.db.queryForObject("SELECT notes FROM m_client_consent", String.class));
 
         final Map<String, Object> evidence = service().erasure(id);
-        assertThat(evidence.get("erased").toString()).contains("\"documentsKept\":3", "\"filesNotDeleted\":0", "\"photo\":1",
-                "\"datatableColumns\":1", "\"emailMessages\":1");
+        assertThat(evidence.get("erased").toString()).contains("\"documentsKept\":3", "\"photoKept\":1", "\"datatableColumns\":1",
+                "\"emailMessages\":1");
         assertThat(evidence).containsEntry("status", "ERASED").containsEntry("approvedBy", "peter").containsEntry("requestedBy", "grace");
         assertThat(blocks(JANE)).containsExactly("ERASED");
 
@@ -229,7 +220,7 @@ class ErasureDatabaseTest {
     void aCompanyKeepsItsKindOfName() {
         this.db.update("UPDATE m_client SET fullname = 'Doe Traders Ltd', firstname = NULL, lastname = NULL WHERE id = 20");
         final Map<String, Object> erased = anonymiser().anonymise(JANE);
-        assertThat(erased).containsEntry("documentsKept", 0L).containsEntry("photo", 0).containsEntry("filesNotDeleted", 0);
+        assertThat(erased).containsEntry("documentsKept", 0L).containsEntry("photoKept", 0L);
         assertThat(this.db.queryForMap("SELECT firstname, lastname, fullname FROM m_client WHERE id = 20")).containsEntry("firstname", null)
                 .containsEntry("lastname", null).containsEntry("fullname", "Erased client 20");
         this.db.execute("DROP TABLE m_client_ubo");
@@ -491,7 +482,7 @@ class ErasureDatabaseTest {
     }
 
     private ClientAnonymiser anonymiser() {
-        return new ClientAnonymiser(this.db, settings(url()), this.files, linked());
+        return new ClientAnonymiser(this.db, settings(url()), linked());
     }
 
     private LinkedDataEraser linked() {

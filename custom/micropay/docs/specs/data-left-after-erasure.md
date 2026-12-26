@@ -77,7 +77,8 @@ still in place.
 - `AuditTrailMasker`: places 1 and 2. Entries about FIA reports, erasures, legal holds and scoring decisions are left alone.
 - `ClientAnonymiser` no longer deletes the customer's own documents, which it did before. Following answer C they stay with
   their files, and so does the link from a consent to its evidence. Scans of identity documents move to the customer's own
-  documents, because the identity record they were attached to is removed. The photo is still deleted.
+  documents, because the identity record they were attached to is removed. The photo is kept too, so an
+  erasure no longer deletes any stored file.
 - Customers erased before this change get places 4 to 13 and the audit tables once, in the nightly **Privacy Retention** job
   (`ClientErasureService.completeEarlierErasures`), unless a legal hold is in force. Documents deleted by those earlier
   erasures cannot be brought back.
