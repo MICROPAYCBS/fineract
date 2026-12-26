@@ -114,7 +114,7 @@ public class TreasuryStressDataValidator {
         final JsonObject object = parse(json, SCENARIO_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_SCENARIO_RESOURCE_NAME);
-        final Long copyFrom = this.fromApiJsonHelper.extractLongNamed(COPY_FROM_ID_PARAM, object);
+        final Long copyFrom = TreasuryJson.id(object, COPY_FROM_ID_PARAM);
         if (!create && object.has(COPY_FROM_ID_PARAM)) {
             v.reset().parameter(COPY_FROM_ID_PARAM).value(copyFrom).failWithCode("only.on.create");
         }
@@ -168,7 +168,7 @@ public class TreasuryStressDataValidator {
             final LadderSourceCode source = enumValue(o, "source", LadderSourceCode.class, v, false, p);
             final String lineCode = upper(text(o, "lineCode"));
             v.reset().parameter(p + "lineCode").value(lineCode).ignoreIfNull().notExceedingLengthOf(50);
-            final Long productId = this.fromApiJsonHelper.extractLongNamed("productId", o);
+            final Long productId = TreasuryJson.id(o, "productId");
             v.reset().parameter(p + "productId").value(productId).ignoreIfNull().longGreaterThanZero();
             final String bucket = upper(text(o, "bucketCode"));
             v.reset().parameter(p + "bucketCode").value(bucket).ignoreIfNull().notExceedingLengthOf(20);
@@ -176,7 +176,7 @@ public class TreasuryStressDataValidator {
             final BigDecimal factor = amount(o, "factor", v, p);
             final String assetClass = upper(text(o, "assetClass"));
             final FundingSourceType fundingType = enumValue(o, "fundingSourceType", FundingSourceType.class, v, false, p);
-            final Long fundingLine = this.fromApiJsonHelper.extractLongNamed("fundingLineId", o);
+            final Long fundingLine = TreasuryJson.id(o, "fundingLineId");
             v.reset().parameter(p + "fundingLineId").value(fundingLine).ignoreIfNull().longGreaterThanZero();
             if (type != null) {
                 final boolean lines = type.shocksLines();
@@ -250,7 +250,7 @@ public class TreasuryStressDataValidator {
         final String name = text(object, NAME_PARAM);
         v.reset().parameter(NAME_PARAM).value(name).notBlank().notExceedingLengthOf(150);
         final FundingSourceType type = enumValue(object, "sourceType", FundingSourceType.class, v, true);
-        final Long counterparty = this.fromApiJsonHelper.extractLongNamed("counterpartyId", object);
+        final Long counterparty = TreasuryJson.id(object, "counterpartyId");
         v.reset().parameter("counterpartyId").value(counterparty).ignoreIfNull().longGreaterThanZero();
         final String currency = upper(text(object, "currencyCode"));
         v.reset().parameter("currencyCode").value(currency).notBlank().matchesRegularExpression("^[A-Z]{3}$",
@@ -271,7 +271,7 @@ public class TreasuryStressDataValidator {
         final Integer days = integer(object, "daysToAccess", v, "");
         v.reset().parameter("daysToAccess").value(days).notNull().inMinMaxRange(0, MAX_DAYS);
         final LocalDate expiry = date(object, "expiryDate", v);
-        final Long owner = this.fromApiJsonHelper.extractLongNamed("ownerUserId", object);
+        final Long owner = TreasuryJson.id(object, "ownerUserId");
         v.reset().parameter("ownerUserId").value(owner).ignoreIfNull().longGreaterThanZero();
         final String ownerName = text(object, "ownerName");
         v.reset().parameter("ownerName").value(ownerName).ignoreIfNull().notExceedingLengthOf(150);
@@ -295,7 +295,7 @@ public class TreasuryStressDataValidator {
         final String name = text(object, NAME_PARAM);
         v.reset().parameter(NAME_PARAM).value(name).notBlank().notExceedingLengthOf(150);
         final TriggerCondition condition = enumValue(object, "conditionType", TriggerCondition.class, v, true);
-        final Long limitId = this.fromApiJsonHelper.extractLongNamed("limitId", object);
+        final Long limitId = TreasuryJson.id(object, "limitId");
         v.reset().parameter("limitId").value(limitId).ignoreIfNull().longGreaterThanZero();
         final LimitMetric metric = enumValue(object, "metric", LimitMetric.class, v, false);
         LimitLevel level = enumValue(object, "level", LimitLevel.class, v, false);
@@ -303,7 +303,7 @@ public class TreasuryStressDataValidator {
         final String scenario = upper(text(object, "scenarioCode"));
         v.reset().parameter("scenarioCode").value(scenario).ignoreIfNull().notExceedingLengthOf(50);
         final CfpStage stage = enumValue(object, "stage", CfpStage.class, v, true);
-        final Long role = this.fromApiJsonHelper.extractLongNamed("notifyRoleId", object);
+        final Long role = TreasuryJson.id(object, "notifyRoleId");
         v.reset().parameter("notifyRoleId").value(role).ignoreIfNull().longGreaterThanZero();
         final String description = text(object, DESCRIPTION_PARAM);
         v.reset().parameter(DESCRIPTION_PARAM).value(description).ignoreIfNull().notExceedingLengthOf(1000);
@@ -342,9 +342,9 @@ public class TreasuryStressDataValidator {
                     this.fromApiJsonHelper.checkForUnsupportedParameters(a, ACTION_PARAMS);
                     final String text = text(a, "description");
                     v.reset().parameter(p + "description").value(text).notBlank().notExceedingLengthOf(500);
-                    final Long ownerRole = this.fromApiJsonHelper.extractLongNamed("ownerRoleId", a);
-                    final Long ownerUser = this.fromApiJsonHelper.extractLongNamed("ownerUserId", a);
-                    final Long line = this.fromApiJsonHelper.extractLongNamed("fundingLineId", a);
+                    final Long ownerRole = TreasuryJson.id(a, "ownerRoleId");
+                    final Long ownerUser = TreasuryJson.id(a, "ownerUserId");
+                    final Long line = TreasuryJson.id(a, "fundingLineId");
                     v.reset().parameter(p + "ownerRoleId").value(ownerRole).ignoreIfNull().longGreaterThanZero();
                     v.reset().parameter(p + "ownerUserId").value(ownerUser).ignoreIfNull().longGreaterThanZero();
                     v.reset().parameter(p + "fundingLineId").value(line).ignoreIfNull().longGreaterThanZero();
@@ -378,7 +378,7 @@ public class TreasuryStressDataValidator {
         final JsonObject object = parse(StringUtils.isBlank(json) ? "{}" : json, COMMENT_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_CFP_ACTIVATION_RESOURCE_NAME);
-        final Long actionId = this.fromApiJsonHelper.extractLongNamed(ACTION_ID_PARAM, object);
+        final Long actionId = TreasuryJson.id(object, ACTION_ID_PARAM);
         final String comment = text(object, COMMENT_PARAM);
         if (action) {
             v.reset().parameter(ACTION_ID_PARAM).value(actionId).notNull().longGreaterThanZero();
@@ -499,8 +499,7 @@ public class TreasuryStressDataValidator {
     }
 
     private static String text(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static String upper(final String value) {

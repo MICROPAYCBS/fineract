@@ -113,10 +113,10 @@ public class TreasuryHoldingDataValidator {
         final JsonObject object = parse(json, PLEDGE_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_DEAL_RESOURCE_NAME);
-        final Long pledgee = this.fromApiJsonHelper.extractLongNamed(PLEDGEE_COUNTERPARTY_ID_PARAM, object);
+        final Long pledgee = TreasuryJson.id(object, PLEDGEE_COUNTERPARTY_ID_PARAM);
         final String purpose = upper(text(object, PURPOSE_PARAM));
         final BigDecimal amount = amount(object, AMOUNT_PARAM, v);
-        final Long linked = this.fromApiJsonHelper.extractLongNamed(LINKED_DEAL_ID_PARAM, object);
+        final Long linked = TreasuryJson.id(object, LINKED_DEAL_ID_PARAM);
         final LocalDate start = date(object, START_DATE_PARAM, v);
         final LocalDate end = date(object, EXPECTED_END_DATE_PARAM, v);
         v.reset().parameter(PLEDGEE_COUNTERPARTY_ID_PARAM).value(pledgee).notNull().longGreaterThanZero();
@@ -135,7 +135,7 @@ public class TreasuryHoldingDataValidator {
         final JsonObject object = parse(json, RELEASE_PLEDGE_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_DEAL_RESOURCE_NAME);
-        final Long pledgeId = this.fromApiJsonHelper.extractLongNamed(PLEDGE_ID_PARAM, object);
+        final Long pledgeId = TreasuryJson.id(object, PLEDGE_ID_PARAM);
         final LocalDate date = date(object, RELEASE_DATE_PARAM, v);
         v.reset().parameter(PLEDGE_ID_PARAM).value(pledgeId).notNull().longGreaterThanZero();
         v.reset().parameter(REASON_PARAM).value(text(object, REASON_PARAM)).notBlank().notExceedingLengthOf(500);
@@ -300,8 +300,7 @@ public class TreasuryHoldingDataValidator {
     }
 
     private static String text(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static String upper(final String value) {

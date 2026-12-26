@@ -102,6 +102,8 @@ public class TreasuryLiquidityDataValidator {
     private static final String CODE_PATTERN = "^[A-Za-z0-9_-]{1,50}$";
     private static final String BUCKET_CODE_PATTERN = "^[A-Za-z0-9_-]{1,20}$";
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    /** The largest amount the DECIMAL(19, 6) columns hold. */
+    private static final BigDecimal AMOUNT_MAX = new BigDecimal("9999999999999.999999");
     private static final BigDecimal FLOAT_SCALE_MAX = BigDecimal.valueOf(1000);
     /** The sources each assumption type applies to. */
     private static final Map<AssumptionType, Set<LadderSourceCode>> SOURCES = Map.of(AssumptionType.RUN_OFF,
@@ -173,7 +175,7 @@ public class TreasuryLiquidityDataValidator {
                 v.reset().anyOfNotNull();
             }
         }
-        final Long copyFrom = this.fromApiJsonHelper.extractLongNamed(COPY_FROM_ID_PARAM, object);
+        final Long copyFrom = TreasuryJson.id(object, COPY_FROM_ID_PARAM);
         v.reset().parameter(COPY_FROM_ID_PARAM).value(copyFrom).ignoreIfNull().longGreaterThanZero();
         v.reset().parameter(DESCRIPTION_PARAM).value(text(object, DESCRIPTION_PARAM)).ignoreIfNull().notExceedingLengthOf(1000);
         final String frequency = upper(text(object, RETURN_FREQUENCY_PARAM));
@@ -292,7 +294,7 @@ public class TreasuryLiquidityDataValidator {
             this.fromApiJsonHelper.checkForUnsupportedParameters(item, ASSUMPTION_PARAMS);
             final String type = upper(text(item, TYPE_PARAM));
             final String source = upper(text(item, SOURCE_PARAM));
-            final Long product = this.fromApiJsonHelper.extractLongNamed(PRODUCT_ID_PARAM, item);
+            final Long product = TreasuryJson.id(item, PRODUCT_ID_PARAM);
             final String bucket = upper(text(item, BUCKET_CODE_PARAM));
             final Integer minDays = integer(item, MIN_DAYS_PARAM, v, prefix);
             final Integer maxDays = integer(item, MAX_DAYS_PARAM, v, prefix);
@@ -315,6 +317,8 @@ public class TreasuryLiquidityDataValidator {
             }
             final BigDecimal max = assumptionType == AssumptionType.FLOAT_DEMAND ? FLOAT_SCALE_MAX : HUNDRED;
             v.reset().parameter(prefix + RATE_PARAM).value(rate).ignoreIfNull().notGreaterThanMax(max);
+            v.reset().parameter(prefix + BUCKET_CODE_PARAM).value(bucket).ignoreIfNull().matchesRegularExpression(BUCKET_CODE_PATTERN,
+                    "A bucket code may hold letters, digits, - and _ only, 20 at most");
             if (assumptionType == AssumptionType.RUN_OFF || assumptionType == AssumptionType.REPRICING_DIST) {
                 v.reset().parameter(prefix + BUCKET_CODE_PARAM).value(bucket).notBlank();
             } else if (bucket != null) {
@@ -423,7 +427,7 @@ public class TreasuryLiquidityDataValidator {
         final String direction = upper(text(object, DIRECTION_PARAM));
         final BigDecimal amount = amount(object, AMOUNT_PARAM, v, AMOUNT_PARAM);
         final String currency = upper(text(object, CURRENCY_CODE_PARAM));
-        final Long office = this.fromApiJsonHelper.extractLongNamed(OFFICE_ID_PARAM, object);
+        final Long office = TreasuryJson.id(object, OFFICE_ID_PARAM);
         final LocalDate oneOff = date(object, ONE_OFF_DATE_PARAM, v);
         final Integer day = integer(object, DAY_OF_MONTH_PARAM, v, "");
         final LocalDate from = date(object, ACTIVE_FROM_PARAM, v);
@@ -435,7 +439,7 @@ public class TreasuryLiquidityDataValidator {
             v.reset().parameter(DIRECTION_PARAM).value(direction).notBlank().isOneOfTheseStringValues(names(LadderItemDirection.values()));
         }
         if (create || object.has(AMOUNT_PARAM)) {
-            v.reset().parameter(AMOUNT_PARAM).value(amount).notNull().positiveAmount();
+            v.reset().parameter(AMOUNT_PARAM).value(amount).notNull().positiveAmount().notGreaterThanMax(AMOUNT_MAX);
         }
         if (create || object.has(CURRENCY_CODE_PARAM)) {
             v.reset().parameter(CURRENCY_CODE_PARAM).value(currency).notBlank().matchesRegularExpression("^[A-Z]{3}$",
@@ -469,12 +473,12 @@ public class TreasuryLiquidityDataValidator {
         final String type = upper(text(object, TYPE_PARAM));
         final String currency = upper(text(object, CURRENCY_CODE_PARAM));
         final LocalDate asOf = date(object, AS_OF_DATE_PARAM, v);
-        final Long office = this.fromApiJsonHelper.extractLongNamed(OFFICE_ID_PARAM, object);
-        final Long ruleSet = this.fromApiJsonHelper.extractLongNamed(RULE_SET_ID_PARAM, object);
-        final Long assumptionSet = this.fromApiJsonHelper.extractLongNamed(ASSUMPTION_SET_ID_PARAM, object);
-        final Long sourceRun = this.fromApiJsonHelper.extractLongNamed(SOURCE_RUN_ID_PARAM, object);
+        final Long office = TreasuryJson.id(object, OFFICE_ID_PARAM);
+        final Long ruleSet = TreasuryJson.id(object, RULE_SET_ID_PARAM);
+        final Long assumptionSet = TreasuryJson.id(object, ASSUMPTION_SET_ID_PARAM);
+        final Long sourceRun = TreasuryJson.id(object, SOURCE_RUN_ID_PARAM);
         v.reset().parameter(SOURCE_RUN_ID_PARAM).value(sourceRun).ignoreIfNull().longGreaterThanZero();
-        final Long scenario = this.fromApiJsonHelper.extractLongNamed(SCENARIO_ID_PARAM, object);
+        final Long scenario = TreasuryJson.id(object, SCENARIO_ID_PARAM);
         final List<Integer> shocks = shocks(object, v, RunType.REPRICING.name().equals(type));
         if (RunType.STRESS.name().equals(type)) {
             v.reset().parameter(SCENARIO_ID_PARAM).value(scenario).notNull().longGreaterThanZero();
@@ -510,9 +514,9 @@ public class TreasuryLiquidityDataValidator {
         }
         final List<String> values = new ArrayList<>();
         if (element.isJsonArray()) {
-            element.getAsJsonArray().forEach(e -> values.add(e.isJsonNull() ? "" : e.getAsString()));
+            element.getAsJsonArray().forEach(e -> values.add(StringUtils.defaultString(TreasuryJson.raw(e, SHOCKS_PARAM))));
         } else {
-            values.addAll(Arrays.asList(element.getAsString().split(",")));
+            values.addAll(Arrays.asList(TreasuryJson.raw(element, SHOCKS_PARAM).split(",")));
         }
         final List<Integer> shocks = new ArrayList<>();
         for (final String value : values) {
@@ -585,8 +589,7 @@ public class TreasuryLiquidityDataValidator {
     }
 
     private static String text(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static String upper(final String value) {

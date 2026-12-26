@@ -23,7 +23,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.treasury.deal.DealClassification;
@@ -132,7 +131,7 @@ public final class RatioConfigParser {
             helper.checkForUnsupportedParameters(o, COMPONENT_PARAMS);
             final String part = upper(text(o, "part"));
             final String type = upper(text(o, "type"));
-            final Long glAccountId = helper.extractLongNamed("glAccountId", o);
+            final Long glAccountId = TreasuryJson.id(o, "glAccountId");
             final String prefix = text(o, "glCodePrefix");
             final String from = text(o, "glCodeFrom");
             final String to = text(o, "glCodeTo");
@@ -213,9 +212,9 @@ public final class RatioConfigParser {
             v.reset().parameter(p + "maxMaturityDays").value(maturity == null ? null : maturity.intValue()).ignoreIfNull()
                     .integerZeroOrGreater();
             v.reset().parameter(p + "haircut").value(haircut).ignoreIfNull().zeroOrPositiveAmount().notGreaterThanMax(HUNDRED);
-            final List<String> accountTypes = strings(o.get("accountTypes"));
-            final List<String> kinds = strings(o.get("instrumentKinds"));
-            final List<String> classifications = strings(o.get("classifications"));
+            final List<String> accountTypes = strings(o, "accountTypes");
+            final List<String> kinds = strings(o, "instrumentKinds");
+            final List<String> classifications = strings(o, "classifications");
             for (final String classification : classifications) {
                 if (Arrays.stream(DealClassification.values()).noneMatch(c -> c.name().equals(classification))) {
                     v.reset().parameter(p + "classifications").value(classification).failWithCode("unknown");
@@ -261,12 +260,13 @@ public final class RatioConfigParser {
         return classes;
     }
 
-    private static List<String> strings(final JsonElement element) {
+    private static List<String> strings(final JsonObject object, final String name) {
+        final JsonElement element = object.get(name);
         final List<String> values = new ArrayList<>();
         if (element != null && element.isJsonArray()) {
             for (final JsonElement item : element.getAsJsonArray()) {
                 if (!item.isJsonNull()) {
-                    values.add(item.getAsString().trim().toUpperCase(Locale.ROOT));
+                    values.add(TreasuryJson.raw(item, name).trim().toUpperCase(Locale.ROOT));
                 }
             }
         }
@@ -287,8 +287,7 @@ public final class RatioConfigParser {
     }
 
     private static String text(final JsonObject object, final String name) {
-        final JsonElement value = object.get(name);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, name);
     }
 
     private static String upper(final String value) {

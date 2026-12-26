@@ -250,7 +250,7 @@ public class TreasuryFxDataValidator {
                 v.reset().parameter("emoneyProductIds").value(id).failWithCode("in.two.categories");
             }
         }));
-        final Long interestGl = this.fromApiJsonHelper.extractLongNamed(TRUST_INTEREST_GL_PARAM, object);
+        final Long interestGl = TreasuryJson.id(object, TRUST_INTEREST_GL_PARAM);
         v.reset().parameter(TRUST_INTEREST_GL_PARAM).value(interestGl).ignoreIfNull().longGreaterThanZero();
         throwIfAny(errors);
         return new TenantSettingRequest(object.has(BASE_CURRENCY_PARAM), base, object.has(FX_MAX_RATE_AGE_DAYS_PARAM), age,
@@ -297,7 +297,7 @@ public class TreasuryFxDataValidator {
     // ---------- helpers ----------
 
     private Long id(final JsonObject object, final String parameterName, final DataValidatorBuilder v) {
-        final Long id = this.fromApiJsonHelper.extractLongNamed(parameterName, object);
+        final Long id = TreasuryJson.id(object, parameterName);
         v.reset().parameter(parameterName).value(id).notNull().longGreaterThanZero();
         return id;
     }
@@ -344,8 +344,7 @@ public class TreasuryFxDataValidator {
     }
 
     private static String text(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static String upper(final String value) {

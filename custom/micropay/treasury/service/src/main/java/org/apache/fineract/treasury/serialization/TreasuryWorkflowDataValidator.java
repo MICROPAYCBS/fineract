@@ -120,8 +120,8 @@ public class TreasuryWorkflowDataValidator {
         final JsonObject object = parse(json, TRANSFER_CREATE_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(TREASURY_TRANSFER_RESOURCE_NAME);
-        final Long fromAccountId = this.fromApiJsonHelper.extractLongNamed(FROM_ACCOUNT_ID_PARAM, object);
-        final Long toAccountId = this.fromApiJsonHelper.extractLongNamed(TO_ACCOUNT_ID_PARAM, object);
+        final Long fromAccountId = TreasuryJson.id(object, FROM_ACCOUNT_ID_PARAM);
+        final Long toAccountId = TreasuryJson.id(object, TO_ACCOUNT_ID_PARAM);
         final BigDecimal amount = amount(object, AMOUNT_PARAM);
         final LocalDate transferDate = date(object, TRANSFER_DATE_PARAM, validator);
         final String reference = trimmed(object, REFERENCE_PARAM);
@@ -160,8 +160,8 @@ public class TreasuryWorkflowDataValidator {
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(TREASURY_SETTING_RESOURCE_NAME);
         final String currencyCode = trimmed(object, CURRENCY_CODE_PARAM);
-        final Long inTransitGl = this.fromApiJsonHelper.extractLongNamed(CASH_IN_TRANSIT_GL_ACCOUNT_ID_PARAM, object);
-        final Long paymentTypeId = this.fromApiJsonHelper.extractLongNamed(FLOAT_PAYMENT_TYPE_ID_PARAM, object);
+        final Long inTransitGl = TreasuryJson.id(object, CASH_IN_TRANSIT_GL_ACCOUNT_ID_PARAM);
+        final Long paymentTypeId = TreasuryJson.id(object, FLOAT_PAYMENT_TYPE_ID_PARAM);
         final Boolean allowInsufficient = this.fromApiJsonHelper.extractBooleanNamed(ALLOW_INSUFFICIENT_BALANCE_PARAM, object);
 
         validator.reset().parameter(CURRENCY_CODE_PARAM).value(currencyCode).notBlank().matchesRegularExpression(CURRENCY_PATTERN,
@@ -251,10 +251,9 @@ public class TreasuryWorkflowDataValidator {
     }
 
     private AgentFloatRequest agentFloat(final JsonObject object) {
-        return new AgentFloatRequest(Set.copyOf(object.keySet()), this.fromApiJsonHelper.extractLongNamed(CLIENT_ID_PARAM, object),
-                this.fromApiJsonHelper.extractLongNamed(SAVINGS_ACCOUNT_ID_PARAM, object),
-                this.fromApiJsonHelper.extractLongNamed(TREASURY_ACCOUNT_ID_PARAM, object), amount(object, MIN_FLOAT_PARAM),
-                amount(object, MAX_FLOAT_PARAM));
+        return new AgentFloatRequest(Set.copyOf(object.keySet()), TreasuryJson.id(object, CLIENT_ID_PARAM),
+                TreasuryJson.id(object, SAVINGS_ACCOUNT_ID_PARAM), TreasuryJson.id(object, TREASURY_ACCOUNT_ID_PARAM),
+                amount(object, MIN_FLOAT_PARAM), amount(object, MAX_FLOAT_PARAM));
     }
 
     private static void validateFloatRange(final DataValidatorBuilder validator, final BigDecimal min, final BigDecimal max) {
@@ -293,8 +292,7 @@ public class TreasuryWorkflowDataValidator {
     }
 
     private static String trimmed(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static LocalDate date(final JsonObject object, final String parameterName, final DataValidatorBuilder validator) {

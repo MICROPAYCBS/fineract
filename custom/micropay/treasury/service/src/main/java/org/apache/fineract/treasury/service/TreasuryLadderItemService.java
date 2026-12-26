@@ -141,6 +141,11 @@ public class TreasuryLadderItemService {
         if (item.getActiveTo() != null && item.getActiveTo().isBefore(item.getActiveFrom())) {
             throw new TreasuryWorkflowException(ENTITY, "window.invalid", "activeTo is before activeFrom", item.getId());
         }
+        if (item.getOneOffDate() != null && (item.getOneOffDate().isBefore(item.getActiveFrom())
+                || (item.getActiveTo() != null && item.getOneOffDate().isAfter(item.getActiveTo())))) {
+            throw new TreasuryWorkflowException(ENTITY, "one.off.date.outside.window",
+                    "The oneOffDate is outside activeFrom and activeTo, so the item would never be counted", item.getId());
+        }
         if (!this.referenceDataLookup.isOrganisationCurrency(item.getCurrencyCode())) {
             throw new TreasuryWorkflowException(ENTITY, "currency.invalid", item.getCurrencyCode() + " is not an organisation currency",
                     item.getCurrencyCode());

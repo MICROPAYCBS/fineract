@@ -176,8 +176,8 @@ public class TreasuryDealDataValidator {
                     .isOneOfTheseStringValues(names(TreasuryCounterpartyType.values()));
         }
         v.reset().parameter(RATING_PARAM).value(text(object, RATING_PARAM)).ignoreIfNull().notExceedingLengthOf(50);
-        v.reset().parameter(RATING_CODE_VALUE_ID_PARAM).value(this.fromApiJsonHelper.extractLongNamed(RATING_CODE_VALUE_ID_PARAM, object))
-                .ignoreIfNull().longGreaterThanZero();
+        v.reset().parameter(RATING_CODE_VALUE_ID_PARAM).value(TreasuryJson.id(object, RATING_CODE_VALUE_ID_PARAM)).ignoreIfNull()
+                .longGreaterThanZero();
         v.reset().parameter(EXPOSURE_LIMIT_PARAM).value(limit).ignoreIfNull().zeroOrPositiveAmount();
         v.reset().parameter(LIMIT_CURRENCY_CODE_PARAM).value(limitCurrency).ignoreIfNull().matchesRegularExpression(CURRENCY_PATTERN,
                 "The parameter `limitCurrencyCode` must be a three-letter currency code");
@@ -195,7 +195,7 @@ public class TreasuryDealDataValidator {
         values.put(SHORT_CODE_PARAM, upper(shortCode));
         values.put(COUNTERPARTY_TYPE_PARAM, type == null ? null : TreasuryCounterpartyType.valueOf(upper(type)));
         values.put(RATING_PARAM, text(object, RATING_PARAM));
-        values.put(RATING_CODE_VALUE_ID_PARAM, this.fromApiJsonHelper.extractLongNamed(RATING_CODE_VALUE_ID_PARAM, object));
+        values.put(RATING_CODE_VALUE_ID_PARAM, TreasuryJson.id(object, RATING_CODE_VALUE_ID_PARAM));
         values.put(EXPOSURE_LIMIT_PARAM, limit);
         values.put(LIMIT_CURRENCY_CODE_PARAM, upper(limitCurrency));
         values.put(WARNING_PERCENT_PARAM, warning);
@@ -245,7 +245,7 @@ public class TreasuryDealDataValidator {
             v.reset().parameter(DEFAULT_FREQUENCY_PARAM).value(frequency).failWithCode("must.be.0.1.2.4.or.12");
         }
         for (final String gl : GL_PARAMS) {
-            v.reset().parameter(gl).value(this.fromApiJsonHelper.extractLongNamed(gl, object)).ignoreIfNull().longGreaterThanZero();
+            v.reset().parameter(gl).value(TreasuryJson.id(object, gl)).ignoreIfNull().longGreaterThanZero();
         }
         throwIfAny(errors);
         values.put(CODE_PARAM, upper(code));
@@ -255,7 +255,7 @@ public class TreasuryDealDataValidator {
         values.put(DEFAULT_DAY_COUNT_PARAM, dayCount == null ? null : DayCount.valueOf(upper(dayCount)));
         values.put(DEFAULT_FREQUENCY_PARAM, frequency);
         for (final String gl : GL_PARAMS) {
-            values.put(gl, this.fromApiJsonHelper.extractLongNamed(gl, object));
+            values.put(gl, TreasuryJson.id(object, gl));
         }
         values.put(ACTIVE_PARAM, this.fromApiJsonHelper.extractBooleanNamed(ACTIVE_PARAM, object));
         values.put(FEE_METHOD_PARAM, feeMethod == null ? null : FeeMethod.valueOf(upper(feeMethod)));
@@ -271,7 +271,7 @@ public class TreasuryDealDataValidator {
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_DEAL_RESOURCE_NAME);
         final Map<String, Object> values = new HashMap<>();
         for (final String id : List.of(DEAL_TYPE_ID_PARAM, COUNTERPARTY_ID_PARAM, SETTLEMENT_ACCOUNT_ID_PARAM)) {
-            final Long value = this.fromApiJsonHelper.extractLongNamed(id, object);
+            final Long value = TreasuryJson.id(object, id);
             if (create) {
                 v.reset().parameter(id).value(value).notNull().longGreaterThanZero();
             } else if (object.has(id)) {
@@ -393,7 +393,7 @@ public class TreasuryDealDataValidator {
         final JsonObject object = parse(json, SETTLE_CASHFLOW_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_DEAL_RESOURCE_NAME);
-        final Long cashflowId = this.fromApiJsonHelper.extractLongNamed(CASHFLOW_ID_PARAM, object);
+        final Long cashflowId = TreasuryJson.id(object, CASHFLOW_ID_PARAM);
         final BigDecimal amount = amount(object, AMOUNT_PARAM, v);
         final LocalDate date = date(object, TRANSACTION_DATE_PARAM, v);
         v.reset().parameter(CASHFLOW_ID_PARAM).value(cashflowId).notNull().longGreaterThanZero();
@@ -481,8 +481,7 @@ public class TreasuryDealDataValidator {
     }
 
     private static String text(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static String upper(final String value) {

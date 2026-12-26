@@ -112,7 +112,7 @@ public class TreasuryLimitDataValidator {
         v.reset().parameter(DESCRIPTION_PARAM).value(description).ignoreIfNull().notExceedingLengthOf(1000);
         final LimitMetric metric = enumValue(object, METRIC_PARAM, LimitMetric.class, v, true);
         final LimitScopeType scope = enumValue(object, SCOPE_TYPE_PARAM, LimitScopeType.class, v, true);
-        final Long scopeId = this.fromApiJsonHelper.extractLongNamed(SCOPE_ID_PARAM, object);
+        final Long scopeId = TreasuryJson.id(object, SCOPE_ID_PARAM);
         final String currency = upper(text(object, CURRENCY_CODE_PARAM));
         v.reset().parameter(CURRENCY_CODE_PARAM).value(currency).ignoreIfNull().matchesRegularExpression("^[A-Z]{3}$",
                 "The parameter `currencyCode` is a three-letter code");
@@ -127,7 +127,7 @@ public class TreasuryLimitDataValidator {
         Integer topN = integer(object, TOP_N_PARAM, v);
         final LocalDate from = date(object, EFFECTIVE_FROM_PARAM, v);
         final LocalDate to = date(object, EFFECTIVE_TO_PARAM, v);
-        final Long role = this.fromApiJsonHelper.extractLongNamed(NOTIFY_ROLE_ID_PARAM, object);
+        final Long role = TreasuryJson.id(object, NOTIFY_ROLE_ID_PARAM);
         v.reset().parameter(NOTIFY_ROLE_ID_PARAM).value(role).ignoreIfNull().longGreaterThanZero();
         if (from != null && to != null && to.isBefore(from)) {
             v.reset().parameter(EFFECTIVE_TO_PARAM).value(to).failWithCode("before.effective.from", from);
@@ -241,8 +241,8 @@ public class TreasuryLimitDataValidator {
         final DataValidatorBuilder v = new DataValidatorBuilder(errors).resource(TREASURY_LIMIT_RESOURCE_NAME);
         final LocalDate asOf = date(object, AS_OF_DATE_PARAM, v);
         final String currency = upper(text(object, CURRENCY_CODE_PARAM));
-        final Long office = this.fromApiJsonHelper.extractLongNamed(OFFICE_ID_PARAM, object);
-        final Long run = this.fromApiJsonHelper.extractLongNamed(RUN_ID_PARAM, object);
+        final Long office = TreasuryJson.id(object, OFFICE_ID_PARAM);
+        final Long run = TreasuryJson.id(object, RUN_ID_PARAM);
         v.reset().parameter(RUN_ID_PARAM).value(run).ignoreIfNull().longGreaterThanZero();
         v.reset().parameter(OFFICE_ID_PARAM).value(office).ignoreIfNull().longGreaterThanZero();
         if (run == null) {
@@ -344,8 +344,7 @@ public class TreasuryLimitDataValidator {
     }
 
     private static String text(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : StringUtils.trimToNull(value.getAsString());
+        return TreasuryJson.text(object, parameterName);
     }
 
     private static String upper(final String value) {

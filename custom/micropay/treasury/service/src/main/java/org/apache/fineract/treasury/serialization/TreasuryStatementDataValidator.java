@@ -112,7 +112,7 @@ public class TreasuryStatementDataValidator {
         final JsonObject object = parse(json, STATEMENT_IMPORT_PARAMS);
         final List<ApiParameterError> errors = new ArrayList<>();
         final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(TREASURY_STATEMENT_RESOURCE_NAME);
-        final Long accountId = this.fromApiJsonHelper.extractLongNamed(TREASURY_ACCOUNT_ID_PARAM, object);
+        final Long accountId = TreasuryJson.id(object, TREASURY_ACCOUNT_ID_PARAM);
         final String formatCode = trimmed(object, FORMAT_CODE_PARAM);
         final String fileName = trimmed(object, FILE_NAME_PARAM);
         final String content = trimmed(object, CONTENT_PARAM);
@@ -174,7 +174,7 @@ public class TreasuryStatementDataValidator {
         final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource(TREASURY_STATEMENT_LINE_RESOURCE_NAME);
         final String reasonCode = trimmed(object, REASON_CODE_PARAM);
         final String note = trimmed(object, NOTE_PARAM);
-        final Long glAccountId = this.fromApiJsonHelper.extractLongNamed(GL_ACCOUNT_ID_PARAM, object);
+        final Long glAccountId = TreasuryJson.id(object, GL_ACCOUNT_ID_PARAM);
         final LocalDate date = date(object, TRANSACTION_DATE_PARAM, validator);
         validator.reset().parameter(REASON_CODE_PARAM).value(reasonCode).notBlank().notExceedingLengthOf(100);
         validator.reset().parameter(NOTE_PARAM).value(note).ignoreIfNull().notExceedingLengthOf(500);
@@ -293,8 +293,7 @@ public class TreasuryStatementDataValidator {
     }
 
     private static String raw(final JsonObject object, final String parameterName) {
-        final JsonElement value = object.get(parameterName);
-        return value == null || value.isJsonNull() ? null : value.getAsString();
+        return TreasuryJson.raw(object, parameterName);
     }
 
     private static String trimmed(final JsonObject object, final String parameterName) {
