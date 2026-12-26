@@ -28,4 +28,6 @@ public interface WorkflowDefinitionRepository
     List<WorkflowDefinition> findActiveByTaskPermissionCodeOrderByPriorityDesc(@Param("taskPermissionCode") String taskPermissionCode);
 
     boolean existsByTaskPermissionCodeAndNameIgnoreCase(String taskPermissionCode, String name);
+
+    boolean existsByTaskPermissionCodeAndNameIgnoreCaseAndIdNot(String taskPermissionCode, String name, Long id);
 }

@@ -100,9 +100,7 @@ public class WorkflowDefinitionAssembler {
         stage.setRole(resolveRole(stageRequest.getRoleId(), stageRequest.getStageCode()));
 
         final List<String> actions = stageRequest.getActions() != null ? stageRequest.getActions() : List.of();
-        for (final String action : actions) {
-            stage.addAction(WorkflowStageAction.create(WorkflowApprovalAction.fromString(action)));
-        }
+        actions.stream().map(WorkflowApprovalAction::fromString).distinct().map(WorkflowStageAction::create).forEach(stage::addAction);
         return stage;
     }
 

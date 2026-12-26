@@ -232,7 +232,7 @@ class WorkflowInstanceProcessServiceImplTest {
     void whoApprovedAnotherStageMayStillRejectWhenTheSettingIsOn() {
         checkerApprovedTheFirstOfTwoStages();
         when(this.tenantConfiguration.isDifferentApproverPerStageRequired()).thenReturn(true);
-        when(this.workflowInstanceActionRepository.countByWorkflowInstanceIdAndStageCodeAndAction(1L, "HEAD_OFFICE",
+        when(this.workflowInstanceActionRepository.countDistinctActorsByInstanceAndStageAndAction(1L, "HEAD_OFFICE",
                 WorkflowApprovalAction.REJECT)).thenReturn(1L);
 
         assertEquals(ApprovalWorkflowDecision.WORKFLOW_REJECTED, this.service.processCheckerReject(commandSource, checker));
@@ -264,7 +264,7 @@ class WorkflowInstanceProcessServiceImplTest {
         when(this.tenantConfiguration.isApprovalWorkflowsEnabled()).thenReturn(true);
         when(this.workflowInstanceRepository.findByCommandSourceIdWithDefinitionGraph(42L)).thenReturn(Optional.of(instance));
         doNothing().when(this.stageAuthorizationService).validateActorMayRejectAtStage(eq(commandSource), eq(instance), eq(checker), any());
-        when(this.workflowInstanceActionRepository.countByWorkflowInstanceIdAndStageCodeAndAction(1L, "BRANCH_MANAGER",
+        when(this.workflowInstanceActionRepository.countDistinctActorsByInstanceAndStageAndAction(1L, "BRANCH_MANAGER",
                 WorkflowApprovalAction.REJECT)).thenReturn(1L);
         when(this.workflowInstanceRepository.saveAndFlush(any(WorkflowInstance.class))).thenAnswer(invocation -> invocation.getArgument(0));
 

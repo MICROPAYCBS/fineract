@@ -13,7 +13,9 @@ import static org.apache.fineract.workflow.api.WorkflowApiConstants.MODULE_ENABL
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.EnumUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.fineract.infrastructure.core.exception.UnrecognizedQueryParamException;
 import org.apache.fineract.workflow.data.WorkflowDefinitionData;
 import org.apache.fineract.workflow.data.WorkflowStageData;
 import org.apache.fineract.workflow.data.WorkflowTransitionData;
@@ -39,12 +41,11 @@ public class WorkflowDefinitionReadPlatformServiceImpl implements WorkflowDefini
     public List<WorkflowDefinitionData> retrieveAll(final String taskPermissionCode, final String status) {
         final List<WorkflowDefinition> definitions;
         if (StringUtils.isNotBlank(taskPermissionCode) && StringUtils.isNotBlank(status)) {
-            definitions = this.workflowDefinitionRepository.findByTaskPermissionCodeAndStatus(taskPermissionCode,
-                    WorkflowDefinitionStatus.fromString(status));
+            definitions = this.workflowDefinitionRepository.findByTaskPermissionCodeAndStatus(taskPermissionCode, statusFrom(status));
         } else if (StringUtils.isNotBlank(taskPermissionCode)) {
             definitions = this.workflowDefinitionRepository.findByTaskPermissionCode(taskPermissionCode);
         } else if (StringUtils.isNotBlank(status)) {
-            definitions = this.workflowDefinitionRepository.findByStatus(WorkflowDefinitionStatus.fromString(status));
+            definitions = this.workflowDefinitionRepository.findByStatus(statusFrom(status));
         } else {
             definitions = this.workflowDefinitionRepository.findAll();
         }
@@ -56,6 +57,14 @@ public class WorkflowDefinitionReadPlatformServiceImpl implements WorkflowDefini
         final WorkflowDefinition definition = this.workflowDefinitionRepository.findById(definitionId)
                 .orElseThrow(() -> new WorkflowDefinitionNotFoundException(definitionId));
         return mapToData(definition);
+    }
+
+    private static WorkflowDefinitionStatus statusFrom(final String status) {
+        final WorkflowDefinitionStatus found = EnumUtils.getEnumIgnoreCase(WorkflowDefinitionStatus.class, status.trim());
+        if (found == null) {
+            throw new UnrecognizedQueryParamException("status", status, (Object[]) WorkflowDefinitionStatus.values());
+        }
+        return found;
     }
 
     private WorkflowDefinitionData mapToData(final WorkflowDefinition definition) {

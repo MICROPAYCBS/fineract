@@ -123,6 +123,11 @@ public class WorkflowInstanceProcessServiceImpl implements WorkflowInstanceProce
                         "Workflow stage " + instance.getCurrentStageCode() + " is not defined", instance.getCurrentStageCode()));
 
         this.stageAuthorizationService.validateActorMayRejectAtStage(commandSource, instance, checker, currentStage);
+        if (this.workflowInstanceActionRepository.existsByWorkflowInstanceIdAndStageCodeAndActionAndCreatedBy(instance.getId(),
+                instance.getCurrentStageCode(), WorkflowApprovalAction.REJECT, checker.getId())) {
+            throw new WorkflowRuntimeException("duplicate.rejection",
+                    "User has already rejected at stage " + instance.getCurrentStageCode(), instance.getCurrentStageCode());
+        }
         recordAction(instance, instance.getCurrentStageCode(), WorkflowApprovalAction.REJECT, null);
 
         if (isStageRejected(currentStage, instance)) {
@@ -167,7 +172,8 @@ public class WorkflowInstanceProcessServiceImpl implements WorkflowInstanceProce
     }
 
     private boolean isStageRejected(final WorkflowStage stage, final WorkflowInstance instance) {
-        final long rejectionCount = this.workflowInstanceActionRepository.countByWorkflowInstanceIdAndStageCodeAndAction(instance.getId(),
+        // people, not clicks: one user rejecting twice must not reach a threshold of two alone
+        final long rejectionCount = this.workflowInstanceActionRepository.countDistinctActorsByInstanceAndStageAndAction(instance.getId(),
                 instance.getCurrentStageCode(), WorkflowApprovalAction.REJECT);
         return switch (stage.getRejectionPolicy()) {
             case ANY -> rejectionCount >= 1;

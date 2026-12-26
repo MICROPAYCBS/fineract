@@ -10,6 +10,8 @@
 package org.apache.fineract.workflow.serialization;
 
 import static org.apache.fineract.workflow.api.WorkflowApiConstants.ACTIONS_PARAM;
+import static org.apache.fineract.workflow.api.WorkflowApiConstants.DESCRIPTION_PARAM;
+import static org.apache.fineract.workflow.api.WorkflowApiConstants.ESCALATION_TARGET_STAGE_CODE_PARAM;
 import static org.apache.fineract.workflow.api.WorkflowApiConstants.EXPIRY_PERIOD_UNIT_PARAM;
 import static org.apache.fineract.workflow.api.WorkflowApiConstants.EXPIRY_PERIOD_VALUE_PARAM;
 import static org.apache.fineract.workflow.api.WorkflowApiConstants.FROM_STAGE_CODE_PARAM;
@@ -31,7 +33,9 @@ import static org.apache.fineract.workflow.api.WorkflowApiConstants.WORKFLOW_DEF
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
@@ -79,16 +83,31 @@ public class WorkflowDefinitionDataValidator {
         baseDataValidator.reset().parameter(TASK_PERMISSION_CODE_PARAM).value(request.getTaskPermissionCode()).notBlank()
                 .notExceedingLengthOf(100);
         baseDataValidator.reset().parameter(NAME_PARAM).value(request.getName()).notBlank().notExceedingLengthOf(255);
+        baseDataValidator.reset().parameter(DESCRIPTION_PARAM).value(request.getDescription()).ignoreIfNull().notExceedingLengthOf(1000);
         baseDataValidator.reset().parameter(PRIORITY_PARAM).value(request.getPriority()).ignoreIfNull().zeroOrPositiveAmount();
 
         if (request.getStages() != null) {
+            final Set<String> stageCodes = new HashSet<>();
             for (int i = 0; i < request.getStages().size(); i++) {
-                validateStage(request.getStages().get(i), i, baseDataValidator);
+                final WorkflowStageRequest stage = request.getStages().get(i);
+                if (stage == null) {
+                    baseDataValidator.reset().parameter(STAGES_PARAM + "[" + i + "]").value(null).notNull();
+                    continue;
+                }
+                validateStage(stage, i, baseDataValidator);
+                if (stage.getStageCode() != null && !stageCodes.add(stage.getStageCode())) {
+                    baseDataValidator.reset().parameter(STAGES_PARAM + "[" + i + "]." + STAGE_CODE_PARAM).failWithCode("duplicate");
+                }
             }
         }
         if (request.getTransitions() != null) {
             for (int i = 0; i < request.getTransitions().size(); i++) {
-                validateTransition(request.getTransitions().get(i), i, baseDataValidator);
+                final WorkflowTransitionRequest transition = request.getTransitions().get(i);
+                if (transition == null) {
+                    baseDataValidator.reset().parameter(TRANSITIONS_PARAM + "[" + i + "]").value(null).notNull();
+                    continue;
+                }
+                validateTransition(transition, i, baseDataValidator);
             }
         }
 
@@ -102,6 +121,9 @@ public class WorkflowDefinitionDataValidator {
         final String prefix = STAGES_PARAM + "[" + index + "].";
 
         baseDataValidator.reset().parameter(prefix + STAGE_CODE_PARAM).value(stage.getStageCode()).notBlank().notExceedingLengthOf(100);
+        baseDataValidator.reset().parameter(prefix + NAME_PARAM).value(stage.getName()).ignoreIfNull().notExceedingLengthOf(255);
+        baseDataValidator.reset().parameter(prefix + ESCALATION_TARGET_STAGE_CODE_PARAM).value(stage.getEscalationTargetStageCode())
+                .ignoreIfNull().notExceedingLengthOf(100);
         baseDataValidator.reset().parameter(prefix + STAGE_TYPE_PARAM).value(stage.getStageType()).notBlank()
                 .isOneOfTheseStringValues(STAGE_TYPES);
         baseDataValidator.reset().parameter(prefix + REQUIRED_APPROVALS_PARAM).value(stage.getRequiredApprovals()).notNull()

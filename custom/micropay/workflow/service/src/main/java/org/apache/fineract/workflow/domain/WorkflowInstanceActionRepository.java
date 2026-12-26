@@ -30,8 +30,6 @@ public interface WorkflowInstanceActionRepository extends JpaRepository<Workflow
     boolean existsByWorkflowInstanceIdAndStageCodeNotAndActionAndCreatedBy(Long workflowInstanceId, String stageCode,
             WorkflowApprovalAction action, Long createdBy);
 
-    long countByWorkflowInstanceIdAndStageCodeAndAction(Long workflowInstanceId, String stageCode, WorkflowApprovalAction action);
-
     List<WorkflowInstanceAction> findByWorkflowInstanceIdAndStageCodeAndAction(Long workflowInstanceId, String stageCode,
             WorkflowApprovalAction action);
 }

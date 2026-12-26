@@ -52,9 +52,7 @@ public class WorkflowDefinitionWritePlatformServiceImpl implements WorkflowDefin
 
         if (this.workflowDefinitionRepository.existsByTaskPermissionCodeAndNameIgnoreCase(request.getTaskPermissionCode(),
                 request.getName())) {
-            throw new WorkflowConfigurationException("duplicate.name",
-                    "A workflow named " + request.getName() + " already exists for task " + request.getTaskPermissionCode(),
-                    request.getName(), request.getTaskPermissionCode());
+            throw duplicateName(request);
         }
 
         final WorkflowDefinition definition = this.assembler.assembleNew(request);
@@ -73,6 +71,15 @@ public class WorkflowDefinitionWritePlatformServiceImpl implements WorkflowDefin
 
         final WorkflowDefinitionRequest request = this.dataValidator.validateAndParse(command.json());
         validateTaskExists(request.getTaskPermissionCode());
+        if (this.workflowDefinitionRepository.existsByTaskPermissionCodeAndNameIgnoreCaseAndIdNot(request.getTaskPermissionCode(),
+                request.getName(), definitionId)) {
+            throw duplicateName(request);
+        }
+
+        // The old stages must be gone before the new ones are written: in one flush the inserts come first, and a stage
+        // that keeps its code then breaks the unique index on definition and stage code.
+        definition.clearStructure();
+        this.workflowDefinitionRepository.flush();
         this.assembler.assembleUpdate(definition, request);
 
         if (definition.isActive()) {
@@ -148,6 +155,12 @@ public class WorkflowDefinitionWritePlatformServiceImpl implements WorkflowDefin
         return new CommandProcessingResultBuilder() //
                 .withEntityId(definitionId) //
                 .build();
+    }
+
+    private static WorkflowConfigurationException duplicateName(final WorkflowDefinitionRequest request) {
+        return new WorkflowConfigurationException("duplicate.name",
+                "A workflow named " + request.getName() + " already exists for task " + request.getTaskPermissionCode(), request.getName(),
+                request.getTaskPermissionCode());
     }
 
     private WorkflowDefinition findDefinition(final Long definitionId) {
