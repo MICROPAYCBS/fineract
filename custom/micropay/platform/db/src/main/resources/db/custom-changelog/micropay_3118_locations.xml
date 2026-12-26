@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  The places of Uganda, from region to village, and the village of each address.
+
+  Region and district codes are the ISO 3166-2:UG codes. ISO has no codes below the district: the numbers after it are
+  Micropay's own. A code is saved with addresses, so it is never changed or given to another place. A new or corrected
+  place comes in a new changeset, with a new data file if there are many: Liquibase refuses to start when a data file
+  that it has loaded is edited.
+
+  An address keeps the names as text (region in state_province_id, district in city, county in county_district,
+  sub-county in address_line_1, parish in address_line_2, village in town_village). location_code is worked out from
+  them, here for the addresses that exist and by LocationService for every address saved later. It stays empty when the
+  names are not a place in m_location.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3118_locations.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="3118-create-m-location" author="micropay">
+        <createTable tableName="m_location">
+            <column name="code" type="VARCHAR(30)">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="parent_code" type="VARCHAR(30)"/>
+            <column name="location_type" type="VARCHAR(20)" remarks="REGION, DISTRICT, COUNTY, SUB_COUNTY, PARISH or VILLAGE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="VARCHAR(100)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="3118-load-locations" author="micropay">
+        <loadData tableName="m_location" file="db/custom-data/uganda_locations_2026_12.csv" encoding="UTF-8" usePreparedStatements="true">
+            <column name="code" type="STRING"/>
+            <column name="parent_code" type="STRING"/>
+            <column name="location_type" type="STRING"/>
+            <column name="name" type="STRING"/>
+        </loadData>
+    </changeSet>
+
+    <changeSet id="3118-index-m-location" author="micropay">
+        <createIndex tableName="m_location" indexName="idx_m_location_parent_code">
+            <column name="parent_code"/>
+        </createIndex>
+        <createIndex tableName="m_location" indexName="idx_m_location_name">
+            <column name="name"/>
+        </createIndex>
+        <addForeignKeyConstraint constraintName="fk_m_location_parent" baseTableName="m_location" baseColumnNames="parent_code"
+                                 referencedTableName="m_location" referencedColumnNames="code"/>
+    </changeSet>
+
+    <changeSet id="3118-add-address-location-code" author="micropay">
+        <addColumn tableName="m_address">
+            <column name="location_code" type="VARCHAR(30)"/>
+        </addColumn>
+        <addForeignKeyConstraint constraintName="fk_m_address_location" baseTableName="m_address" baseColumnNames="location_code"
+                                 referencedTableName="m_location" referencedColumnNames="code"/>
+    </changeSet>
+
+    <changeSet id="3118-fill-address-location-code" author="micropay">
+        <sql>
+            UPDATE m_address SET location_code = (SELECT MIN(v.code) FROM m_location v
+                JOIN m_location p ON p.code = v.parent_code JOIN m_location s ON s.code = p.parent_code
+                JOIN m_location c ON c.code = s.parent_code JOIN m_location d ON d.code = c.parent_code
+                JOIN m_location r ON r.code = d.parent_code JOIN m_code_value st ON st.code_value = r.name
+                WHERE v.name = m_address.town_village AND p.name = m_address.address_line_2 AND s.name = m_address.address_line_1
+                AND c.name = m_address.county_district AND d.name = m_address.city AND st.id = m_address.state_province_id)
+            WHERE town_village &lt;&gt; ''
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

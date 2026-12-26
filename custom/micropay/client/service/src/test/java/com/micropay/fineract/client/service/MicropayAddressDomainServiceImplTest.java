@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -42,10 +43,12 @@ import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientAddress;
 import org.apache.fineract.portfolio.client.domain.ClientAddressRepository;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
+import org.apache.fineract.portfolio.location.service.LocationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -66,6 +69,8 @@ class MicropayAddressDomainServiceImplTest {
     private AddressDomainService delegate;
     @Mock
     private ClientRepositoryWrapper clients;
+    @Mock
+    private LocationService locations;
 
     private MicropayAddressDomainServiceImpl service;
     private Client client;
@@ -78,7 +83,8 @@ class MicropayAddressDomainServiceImplTest {
     @BeforeEach
     void setUp() {
         this.service = new MicropayAddressDomainServiceImpl(mock(Validator.class), mock(FieldConfigurationReadPlatformService.class),
-                mock(AddressRepository.class), this.repository, this.clients, mock(CodeValueRepository.class), mock(AddressMapper.class));
+                mock(AddressRepository.class), this.repository, this.clients, mock(CodeValueRepository.class), mock(AddressMapper.class),
+                this.locations);
         // upstream's service is built inside the constructor; the tests put a mock in its place
         ReflectionTestUtils.setField(this.service, "delegate", this.delegate);
 
@@ -157,6 +163,22 @@ class MicropayAddressDomainServiceImplTest {
             assertThat(error.getUserMessageGlobalisationCode()).isEqualTo("validation.msg.Address.isPrimary." + code);
             assertThat(error.getParameterName()).isEqualTo("isPrimary");
         });
+    }
+
+    // ---- location code
+
+    @Test
+    void theLocationCodeIsSavedAfterTheAddressIsFlushed() {
+        final ClientAddress home = existing(true, true);
+
+        final Long created = this.service.create(newAddress(null, null)).getResourceId();
+        this.service.update(change(home, null, null));
+
+        final InOrder order = inOrder(this.repository, this.locations);
+        order.verify(this.repository).saveAndFlush(any());
+        order.verify(this.locations).saveCodeOfAddress(created);
+        order.verify(this.repository).saveAndFlush(home);
+        order.verify(this.locations).saveCodeOfAddress(addressId(home));
     }
 
     // ---- office limit

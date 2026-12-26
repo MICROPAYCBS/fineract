@@ -342,6 +342,8 @@ allprojects  {
             // Liquibase runs these through <sqlFile>, whose checksum covers their comments: a header can't be added or
             // changed without failing validation on databases that already applied them (see LICENSE for their terms).
             '**/db/custom-sql/**',
+            // Data files that Liquibase loads through <loadData>; the checksum covers them in the same way.
+            '**/db/custom-data/**',
             // Editor and AI-assistant rule files, not part of the product.
             '**/.cursor/**',
             '**/.classpath',

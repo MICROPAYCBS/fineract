@@ -37,6 +37,7 @@ import org.apache.fineract.portfolio.client.domain.Client;
 import org.apache.fineract.portfolio.client.domain.ClientAddress;
 import org.apache.fineract.portfolio.client.domain.ClientAddressRepository;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
+import org.apache.fineract.portfolio.location.service.LocationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,6 +53,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <li>an inactive address cannot be primary, and the primary flag cannot be taken off the customer's only address;</li>
  * <li>after every change, if no active address is primary, the first active one becomes primary.</li>
  * </ul>
+ * The code of the village is saved with the address, worked out from its names (see {@link LocationService}).
+ * <p>
  * An address can be added or changed only for a client of the user's own offices.
  * <p>
  * Create returns the address id (not the client-address link id), which the update endpoint takes.
@@ -65,17 +68,19 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
     private final AddressDomainService delegate;
     private final ClientAddressRepository clientAddressRepository;
     private final ClientRepositoryWrapper clientRepositoryWrapper;
+    private final LocationService locationService;
     // the nested address objects of a client create are read into the typed request the address endpoint takes
     private static final Gson GSON = new Gson();
 
     public MicropayAddressDomainServiceImpl(final Validator validator,
             final FieldConfigurationReadPlatformService fieldConfigurationReadPlatformService, final AddressRepository addressRepository,
             final ClientAddressRepository clientAddressRepository, final ClientRepositoryWrapper clientRepositoryWrapper,
-            final CodeValueRepository codeValueRepository, final AddressMapper addressMapper) {
+            final CodeValueRepository codeValueRepository, final AddressMapper addressMapper, final LocationService locationService) {
         this.delegate = new AddressDomainServiceImpl(validator, fieldConfigurationReadPlatformService, addressRepository,
                 clientAddressRepository, clientRepositoryWrapper, codeValueRepository, addressMapper);
         this.clientAddressRepository = clientAddressRepository;
         this.clientRepositoryWrapper = clientRepositoryWrapper;
+        this.locationService = locationService;
     }
 
     @Override
@@ -98,6 +103,7 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
             applyPrimaryAddress(clientAddress);
         }
         this.clientAddressRepository.saveAndFlush(clientAddress);
+        this.locationService.saveCodeOfAddress(clientAddress.getAddress().getId());
         ensureClientHasPrimaryAddress(request.getClientId());
 
         return AddressCreateResponse.builder().resourceId(clientAddress.getAddress().getId()).clientId(response.getClientId()).build();
@@ -126,6 +132,7 @@ public class MicropayAddressDomainServiceImpl implements AddressDomainService {
             }
         }
         this.clientAddressRepository.saveAndFlush(clientAddress);
+        this.locationService.saveCodeOfAddress(clientAddress.getAddress().getId());
         ensureClientHasPrimaryAddress(request.getClientId());
         return response;
     }

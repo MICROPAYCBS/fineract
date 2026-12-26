@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  The report "Customers by district" (3117) takes the district from m_location when the address has a location code, so a
+  district that is renamed there counts once. An address without a code still counts under its city.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3119_customers_by_district_from_locations.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="3119-customers-by-district-from-locations" author="micropay">
+        <update tableName="stretchy_report">
+            <column name="report_sql" value="SELECT COALESCE(MIN(d.district), 'Not recorded') AS &quot;District&quot;, COUNT(DISTINCT c.id) AS &quot;Customers&quot;, COUNT(DISTINCT CASE WHEN c.status_enum = 300 THEN c.id END) AS &quot;Active customers&quot; FROM m_office o JOIN m_office ounder ON ounder.hierarchy LIKE CONCAT(o.hierarchy, '%') AND ounder.hierarchy LIKE CONCAT('${currentUserHierarchy}', '%') JOIN m_client c ON c.office_id = ounder.id LEFT JOIN (SELECT ca.client_id, COALESCE(ld.name, TRIM(a.city)) AS district FROM m_client_address ca JOIN m_address a ON a.id = ca.address_id LEFT JOIN m_location lv ON lv.code = a.location_code LEFT JOIN m_location lp ON lp.code = lv.parent_code LEFT JOIN m_location ls ON ls.code = lp.parent_code LEFT JOIN m_location lc ON lc.code = ls.parent_code LEFT JOIN m_location ld ON ld.code = lc.parent_code WHERE ca.is_active = TRUE AND TRIM(a.city) &lt;&gt; '') d ON d.client_id = c.id WHERE o.id = '${officeId}' GROUP BY UPPER(d.district) ORDER BY COUNT(DISTINCT c.id) DESC, UPPER(d.district)"/>
+            <where>report_name = 'Customers by district'</where>
+        </update>
+    </changeSet>
+
+</databaseChangeLog>
