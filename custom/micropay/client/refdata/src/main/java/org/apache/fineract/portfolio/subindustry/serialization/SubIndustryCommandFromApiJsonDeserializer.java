@@ -26,6 +26,7 @@ import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.portfolio.refdata.RiskLevels;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -105,15 +106,15 @@ public final class SubIndustryCommandFromApiJsonDeserializer {
         }
         if (this.fromApiJsonHelper.parameterExists(RISK_LEVEL, element)) {
             final String riskLevel = this.fromApiJsonHelper.extractStringNamed(RISK_LEVEL, element);
-            validator.reset().parameter(RISK_LEVEL).value(riskLevel).ignoreIfNull().notExceedingLengthOf(20);
+            RiskLevels.validate(validator, RISK_LEVEL, riskLevel);
         }
         if (this.fromApiJsonHelper.parameterExists(AML_RISK_LEVEL, element)) {
             final String amlRiskLevel = this.fromApiJsonHelper.extractStringNamed(AML_RISK_LEVEL, element);
-            validator.reset().parameter(AML_RISK_LEVEL).value(amlRiskLevel).ignoreIfNull().notExceedingLengthOf(20);
+            RiskLevels.validate(validator, AML_RISK_LEVEL, amlRiskLevel);
         }
         if (this.fromApiJsonHelper.parameterExists(CREDIT_RISK_LEVEL, element)) {
             final String creditRiskLevel = this.fromApiJsonHelper.extractStringNamed(CREDIT_RISK_LEVEL, element);
-            validator.reset().parameter(CREDIT_RISK_LEVEL).value(creditRiskLevel).ignoreIfNull().notExceedingLengthOf(20);
+            RiskLevels.validate(validator, CREDIT_RISK_LEVEL, creditRiskLevel);
         }
         validateAmount(EXPOSURE_LIMIT, element, validator);
         final BigDecimal turnoverMin = validateAmount(EXPECTED_TURNOVER_MIN, element, validator);

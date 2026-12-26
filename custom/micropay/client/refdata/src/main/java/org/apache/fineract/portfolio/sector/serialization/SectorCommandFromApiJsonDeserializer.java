@@ -25,6 +25,7 @@ import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.portfolio.refdata.RiskLevels;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -87,7 +88,7 @@ public final class SectorCommandFromApiJsonDeserializer {
         }
         if (this.fromApiJsonHelper.parameterExists(RISK_LEVEL, element)) {
             final String riskLevel = this.fromApiJsonHelper.extractStringNamed(RISK_LEVEL, element);
-            validator.reset().parameter(RISK_LEVEL).value(riskLevel).ignoreIfNull().notExceedingLengthOf(20);
+            RiskLevels.validate(validator, RISK_LEVEL, riskLevel);
         }
         if (this.fromApiJsonHelper.parameterExists(REGULATORY_CODE, element)) {
             final String regulatoryCode = this.fromApiJsonHelper.extractStringNamed(REGULATORY_CODE, element);

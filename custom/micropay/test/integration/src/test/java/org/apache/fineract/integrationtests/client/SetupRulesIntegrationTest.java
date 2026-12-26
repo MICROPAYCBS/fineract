@@ -124,6 +124,16 @@ public class SetupRulesIntegrationTest extends FeignIntegrationTest {
     }
 
     @Test
+    void onlyKnownRiskLevelsAreAccepted() {
+        final String start = "{\"industryCode\": \"" + code() + "\", \"industryName\": \"i\", \"amlRiskLevel\": ";
+        assertThatThrownBy(() -> FeignRawHttpHelper.post("/industries", start + "\"BANANA\"}")).hasMessageContaining("HTTP 400")
+                .hasMessageContaining("LOW, MEDIUM, HIGH");
+        final long industry = id(FeignRawHttpHelper.post("/industries", start + "\"high\"}"));
+        assertThat(read("/industries/" + industry).get("amlRiskLevel").getAsString()).isEqualTo("HIGH");
+        FeignRawHttpHelper.delete("/industries/" + industry);
+    }
+
+    @Test
     void anEnhancedCustomerNeedsAnAddressThatIsInUse() {
         final long customerClass = id(FeignRawHttpHelper.post("/customerclasses",
                 "{\"classCode\": \"" + code() + "\", \"className\": \"c\", \"legalFormId\": 1, \"kycLevel\": \"ENHANCED\", "

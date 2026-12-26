@@ -1,7 +1,7 @@
 # Decisions needed
 
-Things found on the way that change business rules, permissions or the database. Numbers 1, 3 and 6 are decided; 2, 4 and 5
-are still open and nothing is done for them yet.
+Things found on the way that change business rules, permissions or the database. Numbers 1, 3, 4 and 6 are decided; 2 and 5 are
+still open and nothing is done for them yet.
 
 1. **Interest recalculation. Decided on 2026-12-26: the fix stays in the loan commit.** The nightly job "Recalculate Interest
    For Loans", run without an office parameter, skipped every loan with no planned disbursement still to pay out: nearly all
@@ -18,8 +18,12 @@ are still open and nothing is done for them yet.
    Entity when `minAge` and `maxAge` are sent as null. A null for a code, name, flag, legal form or status is still ignored.
    The web form for customer classes already sent null for an emptied field; the sector and industry forms do so since
    2026-12-26 as well, and the drop-downs of all three offer None (`mifos-web-next`).
-4. **Risk level of sectors and industries is free text.** "BANANA" is accepted. Proposal: allow LOW, MEDIUM and HIGH only,
-   as customer classes do. Existing values need a check first.
+4. **Risk level of sectors and industries. Approved and done on 2026-12-26.** It was free text, and the customer risk score
+   counts a level it does not know as no risk. Sectors, industries and sub-industries now accept LOW, MEDIUM and HIGH only,
+   for the general, AML and credit risk level; small letters are accepted and kept as capitals. Stored values are not
+   changed: list them with `custom/micropay/tools/sql/find-unusual-risk-levels.sql` and correct them before deploying. A
+   record with an old value can still be changed as long as that value is not sent again; the web forms
+   (`mifos-web-next`) send it, so they ask for a valid level first.
 5. **Prohibited industries.** The flag only raises the fraud score. Should a prohibited industry also block onboarding, or
    need an approval?
 6. **Address check. Approved and done on 2026-12-26 (commit 1).** It belongs to the KYC level ENHANCED of a customer class, not

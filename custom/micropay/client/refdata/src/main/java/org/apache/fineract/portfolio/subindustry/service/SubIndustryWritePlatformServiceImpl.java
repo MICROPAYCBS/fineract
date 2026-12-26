@@ -19,6 +19,7 @@ import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.industry.domain.IndustryRepository;
 import org.apache.fineract.portfolio.industry.exception.IndustryNotFoundException;
+import org.apache.fineract.portfolio.refdata.RiskLevels;
 import org.apache.fineract.portfolio.subindustry.domain.SubIndustry;
 import org.apache.fineract.portfolio.subindustry.domain.SubIndustryRepository;
 import org.apache.fineract.portfolio.subindustry.exception.SubIndustryNotFoundException;
@@ -136,15 +137,16 @@ public class SubIndustryWritePlatformServiceImpl implements SubIndustryWritePlat
                     this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.REGULATORY_CODE, json));
         }
         if (json.has(SubIndustryCommandFromApiJsonDeserializer.RISK_LEVEL)) {
-            subIndustry.setRiskLevel(this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.RISK_LEVEL, json));
+            subIndustry.setRiskLevel(RiskLevels
+                    .stored(this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.RISK_LEVEL, json)));
         }
         if (json.has(SubIndustryCommandFromApiJsonDeserializer.AML_RISK_LEVEL)) {
-            subIndustry.setAmlRiskLevel(
-                    this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.AML_RISK_LEVEL, json));
+            subIndustry.setAmlRiskLevel(RiskLevels
+                    .stored(this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.AML_RISK_LEVEL, json)));
         }
         if (json.has(SubIndustryCommandFromApiJsonDeserializer.CREDIT_RISK_LEVEL)) {
-            subIndustry.setCreditRiskLevel(
-                    this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.CREDIT_RISK_LEVEL, json));
+            subIndustry.setCreditRiskLevel(RiskLevels
+                    .stored(this.fromApiJsonHelper.extractStringNamed(SubIndustryCommandFromApiJsonDeserializer.CREDIT_RISK_LEVEL, json)));
         }
         patchBoolean(json, SubIndustryCommandFromApiJsonDeserializer.PRIORITY, subIndustry::setPriorityFlag);
         patchBoolean(json, SubIndustryCommandFromApiJsonDeserializer.PROHIBITED, subIndustry::setProhibitedFlag);

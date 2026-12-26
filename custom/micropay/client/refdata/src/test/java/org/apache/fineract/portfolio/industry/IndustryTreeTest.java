@@ -146,6 +146,42 @@ class IndustryTreeTest {
         assertThrows(InvalidJsonException.class, () -> new SectorCommandFromApiJsonDeserializer(this.fixture.json).validateForCreate(" "));
     }
 
+    @Test
+    void onlyKnownRiskLevelsAreAccepted() {
+        for (String bad : List.of("BANANA", "Moderate", "Very High")) {
+            assertThat(refused(() -> this.sectorWrites.updateSector(5L, command("{'riskLevel':'" + bad + "'}")))).as(bad)
+                    .containsExactly("riskLevel");
+            final String levels = "{'riskLevel':'" + bad + "','amlRiskLevel':'" + bad + "','creditRiskLevel':'" + bad + "'}";
+            assertThat(refused(() -> this.industryWrites.updateIndustry(5L, command(levels)))).as(bad)
+                    .containsExactlyInAnyOrder("riskLevel", "amlRiskLevel", "creditRiskLevel");
+            assertThat(refused(() -> this.subWrites.updateSubIndustry(5L, command(levels)))).as(bad).containsExactlyInAnyOrder("riskLevel",
+                    "amlRiskLevel", "creditRiskLevel");
+        }
+
+        final String small = "{'riskLevel':'low','amlRiskLevel':'Medium','creditRiskLevel':'high'}";
+        this.sectorWrites.updateSector(5L, command("{'riskLevel':'low'}"));
+        this.industryWrites.updateIndustry(5L, command(small));
+        this.subWrites.updateSubIndustry(5L, command(small));
+        assertEquals("LOW", this.sector.getRiskLevel());
+        assertThat(List.of(this.industry.getRiskLevel(), this.industry.getAmlRiskLevel(), this.industry.getCreditRiskLevel()))
+                .containsExactly("LOW", "MEDIUM", "HIGH");
+        assertThat(List.of(this.sub.getRiskLevel(), this.sub.getAmlRiskLevel(), this.sub.getCreditRiskLevel())).containsExactly("LOW",
+                "MEDIUM", "HIGH");
+
+        this.sectorWrites.updateSector(5L, command("{'riskLevel':null}"));
+        assertNull(this.sector.getRiskLevel());
+        this.industryWrites.updateIndustry(5L, command("{'riskLevel':''}"));
+        assertNull(this.industry.getRiskLevel(), "an empty text is no level");
+    }
+
+    @Test
+    void anOldRiskLevelDoesNotBlockOtherChanges() {
+        this.sector.setRiskLevel("BANANA");
+        this.sectorWrites.updateSector(5L, command("{'description':'d'}"));
+        assertEquals("d", this.sector.getDescription());
+        assertEquals("BANANA", this.sector.getRiskLevel(), "not sent, so not checked");
+    }
+
     // ---- industries and sub-industries
 
     private static final String REST = ",'description':'d','regulatoryCode':'r','riskLevel':'LOW','amlRiskLevel':'MEDIUM',"

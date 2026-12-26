@@ -22,6 +22,7 @@ import org.apache.fineract.portfolio.industry.domain.Industry;
 import org.apache.fineract.portfolio.industry.domain.IndustryRepository;
 import org.apache.fineract.portfolio.industry.exception.IndustryNotFoundException;
 import org.apache.fineract.portfolio.industry.serialization.IndustryCommandFromApiJsonDeserializer;
+import org.apache.fineract.portfolio.refdata.RiskLevels;
 import org.apache.fineract.portfolio.sector.domain.SectorRepository;
 import org.apache.fineract.portfolio.sector.exception.SectorNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -133,15 +134,16 @@ public class IndustryWritePlatformServiceImpl implements IndustryWritePlatformSe
                     this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.REGULATORY_CODE, json));
         }
         if (json.has(IndustryCommandFromApiJsonDeserializer.RISK_LEVEL)) {
-            industry.setRiskLevel(this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.RISK_LEVEL, json));
+            industry.setRiskLevel(
+                    RiskLevels.stored(this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.RISK_LEVEL, json)));
         }
         if (json.has(IndustryCommandFromApiJsonDeserializer.AML_RISK_LEVEL)) {
-            industry.setAmlRiskLevel(
-                    this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.AML_RISK_LEVEL, json));
+            industry.setAmlRiskLevel(RiskLevels
+                    .stored(this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.AML_RISK_LEVEL, json)));
         }
         if (json.has(IndustryCommandFromApiJsonDeserializer.CREDIT_RISK_LEVEL)) {
-            industry.setCreditRiskLevel(
-                    this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.CREDIT_RISK_LEVEL, json));
+            industry.setCreditRiskLevel(RiskLevels
+                    .stored(this.fromApiJsonHelper.extractStringNamed(IndustryCommandFromApiJsonDeserializer.CREDIT_RISK_LEVEL, json)));
         }
         patchBoolean(json, IndustryCommandFromApiJsonDeserializer.PRIORITY_INDUSTRY, industry::setPriorityIndustryFlag);
         patchBoolean(json, IndustryCommandFromApiJsonDeserializer.PROHIBITED_INDUSTRY, industry::setProhibitedIndustryFlag);

@@ -19,6 +19,7 @@ import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuild
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
+import org.apache.fineract.portfolio.refdata.RiskLevels;
 import org.apache.fineract.portfolio.sector.domain.Sector;
 import org.apache.fineract.portfolio.sector.domain.SectorRepository;
 import org.apache.fineract.portfolio.sector.exception.SectorNotFoundException;
@@ -134,7 +135,8 @@ public class SectorWritePlatformServiceImpl implements SectorWritePlatformServic
             sector.setParentId(this.fromApiJsonHelper.extractLongNamed(SectorCommandFromApiJsonDeserializer.PARENT_ID, json));
         }
         if (json.has(SectorCommandFromApiJsonDeserializer.RISK_LEVEL)) {
-            sector.setRiskLevel(this.fromApiJsonHelper.extractStringNamed(SectorCommandFromApiJsonDeserializer.RISK_LEVEL, json));
+            sector.setRiskLevel(
+                    RiskLevels.stored(this.fromApiJsonHelper.extractStringNamed(SectorCommandFromApiJsonDeserializer.RISK_LEVEL, json)));
         }
         if (json.has(SectorCommandFromApiJsonDeserializer.REGULATORY_CODE)) {
             sector.setRegulatoryCode(this.fromApiJsonHelper.extractStringNamed(SectorCommandFromApiJsonDeserializer.REGULATORY_CODE, json));
