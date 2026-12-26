@@ -16,7 +16,8 @@ are still open and nothing is done for them yet.
 3. **Clearing an optional value on reference data. Approved and done on 2026-12-26 (commit 1).** An update of a sector,
    industry, sub-industry or customer class that sends null for an optional value now clears it. So a class with ages becomes
    Entity when `minAge` and `maxAge` are sent as null. A null for a code, name, flag, legal form or status is still ignored.
-   The web screens leave an emptied field out instead of sending null, so they need a change before a user can clear one.
+   The web form for customer classes already sent null for an emptied field; the sector and industry forms do so since
+   2026-12-26 as well, and the drop-downs of all three offer None (`mifos-web-next`).
 4. **Risk level of sectors and industries is free text.** "BANANA" is accepted. Proposal: allow LOW, MEDIUM and HIGH only,
    as customer classes do. Existing values need a check first.
 5. **Prohibited industries.** The flag only raises the fraud score. Should a prohibited industry also block onboarding, or
