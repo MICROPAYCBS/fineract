@@ -1,7 +1,7 @@
 # Approval for customers in a prohibited industry
 
-Status: agreed on 2026-12-26 with the recommendations A to D below. Steps 1 to 3 of the order are built (setting off by
-default); the query for existing customers is not. It answers decision 5 in `../test-coverage/decisions.md`.
+Status: agreed on 2026-12-26 with the recommendations A to D below. Everything is built, with the setting off by default.
+What is left is step 4 on the real data. It answers decision 5 in `../test-coverage/decisions.md`.
 
 ## Before this change
 
@@ -73,4 +73,5 @@ A separate step, "approve prohibited industry", that only these customers need.
 1. The web form reads sub-industries from the server.
 2. Database, server and tests, with the setting off.
 3. Web screens and help page.
-4. Run the query on the real data, mark the industries, switch the setting on.
+4. On the real data: mark the industries, run `custom/micropay/tools/sql/find-customers-in-prohibited-industries.sql`, review and approve
+   the customers it lists, then switch the setting on. It also counts the customers without a sub-industry.

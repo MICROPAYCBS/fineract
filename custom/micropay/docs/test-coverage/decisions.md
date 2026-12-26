@@ -26,7 +26,7 @@ still open and nothing is done for it yet.
    (`mifos-web-next`) send it, so they ask for a valid level first.
 5. **Prohibited industries. Decided on 2026-12-26: an approval, off by default.** The flag only raised the fraud score. With the
    setting `require-prohibited-industry-approval` on, such a customer needs an approval by another user before it is active. The
-   server part and the web screens are built; the query for existing customers is not. See `../specs/prohibited-industry-approval.md`.
+   server part, the web screens and the query for existing customers are built. See `../specs/prohibited-industry-approval.md`.
 6. **Address check. Approved and done on 2026-12-26 (commit 1).** It belongs to the KYC level ENHANCED of a customer class, not
    to its enhanced due diligence flag as written here before. Activating a client in such a class now needs an address that is
    active. Clients that are already active are not checked again.
