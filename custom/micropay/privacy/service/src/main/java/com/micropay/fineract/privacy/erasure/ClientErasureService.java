@@ -11,6 +11,7 @@ package com.micropay.fineract.privacy.erasure;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import com.micropay.fineract.privacy.erasure.ErasureBlockService.ClientFacts;
@@ -78,6 +79,7 @@ public class ClientErasureService {
     private final PrivacyAccessLogService accessLogService;
     private final ErasureBlockService blockService;
     private final ClientAnonymiser anonymiser;
+    private final LinkedDataEraser linkedDataEraser;
     private final FraudEngineClient engine;
     private final FromJsonHelper fromJsonHelper;
 
@@ -319,7 +321,8 @@ public class ClientErasureService {
 
     /**
      * The nightly Privacy Retention job: queues closed customers whose retention period has ended (and who are not
-     * queued, requested or erased already) and retries pending scrubs in the fraud engine. Never erases.
+     * queued, requested or erased already) and retries pending scrubs in the fraud engine. Customers erased before
+     * linked data and the audit trail were part of an erasure get that step once. Never erases anyone else.
      */
     public RunSummary runRetention() {
         final int years = blockService.retentionYears();
@@ -340,6 +343,7 @@ public class ClientErasureService {
                     row.get("id"), ErasureConstants.STATUS_QUEUED, sqlDate(closedOn), years,
                     sqlDate(ErasureBlockService.retentionEndsOn(closedOn, years)), now);
         }
+        completeEarlierErasures();
         int scrubbed = 0;
         int failed = 0;
         for (Long id : jdbcTemplate.queryForList(
@@ -354,6 +358,22 @@ public class ClientErasureService {
         log.info("Privacy Retention: {} customers queued for erasure, {} scrubbed in the fraud engine, {} scrubs pending", due.size(),
                 scrubbed, failed);
         return new RunSummary(due.size(), scrubbed, failed);
+    }
+
+    /** The step added later, for customers who were erased without it. A legal hold placed since then stops it. */
+    private void completeEarlierErasures() {
+        for (Map<String, Object> row : jdbcTemplate.queryForList(
+                "SELECT e.id, e.client_id, e.erased_summary FROM m_privacy_erasure e "
+                        + "WHERE e.status = ? AND (e.erased_summary IS NULL OR e.erased_summary NOT LIKE ?) AND NOT EXISTS (SELECT 1 FROM "
+                        + "m_privacy_legal_hold h WHERE h.client_id = e.client_id AND h.released_on_utc IS NULL) ORDER BY e.id",
+                ErasureConstants.STATUS_ERASED, "%\"" + LinkedDataEraser.AUDIT_ENTRIES + "\"%")) {
+            final Object before = row.get("erased_summary");
+            final JsonObject summary = before == null ? new JsonObject() : JsonParser.parseString(before.toString()).getAsJsonObject();
+            final Map<String, Object> erased = linkedDataEraser.erase(((Number) row.get("client_id")).longValue());
+            erased.forEach((kind, count) -> summary.add(kind, GSON.toJsonTree(count)));
+            jdbcTemplate.update("UPDATE m_privacy_erasure SET erased_summary = ? WHERE id = ?", GSON.toJson(summary), row.get("id"));
+            log.info("Erasure {}: linked data and audit trail cleaned", row.get("id"));
+        }
     }
 
     // ---- Helpers

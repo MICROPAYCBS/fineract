@@ -86,6 +86,8 @@ class ClientErasureServiceTest {
     @Mock
     private ClientAnonymiser anonymiser;
     @Mock
+    private LinkedDataEraser linkedDataEraser;
+    @Mock
     private FraudEngineClient engine;
 
     private ClientErasureService service;
@@ -97,7 +99,7 @@ class ClientErasureServiceTest {
         ThreadLocalContextUtil.setTenant(new FineractPlatformTenant(1L, "default", "Default", "UTC", null));
         ThreadLocalContextUtil.setBusinessDates(new HashMap<>(Map.of(BusinessDateType.BUSINESS_DATE, LocalDate.of(2026, 12, 23))));
         this.service = new ClientErasureService(this.jdbcTemplate, this.context, this.accessService, this.accessLog, this.blockService,
-                this.anonymiser, this.engine, new FromJsonHelper());
+                this.anonymiser, this.linkedDataEraser, this.engine, new FromJsonHelper());
         this.user = mock(AppUser.class);
         lenient().when(this.user.getId()).thenReturn(APPROVER_ID);
         lenient().when(this.context.authenticatedUser()).thenReturn(this.user);

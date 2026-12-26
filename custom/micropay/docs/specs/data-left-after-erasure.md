@@ -1,6 +1,7 @@
 # Personal data that stays after an erasure
 
-Status: list and proposal of 2026-12-26 for decision 2 in `../test-coverage/decisions.md`. Nothing is changed yet.
+Status: decided and built on 2026-12-26 (decision 2 in `../test-coverage/decisions.md`). The answers are at the end. The list below
+describes the state before the change.
 
 ## How the list was made
 
@@ -21,15 +22,15 @@ The erasure itself did what it should: profile, contacts, identifier, address, f
 | 3 | Events waiting for or sent to Kafka, `m_external_event` | Name, phone, email and date of birth in customer events | found for another customer | Delete after 30 days |
 | 4 | Payment details, `m_payment_detail` | Account, cheque, bank and receipt numbers typed at the counter | found | Mask account and cheque number, keep the receipt number |
 | 5 | External ids of savings accounts, loans and shares | Whatever another system calls the account | found (savings) | Clear |
-| 6 | Documents attached to loans and savings accounts, `m_document` and their files | Any scan: contracts, IDs, payslips | code | Delete with their files |
+| 6 | Documents attached to loans and savings accounts, `m_document` and their files | Any scan: contracts, IDs, payslips | code | **Keep** (decided: documents are never deleted) |
 | 7 | Guarantors on the customer's loans who are not customers, `m_guarantor` | Another person's name, address, phone, national ID, date of birth | code | Clear once the loan is closed (already a condition for erasure) |
 | 8 | Phone number or email linked to an account for payments between systems, `interop_identifier` | Phone number, email | code | Delete |
-| 9 | Credit bureau reports, `m_creditreport` | National ID and the report | code | Delete |
+| 9 | Credit bureau reports, `m_creditreport` | National ID and the report | code | Keep for now: it is a stored report, and no Micropay screen uses it |
 | 10 | Removed blacklist entries, `m_client_blacklist` | Customer name, reference, comments | found | Replace the name, clear the free text, keep reason code, dates and users |
 | 11 | Fraud holds, `m_fraud_hold` | Free text: reason, reference, release note | found | Clear the free text, keep the rest |
 | 12 | Risk overrides and review note, `m_client_risk_override`, `m_client_risk_score` | Free text: reason, decision note, review note | found | Clear the free text, keep tier, dates and users |
 | 13 | Other free text on accounts: collateral, reschedule comment, NPA note, block reason, transfer description, batch lines | May name the customer | code | Clear, except batch lines and transfers (accounting records) |
-| 14 | FIA reports, `m_fia_report` (grounds, action, XML) and `m_fia_report_alert` | The full identity of the customer, as reported | code | Keep until compliance decides |
+| 14 | FIA reports, `m_fia_report` (grounds, action, XML) and `m_fia_report_alert` | The full identity of the customer, as reported | code | **Keep** (decided) |
 | 15 | Erasure and legal hold reasons, privacy access log | Free text typed by staff | found | Keep: they are the proof. Tell staff on the form not to write names |
 | 16 | Scoring decisions and risk factors | Figures and codes, no names seen | found, looked at | Keep |
 | 17 | Backups, server logs, Kafka | Everything above | known, in the help pages | Expires by itself |
@@ -61,13 +62,33 @@ The erasure itself did what it should: profile, contacts, identifier, address, f
 Masking cannot be undone. It would run only inside an approved erasure, after the retention period, with every existing block
 still in place.
 
-## Questions
+## Answers
 
-| | Question | Recommendation |
+| | Question | Answer |
 |---|---|---|
 | A | Mask personal values in both audit tables at erasure? | Yes |
 | B | Clear free text on removed blacklist entries, released holds and overrides, and keep the codes, dates and users? | Yes |
-| C | Delete documents attached to the customer's loans and savings accounts? | Yes; contracts then exist only on paper or elsewhere, so check that this is acceptable |
-| D | What happens to an FIA report once its own 10 years are over? | Ask compliance; keep it until they answer |
+| C | Delete documents attached to the customer's loans and savings accounts? | No. Documents submitted are not deleted, regardless of the retention period |
+| D | What happens to an FIA report once its own 10 years are over? | It is kept |
 
-A to C change what the bank keeps, so compliance should confirm them as well. This document is not legal advice.
+## What was built
+
+- `LinkedDataEraser`: places 4, 5, 7, 8 and 10 to 13, plus the reason of industry approvals (`m_client_industry_approval`).
+- `AuditTrailMasker`: places 1 and 2. Entries about FIA reports, erasures, legal holds and scoring decisions are left alone.
+- `ClientAnonymiser` no longer deletes the customer's own documents, which it did before. Following answer C they stay with
+  their files, and so does the link from a consent to its evidence. Scans of identity documents move to the customer's own
+  documents, because the identity record they were attached to is removed. The photo is still deleted.
+- Customers erased before this change get places 4 to 13 and the audit tables once, in the nightly **Privacy Retention** job
+  (`ClientErasureService.completeEarlierErasures`), unless a legal hold is in force. Documents deleted by those earlier
+  erasures cannot be brought back.
+
+## What still stays
+
+- Place 3, `m_external_event`: a setting for the administrator, not code. Switch on **Purge External Events** and
+  `purge-external-events-older-than-days`. It deletes sent events only.
+- A request to create the customer that **failed**: it was never linked to a customer, so it cannot be found by customer.
+- Because documents and ID scans are kept, an erased customer can still be identified by someone who may open them. The
+  result is therefore a reduction of personal data, not full anonymity. Compliance should confirm that this is acceptable and
+  write down why the documents are kept.
+
+Masking cannot be undone. Compliance should confirm A to D. This document is not legal advice.

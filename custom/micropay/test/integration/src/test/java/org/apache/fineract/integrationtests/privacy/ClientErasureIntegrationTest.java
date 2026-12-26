@@ -15,12 +15,15 @@ import com.micropay.fineract.integrationtests.MicropayClientHelper;
 import feign.Headers;
 import feign.Param;
 import feign.RequestLine;
+import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.apache.fineract.client.feign.FineractFeignClient;
+import org.apache.fineract.client.feign.FineractMultipartEncoder.MultipartData;
 import org.apache.fineract.client.feign.util.CallFailedRuntimeException;
+import org.apache.fineract.client.models.DocumentData;
 import org.apache.fineract.client.models.GetClientsClientIdResponse;
 import org.apache.fineract.client.models.GlobalConfigurationPropertyData;
 import org.apache.fineract.client.models.PostRolesRequest;
@@ -30,6 +33,7 @@ import org.apache.fineract.client.models.PutRolesRoleIdPermissionsRequest;
 import org.apache.fineract.integrationtests.client.FeignIntegrationTest;
 import org.apache.fineract.integrationtests.client.feign.helpers.FeignClientHelper;
 import org.apache.fineract.integrationtests.client.feign.modules.ClientRequestBuilders;
+import org.apache.fineract.integrationtests.common.AuditHelper;
 import org.apache.fineract.integrationtests.common.FineractFeignClientHelper;
 import org.apache.fineract.integrationtests.common.Utils;
 import org.assertj.core.api.Assertions;
@@ -145,6 +149,36 @@ public class ClientErasureIntegrationTest extends FeignIntegrationTest {
 
         final CallFailedRuntimeException again = fail(() -> erasure(approver()).decide(erasureId, "approve", "{}"));
         assertThat(again.getResponseBody()).contains("error.msg.privacy.erasure.not.requested");
+    }
+
+    @Test
+    void documentsStayAndTheAuditTrailLosesThePerson() {
+        final String firstname = Utils.uniqueRandomStringGenerator("Quill", 8);
+        final Long clientId = MicropayClientHelper.createClient(ClientRequestBuilders.defaultClient().firstname(firstname)).getClientId();
+        final Long identifierId = ok(() -> fineractClient().clientIdentifier().retrieveAllClientIdentifiers(clientId)).get(0).getId();
+        final Long own = upload("clients", clientId);
+        final Long scan = upload("client_identifiers", identifierId);
+        assertThat(created(clientId)).contains(firstname);
+        new FeignClientHelper(fineractClient()).closeClient(clientId, Utils.getLocalDateOfTenant().format(DATE));
+
+        final Map<String, Object> requested = erasure(fineractClient()).request(clientId, "{\"reason\":\"Customer asked\"}");
+        erasure(approver()).decide(id(requested, "resourceId"), "approve", "{}");
+
+        Assertions.assertThat(ok(() -> fineractClient().documentsFixed().retrieveAllDocuments("clients", clientId)))
+                .extracting(DocumentData::getId).containsExactlyInAnyOrder(own, scan);
+        assertThat(created(clientId)).contains("[Erased]").doesNotContain(firstname);
+    }
+
+    private Long upload(final String entity, final Long entityId) {
+        final MultipartData file = new MultipartData()
+                .addFile("file", "scan.pdf", "%PDF-1.4 test".getBytes(StandardCharsets.UTF_8), "application/pdf").addText("name", "Scan");
+        return ok(() -> fineractClient().documentsFixed().createDocument(entity, entityId, file)).getResourceId();
+    }
+
+    /** The request that created the customer, as the audit trail shows it. */
+    private String created(final Long clientId) {
+        final Long auditId = AuditHelper.getAuditDetails(clientId.intValue(), "CREATE", "CLIENT").get(0).getId();
+        return ok(() -> fineractClient().audits().retrieveAuditEntry(auditId)).getCommandAsJson();
     }
 
     @Test

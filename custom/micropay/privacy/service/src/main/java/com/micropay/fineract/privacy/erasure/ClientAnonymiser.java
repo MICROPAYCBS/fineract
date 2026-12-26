@@ -23,10 +23,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Anonymises one customer: the name becomes "Erased client {id}", contact details, identity numbers and the date of
- * birth are cleared, and addresses, contacts, family members, identification documents, the photo, documents (with
- * their files), other bank accounts and personal fields elsewhere are removed. Accounts, transactions and the general
- * ledger are kept. Runs in the caller's transaction; stored files are deleted as it goes (they cannot be rolled back,
- * so this runs last).
+ * birth are cleared, and addresses, contacts, family members, identity numbers, the photo, other bank accounts and
+ * personal fields elsewhere are removed. Documents are kept, whatever the retention period; scans of identity documents
+ * move to the customer's own documents, since the identity record they hung on is removed. Accounts, transactions and
+ * the general ledger are kept. Runs in the caller's transaction; the photo's file cannot be rolled back.
  */
 @Slf4j
 @Component
@@ -38,26 +38,22 @@ public class ClientAnonymiser {
     private final JdbcTemplate jdbcTemplate;
     private final PrivacySettings settings;
     private final ContentStoreService contentStore;
+    private final LinkedDataEraser linkedDataEraser;
 
     /** What was erased, as counts per kind (for the evidence record). */
     public Map<String, Object> anonymise(Long clientId) {
         final Map<String, Object> erased = new LinkedHashMap<>();
         final String erasedText = ErasureConstants.ERASED_TEXT;
 
-        // Documents (signature included) and their files; identifiers' documents too
-        jdbcTemplate.update("UPDATE m_client_consent SET evidence_document_id = NULL, notes = NULL WHERE client_id = ?", clientId);
-        final List<Map<String, Object>> documents = jdbcTemplate.queryForList("SELECT id, location, storage_type_enum FROM m_document "
-                + "WHERE (parent_entity_type = 'clients' AND parent_entity_id = ?) OR (parent_entity_type = 'client_identifiers' AND "
-                + "parent_entity_id IN (SELECT id FROM m_client_identifier WHERE client_id = ?))", clientId, clientId);
-        int filesLeft = 0;
-        for (Map<String, Object> document : documents) {
-            jdbcTemplate.update("DELETE FROM m_document WHERE id = ?", document.get("id"));
-            if (!deleteFile(document.get("location"), document.get("storage_type_enum"))) {
-                filesLeft++;
-            }
-        }
-        erased.put("documents", documents.size());
+        // Documents stay, and so does the link from a consent to its evidence
+        jdbcTemplate.update("UPDATE m_client_consent SET notes = NULL WHERE client_id = ?", clientId);
+        jdbcTemplate.update("UPDATE m_document SET parent_entity_type = 'clients', parent_entity_id = ? WHERE "
+                + "parent_entity_type = 'client_identifiers' AND parent_entity_id IN (SELECT id FROM m_client_identifier WHERE client_id = ?)",
+                clientId, clientId);
+        erased.put("documentsKept", jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM m_document WHERE parent_entity_type = 'clients' AND parent_entity_id = ?", Long.class, clientId));
 
+        int filesLeft = 0;
         // Photo
         final List<Long> imageIds = jdbcTemplate.queryForList("SELECT image_id FROM m_client WHERE id = ? AND image_id IS NOT NULL",
                 Long.class, clientId);
@@ -116,6 +112,7 @@ public class ClientAnonymiser {
                 "UPDATE scheduled_email_messages_outbound SET email_address = ?, email_subject = ?, message = ? WHERE client_id = ?",
                 erasedText, erasedText, erasedText, clientId));
         erased.put("datatableColumns", datatables(clientId));
+        erased.putAll(linkedDataEraser.erase(clientId));
 
         // The customer record itself, last
         final Map<String, Object> client = jdbcTemplate.queryForMap("SELECT fullname FROM m_client WHERE id = ?", clientId);
