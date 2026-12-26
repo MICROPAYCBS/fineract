@@ -437,7 +437,9 @@ public class MicropayLoanReadPlatformServiceImpl implements LoanReadPlatformServ
             }
 
             if (searchParameters.getOfficeId() != null) {
-                where.append(" and c.office_id = ?");
+                // a loan of a group has no client
+                where.append(" and (c.office_id = ? or g.office_id = ?)");
+                args.add(searchParameters.getOfficeId());
                 args.add(searchParameters.getOfficeId());
                 filterNeedsClientAndGroup = true;
             }
@@ -753,7 +755,8 @@ public class MicropayLoanReadPlatformServiceImpl implements LoanReadPlatformServ
                 SELECT l.id
                 FROM m_loan l
                 INNER JOIN m_loan_repayment_schedule mr ON mr.loan_id = l.id
-                LEFT JOIN m_loan_disbursement_detail dd ON dd.loan_id=l.id AND dd.disbursedon_date IS NULL
+                LEFT JOIN m_loan_disbursement_detail dd
+                    ON dd.loan_id=l.id AND dd.disbursedon_date IS NULL AND dd.is_reversed = FALSE
                 -- for past due interest recalculation
                 LEFT JOIN m_loan_recalculation_details rcd ON rcd.loan_id = l.id
                 -- For Floating rate changes
@@ -768,7 +771,6 @@ public class MicropayLoanReadPlatformServiceImpl implements LoanReadPlatformServ
                 WHERE l.loan_status_id = ?
                   AND l.is_npa = FALSE
                   AND l.is_charged_off = FALSE
-                  AND dd.is_reversed = FALSE
                   AND (
                         (l.interest_recalculation_enabled = TRUE
                             AND (l.interest_recalcualated_on IS NULL OR l.interest_recalcualated_on <> ?)

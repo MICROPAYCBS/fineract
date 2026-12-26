@@ -26,6 +26,7 @@
 package com.micropay.fineract.loan.service;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import jakarta.persistence.PersistenceException;
 import java.text.MessageFormat;
@@ -42,6 +43,7 @@ import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResultBuilder;
+import org.apache.fineract.infrastructure.core.data.DataValidatorBuilder;
 import org.apache.fineract.infrastructure.core.exception.ErrorHandler;
 import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
@@ -156,7 +158,8 @@ public class MicropayLoanProductWritePlatformServiceJpaRepositoryImpl implements
             this.context.authenticatedUser();
 
             this.fromApiJsonDeserializer.validateForCreate(command);
-            validateInputDates(command);
+            validateInputDates(command, null);
+            validateListedValues(command);
 
             final Fund fund = findFundByIdIfProvided(command.longValueOfParameterNamed("fundId"));
 
@@ -262,7 +265,8 @@ public class MicropayLoanProductWritePlatformServiceJpaRepositoryImpl implements
                     .orElseThrow(() -> new LoanProductNotFoundException(loanProductId));
 
             this.fromApiJsonDeserializer.validateForUpdate(command, product);
-            validateInputDates(command);
+            validateInputDates(command, product);
+            validateListedValues(command);
 
             if (anyChangeInCriticalFloatingRateLinkedParams(command, product)
                     && this.loanRepositoryWrapper.doNonClosedLoanAccountsExistForProduct(product.getId())) {
@@ -517,13 +521,60 @@ public class MicropayLoanProductWritePlatformServiceJpaRepositoryImpl implements
         return (realCause.getMessage().contains("short_name") && realCause.getMessage().toLowerCase(Locale.ROOT).contains("duplicate"));
     }
 
-    private void validateInputDates(final JsonCommand command) {
-        final LocalDate startDate = command.localDateValueOfParameterNamed("startDate");
-        final LocalDate closeDate = command.localDateValueOfParameterNamed("closeDate");
+    /** On an update, a date that is not sent keeps the stored value, so the other date is compared with that one. */
+    private void validateInputDates(final JsonCommand command, final LoanProduct product) {
+        final LocalDate startDate = product == null || command.parameterExists("startDate")
+                ? command.localDateValueOfParameterNamed("startDate")
+                : product.getStartDate();
+        final LocalDate closeDate = product == null || command.parameterExists("closeDate")
+                ? command.localDateValueOfParameterNamed("closeDate")
+                : product.getCloseDate();
 
         if (closeDate != null && DateUtils.isBefore(closeDate, startDate)) {
             throw new LoanProductDateException(startDate.toString(), closeDate.toString());
         }
+    }
+
+    /** The update reads these lists without checking them, and an unknown value was a server error. */
+    private void validateListedValues(final JsonCommand command) {
+        final List<ApiParameterError> errors = new ArrayList<>();
+        final DataValidatorBuilder validator = new DataValidatorBuilder(errors).resource("loanproduct");
+        validateNames(command, LoanProductConstants.SUPPORTED_INTEREST_REFUND_TYPES, LoanSupportedInterestRefundTypes.class, validator);
+        validateNames(command, LoanProductConstants.SUPPORTED_FEE_REFUND_TYPES, LoanSupportedFeeRefundTypes.class, validator);
+        final JsonArray rates = arrayOrNull(command, LoanProductConstants.RATES_PARAM_NAME, validator);
+        if (rates != null) {
+            for (final JsonElement rate : rates) {
+                if (!rate.isJsonObject()) {
+                    validator.reset().parameter(LoanProductConstants.RATES_PARAM_NAME).failWithCode("must.be.objects.with.an.id");
+                }
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new PlatformApiDataValidationException(errors);
+        }
+    }
+
+    private static <E extends Enum<E>> void validateNames(final JsonCommand command, final String parameter, final Class<E> names,
+            final DataValidatorBuilder validator) {
+        final JsonArray values = arrayOrNull(command, parameter, validator);
+        if (values != null) {
+            for (final JsonElement value : values) {
+                validator.reset().parameter(parameter).value(value.isJsonPrimitive() ? value.getAsString() : null).notNull()
+                        .isOneOfEnumValues(names);
+            }
+        }
+    }
+
+    private static JsonArray arrayOrNull(final JsonCommand command, final String parameter, final DataValidatorBuilder validator) {
+        if (!command.parameterExists(parameter)) {
+            return null;
+        }
+        final JsonElement value = command.parsedJson().getAsJsonObject().get(parameter);
+        if (value == null || !value.isJsonArray()) {
+            validator.reset().parameter(parameter).failWithCode("must.be.an.array");
+            return null;
+        }
+        return value.getAsJsonArray();
     }
 
     private void logAsErrorUnexpectedDataIntegrityException(final Exception dve) {
