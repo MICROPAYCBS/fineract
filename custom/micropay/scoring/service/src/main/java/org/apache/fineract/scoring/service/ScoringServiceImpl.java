@@ -12,8 +12,12 @@ package org.apache.fineract.scoring.service;
 import static org.apache.fineract.scoring.api.ScoringApiConstants.MODULE_ENABLED_PROPERTY;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.math.BigDecimal;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +65,7 @@ public class ScoringServiceImpl implements ScoringService {
     private final ScoringInputCollector inputCollector;
     private final ScoringEngine scoringEngine;
     private final ScoringOverrideRepository overrideRepository;
+    private final ScoringAccess access;
 
     @Override
     @Transactional(readOnly = true)
@@ -138,6 +143,7 @@ public class ScoringServiceImpl implements ScoringService {
     public ScoringResult test(final Long scorecardId, final Long loanId) {
         final Scorecard scorecard = this.scoringScorecardRepository.findById(scorecardId)
                 .orElseThrow(() -> new ScorecardNotFoundException(scorecardId));
+        this.access.requireReadableLoan(loanId);
         final LoanFacts loan = this.inputCollector.loanFacts(loanId);
         if (loan == null || loan.clientId() == null) {
             throw new ScoringConfigurationException("loan.not.scorable", "Loan " + loanId + " does not exist or has no client", loanId);
@@ -151,8 +157,40 @@ public class ScoringServiceImpl implements ScoringService {
         if (loanId == null) {
             return Optional.empty();
         }
-        return this.overrideRepository.findFirstByLoanIdOrderByIdDesc(loanId).filter(override -> !this.decisionRepository
-                .existsByLoanIdAndIdGreaterThanAndTriggerIn(loanId, override.getDecisionId(), RESCORING_TRIGGERS));
+        return this.overrideRepository
+                .findFirstByLoanIdOrderByIdDesc(loanId).filter(override -> !this.decisionRepository
+                        .existsByLoanIdAndIdGreaterThanAndTriggerIn(loanId, override.getDecisionId(), RESCORING_TRIGGERS))
+                .filter(this::stillCovers);
+    }
+
+    /**
+     * An override answers what was known when it was made. The scoring at approval and disbursal can find something
+     * new, such as a blacklisting: the override does not cover a worse outcome, or a decline by a rule that had not
+     * fired.
+     */
+    private boolean stillCovers(final ScoringOverride override) {
+        final ScoringDecision latest = this.decisionRepository.findFirstByLoanIdOrderByIdDesc(override.getLoanId()).orElse(null);
+        if (latest == null || latest.getId().equals(override.getDecisionId())
+                || latest.getOutcome().compareTo(override.getToOutcome()) <= 0) {
+            return true;
+        }
+        final ScoringDecision overridden = this.decisionRepository.findById(override.getDecisionId()).orElse(null);
+        return overridden != null && latest.getOutcome().compareTo(overridden.getOutcome()) <= 0
+                && firedDeclineRules(overridden).containsAll(firedDeclineRules(latest));
+    }
+
+    private static Set<String> firedDeclineRules(final ScoringDecision decision) {
+        final Set<String> fired = new HashSet<>();
+        if (decision.getRuleResults() == null) {
+            return fired;
+        }
+        for (final JsonElement element : JsonParser.parseString(decision.getRuleResults()).getAsJsonArray()) {
+            final JsonObject rule = element.getAsJsonObject();
+            if (rule.get("fired").getAsBoolean() && ScoringOutcome.DECLINE.name().equals(rule.get("outcome").getAsString())) {
+                fired.add(rule.get("ruleType").getAsString() + ":" + rule.get("reasonCode").getAsString());
+            }
+        }
+        return fired;
     }
 
     @Override

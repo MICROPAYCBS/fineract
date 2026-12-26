@@ -76,6 +76,10 @@ public class ScoringLimitPolicyDataValidator {
         for (int i = 0; i < bands.size(); i++) {
             final BandRequest band = bands.get(i);
             final String prefix = "bands[" + i + "].";
+            if (band == null) {
+                validator.reset().parameter(prefix.substring(0, prefix.length() - 1)).value(null).notNull();
+                continue;
+            }
             validator.reset().parameter(prefix + "grade").value(band.getGrade()).notBlank().notExceedingLengthOf(10);
             validator.reset().parameter(prefix + "maxAmount").value(band.getMaxAmount()).notNull().zeroOrPositiveAmount();
             validator.reset().parameter(prefix + "multiplier").value(band.getMultiplier()).ignoreIfNull().zeroOrPositiveAmount();
@@ -89,6 +93,7 @@ public class ScoringLimitPolicyDataValidator {
         if (!errors.isEmpty()) {
             throw new PlatformApiDataValidationException(errors);
         }
+        request.setMode(request.getMode().toUpperCase(Locale.ROOT));
         return request;
     }
 }

@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
@@ -81,8 +82,12 @@ public class ScoringAuthorityDataValidator {
         validateRange(validator, MIN_EXPOSURE_PARAM, request.getMinExposure(), MAX_EXPOSURE_PARAM, request.getMaxExposure());
         final List<String> grades = nullToEmpty(request.getGrades());
         for (int i = 0; i < grades.size(); i++) {
-            validator.reset().parameter(GRADES_PARAM + "[" + i + "]").value(grades.get(i)).notBlank().notExceedingLengthOf(10);
+            validator.reset().parameter(GRADES_PARAM + "[" + i + "]").value(grades.get(i)).notBlank().notExceedingLengthOf(10)
+                    .matchesRegularExpression("[^,]*", "A grade cannot contain a comma");
         }
+        // stored as one list
+        validator.reset().parameter(GRADES_PARAM).value(String.join(",", grades.stream().filter(Objects::nonNull).toList()))
+                .notExceedingLengthOf(100);
         final List<String> outcomes = nullToEmpty(request.getOutcomes());
         for (int i = 0; i < outcomes.size(); i++) {
             validator.reset().parameter(OUTCOMES_PARAM + "[" + i + "]").value(outcomes.get(i)).notBlank()
@@ -111,6 +116,7 @@ public class ScoringAuthorityDataValidator {
         if (!errors.isEmpty()) {
             throw new PlatformApiDataValidationException(errors);
         }
+        request.setToOutcome(request.getToOutcome().toUpperCase(Locale.ROOT));
         return request;
     }
 

@@ -48,6 +48,7 @@ public class ScoringAuthorityWritePlatformServiceImpl implements ScoringAuthorit
     private final ScoringOverrideRepository overrideRepository;
     private final ScoringService scoringService;
     private final JdbcTemplate jdbcTemplate;
+    private final ScoringAccess access;
 
     @Override
     @Transactional
@@ -89,6 +90,7 @@ public class ScoringAuthorityWritePlatformServiceImpl implements ScoringAuthorit
             throw new ScoringConfigurationException("override.no.loan", "Scoring decision " + decisionId + " is not for a loan",
                     decisionId);
         }
+        this.access.requireOwnLoan(loanId);
         final Long latestId = this.decisionRepository.findFirstByLoanIdOrderByIdDesc(loanId).map(ScoringDecision::getId).orElse(null);
         if (!decisionId.equals(latestId)) {
             throw new ScoringConfigurationException("override.decision.not.latest",

@@ -15,7 +15,7 @@ The setup and user guide, with a worked example and a demo seed script, is in `d
 | --- | --- |
 | Loan submitted | Scored after the submission commits. Submission is never blocked. A submission held for maker-checker is not scored. |
 | Loan approved | Scored again with the approved amount. In `ENFORCED` mode a `DECLINE` rolls the approval back unless it was overridden. With maker-checker on, this also runs when the approval is first held, so a declined loan never reaches the checkers. |
-| Loan disbursed | Scored again just before the money goes out, so a client blacklisted or in arrears since approval is caught. In `ENFORCED` mode a `DECLINE` that was not overridden stops the disbursal. |
+| Loan disbursed | Scored again just before the money goes out, so a client blacklisted or in arrears since approval is caught. In `ENFORCED` mode a `DECLINE` that was not overridden stops the disbursal, also when an earlier override does not cover it (see below). |
 | On request | `POST /v1/scoring/loans/{loanId}?command=score` records a `MANUAL` decision. |
 | Nightly | The "Credit Scoring Behavioural Run" job scores the clients of every limit policy (see below) and records `NIGHTLY` decisions with no loan. |
 
@@ -38,7 +38,14 @@ While a loan awaits approval, a user with `OVERRIDE_SCORING_DECISION` can change
 
 `reasonId` is a value of the `ScoringOverrideReason` code, which starts empty: add the tenant's reasons with `POST /v1/codes/{codeId}/codevalues`. The override goes through maker-checker by default.
 
-An override of a `DECLINE` lets an `ENFORCED` loan go on to the approvers. It stays in force through the re-scoring that runs at approval, and lapses when the loan is scored again on request (`command=score`), since that means new information. Overrides are listed under each decision in `GET /v1/scoring/decisions`.
+An override of a `DECLINE` lets an `ENFORCED` loan go on to the approvers. It stays in force through the re-scoring that runs at approval and disbursal, and lapses when:
+
+- the loan is scored again on request (`command=score`), since that means new information; or
+- the re-scoring finds something the person who overrode did not know: a worse outcome than the overridden decision (a `REFER` that is now a `DECLINE`), or a decline rule that had not fired before, such as a blacklisting. An override to an outcome no better than the new one stays.
+
+Only users of the loan's own branch or a branch above it can override or score it. Decisions, limits and approval routes of other branches are not found, unless the user may view clients across branches.
+
+Overrides are listed under each decision in `GET /v1/scoring/decisions`.
 
 ## Approval authority
 

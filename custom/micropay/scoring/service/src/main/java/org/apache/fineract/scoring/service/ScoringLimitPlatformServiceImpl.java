@@ -53,6 +53,7 @@ public class ScoringLimitPlatformServiceImpl implements ScoringLimitPlatformServ
     private final ScoringScorecardRepository scoringScorecardRepository;
     private final LimitCheckService limitCheckService;
     private final JdbcTemplate jdbcTemplate;
+    private final ScoringAccess access;
 
     @Override
     @Transactional
@@ -102,6 +103,7 @@ public class ScoringLimitPlatformServiceImpl implements ScoringLimitPlatformServ
     @Override
     @Transactional(readOnly = true)
     public List<ScoringClientLimitData> retrieveClientLimits(final Long clientId) {
+        this.access.requireReadableClient(clientId);
         final LocalDate today = DateUtils.getBusinessLocalDate();
         final Map<Long, ScoringLimitPolicy> policies = this.policyRepository.findAll().stream()
                 .collect(Collectors.toMap(ScoringLimitPolicy::getId, Function.identity()));
@@ -117,11 +119,17 @@ public class ScoringLimitPlatformServiceImpl implements ScoringLimitPlatformServ
     }
 
     private void apply(final ScoringLimitPolicy policy, final ScoringLimitPolicyRequest request) {
-        final Long productCount = this.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM m_product_loan WHERE id = ?", Long.class,
-                request.getLoanProductId());
-        if (productCount == null || productCount == 0) {
+        if (isMissing("m_product_loan", request.getLoanProductId())) {
             throw new ScoringConfigurationException("loan.product.not.found",
                     "Loan product " + request.getLoanProductId() + " does not exist", request.getLoanProductId());
+        }
+        if (isMissing("m_office", request.getOfficeId())) {
+            throw new ScoringConfigurationException("office.not.found", "Office " + request.getOfficeId() + " does not exist",
+                    request.getOfficeId());
+        }
+        if (isMissing("m_customer_class", request.getCustomerClassId())) {
+            throw new ScoringConfigurationException("customer.class.not.found",
+                    "Customer class " + request.getCustomerClassId() + " does not exist", request.getCustomerClassId());
         }
         if (!this.scoringScorecardRepository.existsByCode(request.getScorecardCode())) {
             throw new ScoringConfigurationException("scorecard.code.unknown", "No scorecard has code " + request.getScorecardCode(),
@@ -138,7 +146,19 @@ public class ScoringLimitPlatformServiceImpl implements ScoringLimitPlatformServ
         policy.setBaseCharacteristic(request.getBaseCharacteristic());
         policy.setRoundingUnit(request.getRoundingUnit());
         policy.getBands().clear();
+        if (policy.getId() != null) {
+            // the old bands must be gone before new ones with the same grades are added
+            this.policyRepository.flush();
+        }
         request.getBands().forEach(band -> policy
                 .addBand(ScoringLimitBand.create(band.getGrade().toUpperCase(Locale.ROOT), band.getMultiplier(), band.getMaxAmount())));
+    }
+
+    private boolean isMissing(final String table, final Long id) {
+        if (id == null) {
+            return false;
+        }
+        final Long count = this.jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE id = ?", Long.class, id); // NOSONAR
+        return count == null || count == 0;
     }
 }

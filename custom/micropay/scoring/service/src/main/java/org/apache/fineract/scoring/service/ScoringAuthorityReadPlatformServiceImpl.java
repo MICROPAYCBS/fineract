@@ -49,6 +49,7 @@ public class ScoringAuthorityReadPlatformServiceImpl implements ScoringAuthority
     private final ScoringAuthorityRuleRepository ruleRepository;
     private final AuthorityContextBuilder contextBuilder;
     private final ObjectProvider<WorkflowSelectionService> workflowSelectionService;
+    private final ScoringAccess access;
 
     @Override
     public List<ScoringAuthorityRuleData> retrieveRules(final String taskPermissionCode) {
@@ -67,6 +68,7 @@ public class ScoringAuthorityReadPlatformServiceImpl implements ScoringAuthority
     @Override
     public ApprovalRouteData retrieveApprovalRoute(final Long loanId, final String taskPermissionCode) {
         final String task = StringUtils.isBlank(taskPermissionCode) ? DEFAULT_AUTHORITY_TASK : taskPermissionCode.toUpperCase(Locale.ROOT);
+        this.access.requireReadableLoan(loanId);
         final AuthorityContext context = this.contextBuilder.build(loanId, null)
                 .orElseThrow(() -> new ScoringConfigurationException("loan.not.found", "Loan " + loanId + " does not exist", loanId));
         final WorkflowSelectionService selection = this.workflowSelectionService.getIfAvailable();

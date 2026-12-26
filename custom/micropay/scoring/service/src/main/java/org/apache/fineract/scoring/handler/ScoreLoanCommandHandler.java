@@ -23,6 +23,7 @@ import org.apache.fineract.scoring.domain.ScoringTrigger;
 import org.apache.fineract.scoring.exception.ScoringConfigurationException;
 import org.apache.fineract.scoring.input.ScoringInputCollector;
 import org.apache.fineract.scoring.input.ScoringInputCollector.LoanFacts;
+import org.apache.fineract.scoring.service.ScoringAccess;
 import org.apache.fineract.scoring.service.ScoringService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -39,10 +40,12 @@ public class ScoreLoanCommandHandler implements NewCommandSourceHandler {
 
     private final ScoringService scoringService;
     private final ScoringInputCollector inputCollector;
+    private final ScoringAccess access;
 
     @Override
     public CommandProcessingResult processCommand(final JsonCommand command) {
         final Long loanId = command.getLoanId();
+        this.access.requireOwnLoan(loanId);
         final LoanFacts loan = this.inputCollector.loanFacts(loanId);
         if (loan == null || loan.clientId() == null) {
             throw new ScoringConfigurationException("loan.not.scorable", "Loan " + loanId + " does not exist or has no client", loanId);

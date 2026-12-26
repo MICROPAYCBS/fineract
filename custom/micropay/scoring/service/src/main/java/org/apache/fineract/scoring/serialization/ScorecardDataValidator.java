@@ -38,6 +38,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
@@ -72,6 +73,11 @@ public class ScorecardDataValidator {
     private static final List<String> RULE_OUTCOMES = List.of(ScoringOutcome.REFER.name(), ScoringOutcome.DECLINE.name());
     private static final List<String> RULE_TYPES = names(ScoringRuleType.values());
     private static final List<String> OPERATORS = names(RuleOperator.values());
+    private static final List<String> ORDER_OPERATORS = List.of(RuleOperator.LT.name(), RuleOperator.LTE.name(), RuleOperator.GT.name(),
+            RuleOperator.GTE.name());
+    // lists of grades and reason codes are stored separated by commas
+    private static final String NO_COMMA = "[^,]*";
+    private static final String NO_COMMA_MESSAGE = "Grades and reason codes cannot contain a comma";
     private static final List<String> MODES = names(ScoringMode.values());
 
     private final FromJsonHelper fromApiJsonHelper;
@@ -107,6 +113,14 @@ public class ScorecardDataValidator {
         if (!errors.isEmpty()) {
             throw new PlatformApiDataValidationException(errors);
         }
+        // the values are accepted in any case
+        request.setType(request.getType().toUpperCase(Locale.ROOT));
+        bands.forEach(band -> band.setOutcome(band.getOutcome().toUpperCase(Locale.ROOT)));
+        rules.forEach(rule -> {
+            rule.setRuleType(rule.getRuleType().toUpperCase(Locale.ROOT));
+            rule.setOutcome(rule.getOutcome().toUpperCase(Locale.ROOT));
+            rule.setOperator(rule.getOperator() == null ? null : rule.getOperator().toUpperCase(Locale.ROOT));
+        });
         return request;
     }
 
@@ -122,10 +136,15 @@ public class ScorecardDataValidator {
         if (!errors.isEmpty()) {
             throw new PlatformApiDataValidationException(errors);
         }
+        request.setMode(request.getMode().toUpperCase(Locale.ROOT));
         return request;
     }
 
     private static void validateBin(final BinRequest bin, final String prefix, final DataValidatorBuilder validator) {
+        if (bin == null) {
+            validator.reset().parameter(prefix.substring(0, prefix.length() - 1)).value(null).notNull();
+            return;
+        }
         validator.reset().parameter(prefix + CHARACTERISTIC_PARAM).value(bin.getCharacteristic()).notBlank();
         if (StringUtils.isNotBlank(bin.getCharacteristic()) && !ScoringCharacteristics.isKnown(bin.getCharacteristic())) {
             validator.reset().parameter(prefix + CHARACTERISTIC_PARAM).value(bin.getCharacteristic()).failWithCode("unknown",
@@ -133,7 +152,8 @@ public class ScorecardDataValidator {
         }
         validator.reset().parameter(prefix + POINTS_PARAM).value(bin.getPoints()).notNull();
         validator.reset().parameter(prefix + MATCH_VALUE_PARAM).value(bin.getMatchValue()).ignoreIfNull().notExceedingLengthOf(100);
-        validator.reset().parameter(prefix + REASON_CODE_PARAM).value(bin.getReasonCode()).ignoreIfNull().notExceedingLengthOf(50);
+        validator.reset().parameter(prefix + REASON_CODE_PARAM).value(bin.getReasonCode()).ignoreIfNull().notExceedingLengthOf(50)
+                .matchesRegularExpression(NO_COMMA, NO_COMMA_MESSAGE);
         if (bin.getLower() != null && bin.getUpper() != null && bin.getLower().compareTo(bin.getUpper()) >= 0) {
             validator.reset().parameter(prefix + "lower").value(bin.getLower()).failWithCode("not.less.than.upper", bin.getUpper());
         }
@@ -147,7 +167,12 @@ public class ScorecardDataValidator {
     }
 
     private static void validateBand(final GradeBandRequest band, final String prefix, final DataValidatorBuilder validator) {
-        validator.reset().parameter(prefix + GRADE_PARAM).value(band.getGrade()).notBlank().notExceedingLengthOf(10);
+        if (band == null) {
+            validator.reset().parameter(prefix.substring(0, prefix.length() - 1)).value(null).notNull();
+            return;
+        }
+        validator.reset().parameter(prefix + GRADE_PARAM).value(band.getGrade()).notBlank().notExceedingLengthOf(10)
+                .matchesRegularExpression(NO_COMMA, NO_COMMA_MESSAGE);
         validator.reset().parameter(prefix + MIN_SCORE_PARAM).value(band.getMinScore()).notNull();
         validator.reset().parameter(prefix + MAX_SCORE_PARAM).value(band.getMaxScore()).notNull();
         validator.reset().parameter(prefix + OUTCOME_PARAM).value(band.getOutcome()).notBlank().isOneOfTheseStringValues(OUTCOMES);
@@ -160,10 +185,15 @@ public class ScorecardDataValidator {
     }
 
     private static void validateRule(final RuleRequest rule, final String prefix, final DataValidatorBuilder validator) {
+        if (rule == null) {
+            validator.reset().parameter(prefix.substring(0, prefix.length() - 1)).value(null).notNull();
+            return;
+        }
         validator.reset().parameter(prefix + RULE_TYPE_PARAM).value(rule.getRuleType()).notBlank().isOneOfTheseStringValues(RULE_TYPES);
         validator.reset().parameter(prefix + OUTCOME_PARAM).value(rule.getOutcome()).notBlank().isOneOfTheseStringValues(RULE_OUTCOMES);
-        validator.reset().parameter(prefix + REASON_CODE_PARAM).value(rule.getReasonCode()).notBlank().notExceedingLengthOf(50);
-        if (!ScoringRuleType.CHARACTERISTIC.name().equals(rule.getRuleType())) {
+        validator.reset().parameter(prefix + REASON_CODE_PARAM).value(rule.getReasonCode()).notBlank().notExceedingLengthOf(50)
+                .matchesRegularExpression(NO_COMMA, NO_COMMA_MESSAGE);
+        if (!ScoringRuleType.CHARACTERISTIC.name().equalsIgnoreCase(rule.getRuleType())) {
             return;
         }
         validator.reset().parameter(prefix + CHARACTERISTIC_PARAM).value(rule.getCharacteristic()).notBlank();
@@ -172,9 +202,19 @@ public class ScorecardDataValidator {
                     rule.getCharacteristic());
         }
         validator.reset().parameter(prefix + OPERATOR_PARAM).value(rule.getOperator()).notBlank().isOneOfTheseStringValues(OPERATORS);
-        if (!RuleOperator.MISSING.name().equals(rule.getOperator())) {
+        if (!RuleOperator.MISSING.name().equalsIgnoreCase(rule.getOperator())) {
             validator.reset().parameter(prefix + VALUE_PARAM).value(rule.getValue()).notBlank().notExceedingLengthOf(100);
+            if (StringUtils.isNotBlank(rule.getValue()) && comparesNumbers(rule)
+                    && ScoringCharacteristics.toNumber(rule.getValue()) == null) {
+                // such a rule would be saved and never fire
+                validator.reset().parameter(prefix + VALUE_PARAM).value(rule.getValue()).failWithCode("not.a.number", rule.getValue());
+            }
         }
+    }
+
+    private static boolean comparesNumbers(final RuleRequest rule) {
+        return ORDER_OPERATORS.stream().anyMatch(operator -> operator.equalsIgnoreCase(rule.getOperator()))
+                || ScoringCharacteristics.isNumber(rule.getCharacteristic());
     }
 
     private static <T> List<T> nullToEmpty(final List<T> list) {

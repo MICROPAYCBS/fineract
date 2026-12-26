@@ -12,11 +12,9 @@ package org.apache.fineract.scoring.api;
 import static org.apache.fineract.scoring.api.ScoringApiConstants.COMMAND_ACTIVATE;
 import static org.apache.fineract.scoring.api.ScoringApiConstants.COMMAND_RETIRE;
 import static org.apache.fineract.scoring.api.ScoringApiConstants.COMMAND_TEST;
-import static org.apache.fineract.scoring.api.ScoringApiConstants.LOAN_ID_PARAM;
 import static org.apache.fineract.scoring.api.ScoringApiConstants.MODULE_ENABLED_PROPERTY;
 import static org.apache.fineract.scoring.api.ScoringApiConstants.SCORECARD_RESOURCE_NAME;
 
-import com.google.gson.JsonElement;
 import com.micropay.fineract.platform.command.MicropayCommandWrapperBuilder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -46,6 +44,7 @@ import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.scoring.data.ScorecardData;
 import org.apache.fineract.scoring.data.ScorecardRequest;
+import org.apache.fineract.scoring.data.ScorecardTestRequest;
 import org.apache.fineract.scoring.engine.ScoringResult;
 import org.apache.fineract.scoring.service.ScoringReadPlatformService;
 import org.apache.fineract.scoring.service.ScoringService;
@@ -143,11 +142,10 @@ public class ScoringScorecardApiResource {
         if (json == null || json.isBlank()) {
             throw new InvalidJsonException();
         }
-        final JsonElement element = this.fromJsonHelper.parse(json);
-        final Long loanId = this.fromJsonHelper.extractLongNamed(LOAN_ID_PARAM, element);
-        if (loanId == null) {
+        final ScorecardTestRequest request = this.fromJsonHelper.fromJson(json, ScorecardTestRequest.class);
+        if (request == null || request.getLoanId() == null) {
             throw new InvalidJsonException();
         }
-        return this.scoringService.test(scorecardId, loanId);
+        return this.scoringService.test(scorecardId, request.getLoanId());
     }
 }

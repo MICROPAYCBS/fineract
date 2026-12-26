@@ -73,6 +73,11 @@ public final class ScoringCharacteristics {
         return BUILT_IN.stream().anyMatch(characteristic -> characteristic.code().equals(code));
     }
 
+    public static boolean isNumber(final String code) {
+        return BUILT_IN.stream()
+                .anyMatch(characteristic -> characteristic.code().equals(code) && "NUMBER".equals(characteristic.dataType()));
+    }
+
     public static boolean isDatatable(final String code) {
         return code != null && code.startsWith(DATATABLE_PREFIX);
     }

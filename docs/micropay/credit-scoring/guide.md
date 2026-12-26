@@ -105,7 +105,9 @@ Every scoring run saves a **decision**: trigger, mode, scorecard version, score,
 
 ### Override
 
-While a loan waits for approval, an authorised user can change the outcome of its latest decision, with a reason from a code list and a comment. An overridden DECLINE lets an enforced loan go on to the approvers. The override lapses when the loan is re-scored on request, because a re-score means new information.
+While a loan waits for approval, an authorised user can change the outcome of its latest decision, with a reason from a code list and a comment. An overridden DECLINE lets an enforced loan go on to the approvers. The override lapses when the loan is re-scored on request, because a re-score means new information. It also lapses when the scoring at approval or disbursal finds something new: a worse outcome than the one that was overridden, or a decline rule that had not fired before, such as a blacklisting.
+
+Users can score and override loans of their own branch and the branches below it only.
 
 ### Authority rules
 
@@ -829,7 +831,7 @@ Rules are checked again at each stage. An override made after the approval was h
 Read the error code. `loan.declined` means the mode is really `ENFORCED`: a mode change is a maker-checker task, so an earlier switch may have been approved, or a switch back may still be waiting for a checker. `limit.exceeded` or `limit.missing` come from a limit policy on the product, which has its own mode.
 
 **I overrode a decline but disbursal is now blocked.**
-Someone re-scored the loan after the override, which lapses it. Disbursal also re-scores the loan. If the client is still declined, undo the approval, override again and re-approve.
+Someone re-scored the loan after the override, which lapses it. Disbursal also re-scores the loan, and an override does not cover something that came up after it, such as a blacklisting or a new decline rule that fired. If the client is still declined, undo the approval, override again and re-approve.
 
 **I cannot override.**
 Overrides work only on the latest decision of a loan that is waiting for approval, need a reason from `ScoringOverrideReason`, and must change the outcome. The user needs `OVERRIDE_SCORING_DECISION`, and a checker with `OVERRIDE_SCORING_DECISION_CHECKER` must approve it when maker-checker is on.

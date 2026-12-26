@@ -54,6 +54,7 @@ public class ScoringReadPlatformServiceImpl implements ScoringReadPlatformServic
     private final ScoringOverrideRepository overrideRepository;
     private final ScoringService scoringService;
     private final JdbcTemplate jdbcTemplate;
+    private final ScoringAccess access;
 
     @Override
     public List<ScorecardData> retrieveScorecards(final String code, final String status) {
@@ -86,8 +87,11 @@ public class ScoringReadPlatformServiceImpl implements ScoringReadPlatformServic
     public List<ScoringDecisionData> retrieveDecisions(final Long loanId, final Long clientId) {
         final List<ScoringDecision> decisions;
         if (loanId != null) {
+            // through the client, since decisions outlive a deleted application
             decisions = this.decisionRepository.findByLoanIdOrderByIdDesc(loanId);
+            decisions.stream().map(ScoringDecision::getClientId).distinct().forEach(this.access::requireReadableClient);
         } else if (clientId != null) {
+            this.access.requireReadableClient(clientId);
             decisions = this.decisionRepository.findByClientIdOrderByIdDesc(clientId);
         } else {
             throw new PlatformApiDataValidationException("validation.msg.scoring.decisions.filter.required",

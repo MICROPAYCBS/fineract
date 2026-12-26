@@ -35,6 +35,7 @@ import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -130,8 +131,9 @@ public class ScoringInputCollector {
 
         inputs.put(CLIENT_MONTHLY_INCOME,
                 jdbcTemplate.queryForObject(
-                        "SELECT SUM(monthly_income) FROM m_client_income_source WHERE client_id = ? AND status = 'ACTIVE'",
-                        BigDecimal.class, clientId));
+                        "SELECT SUM(monthly_income) FROM m_client_income_source WHERE client_id = ? AND status = 'ACTIVE'"
+                                + " AND (start_date IS NULL OR start_date <= ?) AND (end_date IS NULL OR end_date >= ?)",
+                        BigDecimal.class, clientId, Date.valueOf(today), Date.valueOf(today)));
         inputs.put(
                 CLIENT_HAS_EXPIRED_ID, count(
                         "SELECT COUNT(*) FROM m_client_identifier WHERE client_id = ? AND status = ?"
@@ -232,12 +234,17 @@ public class ScoringInputCollector {
         if (rows.isEmpty()) {
             return null;
         }
-        final Map<String, Object> row = rows.get(rows.size() - 1);
+        final Map<String, Object> row = rows.stream().max(Comparator.comparingLong(ScoringInputCollector::rowId)).orElseThrow();
         if (!row.containsKey(parts[1])) {
             throw new ScoringConfigurationException("datatable.column.unknown", "Datatable " + parts[0] + " has no column " + parts[1],
                     parts[0], parts[1]);
         }
         return row.get(parts[1]);
+    }
+
+    /** Datatables with one row per client or loan have no id. */
+    private static long rowId(final Map<String, Object> row) {
+        return row.get("id") instanceof Number id ? id.longValue() : 0;
     }
 
     /** A client scored without a loan (the nightly run) has every loan counted. */
