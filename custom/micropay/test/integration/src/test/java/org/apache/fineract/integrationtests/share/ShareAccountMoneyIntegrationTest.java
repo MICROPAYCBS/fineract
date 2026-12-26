@@ -228,9 +228,8 @@ public class ShareAccountMoneyIntegrationTest extends FeignIntegrationTest {
     }
 
     private void add(final Map<Long, BigDecimal> totals, final Long account, final Long gl) {
-        final JsonArray items = json(FeignRawHttpHelper.get("/journalentries?limit=1000&glAccountId=" + gl)).getAsJsonArray("pageItems");
         BigDecimal total = BigDecimal.ZERO;
-        for (JsonElement item : items) {
+        for (JsonElement item : journalEntries(gl)) {
             final JsonObject entry = item.getAsJsonObject();
             if (entry.has("entityId") && entry.get("entityId").getAsLong() == account
                     && entry.getAsJsonObject("entityType").get("value").getAsString().toLowerCase(Locale.ROOT).contains("share")) {
@@ -242,6 +241,18 @@ public class ShareAccountMoneyIntegrationTest extends FeignIntegrationTest {
         if (total.signum() != 0) {
             totals.put(gl, total);
         }
+    }
+
+    /** Every page: the server returns at most 100 entries at a time, and the transfer account is shared by all runs. */
+    private static JsonArray journalEntries(final Long gl) {
+        final JsonArray entries = new JsonArray();
+        JsonArray page;
+        do {
+            page = json(FeignRawHttpHelper.get("/journalentries?limit=100&offset=" + entries.size() + "&glAccountId=" + gl))
+                    .getAsJsonArray("pageItems");
+            entries.addAll(page);
+        } while (!page.isEmpty());
+        return entries;
     }
 
     private Long shareProduct(final String more) {
