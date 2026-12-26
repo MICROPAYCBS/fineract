@@ -862,7 +862,7 @@ public class MicropayClientCreateUpdateWriteService {
             final String externalId = command.stringValueOfParameterNamed("externalId");
             throw new PlatformDataIntegrityException("error.msg.client.duplicate.externalId",
                     "Client with externalId `" + externalId + "` already exists", "externalId", externalId);
-        } else if (realCause.getMessage().contains("account_no_UNIQUE")) {
+        } else if (realCause.getMessage().contains("account_no")) {
             final String accountNo = command.stringValueOfParameterNamed("accountNo");
             throw new PlatformDataIntegrityException("error.msg.client.duplicate.accountNo",
                     "Client with accountNo `" + accountNo + "` already exists", "accountNo", accountNo);

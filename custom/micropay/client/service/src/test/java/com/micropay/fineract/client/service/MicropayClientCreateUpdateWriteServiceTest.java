@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonParser;
+import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -56,16 +57,19 @@ import org.apache.fineract.infrastructure.event.business.service.BusinessEventNo
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.organisation.office.domain.OfficeRepositoryWrapper;
+import org.apache.fineract.organisation.staff.domain.Staff;
 import org.apache.fineract.organisation.staff.domain.StaffRepositoryWrapper;
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
 import org.apache.fineract.portfolio.client.contract.ClientNoteWriteService;
 import org.apache.fineract.portfolio.client.contract.ClientSavingsReadService;
 import org.apache.fineract.portfolio.client.data.ClientDataValidator;
 import org.apache.fineract.portfolio.client.domain.Client;
+import org.apache.fineract.portfolio.client.domain.ClientNonPerson;
 import org.apache.fineract.portfolio.client.domain.ClientNonPersonRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientRepositoryWrapper;
 import org.apache.fineract.portfolio.client.domain.ClientStatus;
 import org.apache.fineract.portfolio.client.domain.LegalForm;
+import org.apache.fineract.portfolio.client.exception.ClientActiveForUpdateException;
 import org.apache.fineract.portfolio.client.service.ClientActivationHelper;
 import org.apache.fineract.portfolio.client.service.ClientComplianceProfileWritePlatformService;
 import org.apache.fineract.portfolio.client.service.ClientContactValidationService;
@@ -78,13 +82,17 @@ import org.apache.fineract.portfolio.client.service.ClientTitleWritePlatformServ
 import org.apache.fineract.portfolio.customerclass.domain.CustomerClass;
 import org.apache.fineract.portfolio.customerclass.domain.CustomerClassRepository;
 import org.apache.fineract.portfolio.customerclass.service.CustomerClassClientValidationService;
+import org.apache.fineract.portfolio.group.domain.Group;
 import org.apache.fineract.portfolio.group.domain.GroupRepository;
+import org.apache.fineract.portfolio.group.exception.GroupNotFoundException;
 import org.apache.fineract.portfolio.subindustry.domain.SubIndustryRepository;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -92,6 +100,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.jpa.JpaSystemException;
 
 /**
  * Micropay's changes to creating and updating a client, as listed on {@link MicropayClientCreateUpdateWriteService}: a
@@ -154,6 +163,13 @@ class MicropayClientCreateUpdateWriteServiceTest {
     @Mock
     private SubIndustryRepository subIndustryRepository;
 
+    @Mock
+    private GroupRepository groupRepository;
+    @Mock
+    private StaffRepositoryWrapper staffRepository;
+    @Mock
+    private ClientSavingsReadService savingsReads;
+
     private final FromJsonHelper jsonHelper = new FromJsonHelper();
     private MicropayClientCreateUpdateWriteService service;
     private AppUser user;
@@ -168,14 +184,13 @@ class MicropayClientCreateUpdateWriteServiceTest {
 
         this.service = new MicropayClientCreateUpdateWriteService(this.context, this.clientRepository, this.clientNonPersonRepository,
                 mock(ClientDeleteAssociatedDataValidator.class), this.officeRepository, mock(ClientNoteWriteService.class),
-                mock(GroupRepository.class), mock(ClientDataValidator.class), mock(AccountNumberGeneratorService.class),
-                mock(StaffRepositoryWrapper.class), this.codeValueRepository, mock(ClientSavingsReadService.class),
-                this.commandProcessingService, this.configuration, mock(AccountNumberFormatRepositoryWrapper.class),
-                mock(AccountNumberManualEntryValidator.class), this.jsonHelper, this.addressService, this.familyMembers, this.incomeSources,
-                this.complianceProfile, this.identifiers, this.identifierValidation, this.events,
-                mock(EntityDatatableChecksWritePlatformService.class), this.externalIdFactory, this.activationHelper,
-                this.customerClassRepository, this.customerClassValidation, this.titles, this.contactValidation, this.contacts,
-                this.subIndustryRepository);
+                this.groupRepository, mock(ClientDataValidator.class), mock(AccountNumberGeneratorService.class), this.staffRepository,
+                this.codeValueRepository, this.savingsReads, this.commandProcessingService, this.configuration,
+                mock(AccountNumberFormatRepositoryWrapper.class), mock(AccountNumberManualEntryValidator.class), this.jsonHelper,
+                this.addressService, this.familyMembers, this.incomeSources, this.complianceProfile, this.identifiers,
+                this.identifierValidation, this.events, mock(EntityDatatableChecksWritePlatformService.class), this.externalIdFactory,
+                this.activationHelper, this.customerClassRepository, this.customerClassValidation, this.titles, this.contactValidation,
+                this.contacts, this.subIndustryRepository);
 
         this.user = mock(AppUser.class);
         when(this.context.authenticatedUser()).thenReturn(this.user);
@@ -600,5 +615,157 @@ class MicropayClientCreateUpdateWriteServiceTest {
                 () -> update("\"taxIdentificationNumber\":\"1000123456\""));
 
         assertThat(refused.getGlobalisationMessageCode()).isEqualTo("error.msg.client.duplicate.taxIdentificationNumber");
+    }
+
+    // ---- the rest of the standard fields
+
+    private Staff staff(final long id) {
+        final Staff officer = mock(Staff.class);
+        when(officer.getId()).thenReturn(id);
+        when(this.staffRepository.findByOfficeHierarchyWithNotFoundDetection(id, ".")).thenReturn(officer);
+        return officer;
+    }
+
+    @Test
+    void newClientTakesItsGroupStaffTypeAndClassification() {
+        final Group group = mock(Group.class);
+        when(this.groupRepository.findById(8L)).thenReturn(Optional.of(group));
+        final Staff officer = staff(9L);
+        codeValue(ClientApiConstants.CLIENT_TYPE, 31L);
+        codeValue(ClientApiConstants.CLIENT_CLASSIFICATION, 32L);
+
+        final CommandProcessingResult result = this.service.createClient(command("\"groupId\":8,\"staffId\":9,\"clientTypeId\":31,"
+                + "\"clientClassificationId\":32,\"savingsProductId\":33,\"submittedOnDate\":\"2026-12-22\",\"active\":true,"
+                + "\"activationDate\":\"2026-12-20\",\"familyMembers\":[{}],\"datatables\":[{}]"));
+
+        assertThat(result.getGroupId()).isEqualTo(8L);
+        assertThat(this.saved.getStaff()).isSameAs(officer);
+        assertThat(this.saved.clientTypeId()).isEqualTo(31L);
+        assertThat(this.saved.clientClassificationId()).isEqualTo(32L);
+        assertThat(this.saved.savingsProductId()).isEqualTo(33L);
+        assertThat(this.saved.getSubmittedOnDate()).as("never after the activation").isEqualTo(LocalDate.of(2026, 12, 20));
+        verify(this.savingsReads).validateSavingsProductExists(33L);
+        verify(this.familyMembers).addClientFamilyMember(eq(this.saved), any());
+        when(this.groupRepository.findById(8L)).thenReturn(Optional.empty());
+        assertThrows(GroupNotFoundException.class, () -> this.service.createClient(command("\"groupId\":8")));
+    }
+
+    @Test
+    void standardFieldsAreChangedAndReported() {
+        final Client client = existing(ClientStatus.DRAFT);
+        final Staff officer = staff(9L);
+        codeValue(ClientApiConstants.CLIENT_TYPE, 31L);
+        codeValue(ClientApiConstants.CLIENT_CLASSIFICATION, 32L);
+        codeValue(ClientApiConstants.CUSTOMER_RISK_PROFILE, 61L);
+        when(this.externalIdFactory.createFromCommand(any(), anyString())).thenReturn(new ExternalId("X-1"));
+
+        final Map<String, Object> changes = update("\"accountNo\":\"77\",\"externalId\":\"X-1\",\"mobileNo\":\"0772\","
+                + "\"emailAddress\":\"a@b.c\",\"alternativeMobileNo\":\"0701\",\"alternativeEmailAddress\":\"d@e.f\","
+                + "\"firstname\":\"Joan\",\"middlename\":\"M\",\"lastname\":\"Roe\",\"staffId\":9,\"savingsProductId\":33,"
+                + "\"clientTypeId\":31,\"clientClassificationId\":32,\"customerRiskProfileId\":61,\"dateOfBirth\":\"1990-02-03\","
+                + "\"submittedOnDate\":\"2026-01-04\",\"activationDate\":\"2026-01-06\",\"locale\":\"en\","
+                + "\"dateFormat\":\"yyyy-MM-dd\"").getChanges();
+
+        assertThat(changes.keySet()).contains("accountNo", "externalId", "mobileNo", "emailAddress", "alternativeMobileNo",
+                "alternativeEmailAddress", "firstname", "middlename", "lastname", "staffId", "savingsProductId", "clientTypeId",
+                "clientClassificationId", "customerRiskProfileId", "dateOfBirth", "submittedOnDate", "activationDate");
+        assertThat(client.getDisplayName()).isEqualTo("Joan M Roe");
+        assertThat(client.getAccountNumber()).isEqualTo("77");
+        assertThat(client.getExternalId().getValue()).isEqualTo("X-1");
+        assertThat(client.getStaff()).isSameAs(officer);
+        assertThat(client.savingsProductId()).isEqualTo(33L);
+        assertThat(client.clientTypeId()).isEqualTo(31L);
+        assertThat(client.clientClassificationId()).isEqualTo(32L);
+        assertThat(client.customerRiskProfileId()).isEqualTo(61L);
+        assertThat(client.getDateOfBirth()).isEqualTo(LocalDate.of(1990, 2, 3));
+        assertThat(client.getSubmittedOnDate()).isEqualTo(LocalDate.of(2026, 1, 4));
+        assertThat(client.getActivationDate()).isEqualTo(client.getOfficeJoiningDate()).isEqualTo(LocalDate.of(2026, 1, 6));
+
+        assertThat(update("\"staffId\":null,\"savingsProductId\":null,\"clientTypeId\":null,\"clientClassificationId\":null,"
+                + "\"customerRiskProfileId\":null,\"mobileNo\":\"\"").getChanges()).hasSize(6);
+        assertThat(client.getStaff()).isNull();
+        assertThat(client.savingsProductId()).isNull();
+        assertThat(client.clientTypeId()).isNull();
+        assertThat(client.clientClassificationId()).isNull();
+        assertThat(client.customerRiskProfileId()).isNull();
+        assertThat(client.getMobileNo()).isNull();
+    }
+
+    @Test
+    void anActiveClientKeepsItsSavingsProduct() {
+        existing(ClientStatus.ACTIVE);
+
+        assertThrows(ClientActiveForUpdateException.class, () -> update("\"savingsProductId\":33"));
+
+        verify(this.clientRepository, never()).saveAndFlush(any());
+    }
+
+    // ---- organisations
+
+    private static final String COMPANY = "\"locale\":\"en\",\"dateFormat\":\"yyyy-MM-dd\",\"clientNonPersonDetails\":{"
+            + "\"incorpNumber\":\"C-1\",\"remarks\":\"r\",\"incorpValidityTillDate\":\"2030-01-01\",\"constitutionId\":71,"
+            + "\"mainBusinessLineId\":72,\"locale\":\"en\",\"dateFormat\":\"yyyy-MM-dd\"}";
+
+    @Test
+    void anOrganisationIsSavedWithItsDetailsAndTheyCanBeChanged() {
+        codeValue(ClientApiConstants.CLIENT_NON_PERSON_CONSTITUTION, 71L);
+        codeValue(ClientApiConstants.CLIENT_NON_PERSON_MAIN_BUSINESS_LINE, 72L);
+        final String json = "{\"officeId\":1,\"legalFormId\":2,\"fullname\":\"Acme\",\"accountNo\":\"9\"," + COMPANY + "}";
+        this.service.createClient(JsonCommand.from(json, JsonParser.parseString(json), this.jsonHelper, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null));
+
+        final ArgumentCaptor<ClientNonPerson> details = ArgumentCaptor.forClass(ClientNonPerson.class);
+        verify(this.clientNonPersonRepository).save(details.capture());
+        final ClientNonPerson company = details.getValue();
+        assertThat(company.getIncorpNumber()).isEqualTo("C-1");
+        assertThat(company.constitutionId()).isEqualTo(71L);
+        assertThat(company.mainBusinessLineId()).isEqualTo(72L);
+
+        when(this.clientRepository.findOneWithNotFoundDetection(CLIENT_ID)).thenReturn(this.saved);
+        when(this.clientNonPersonRepository.findOneByClientId(CLIENT_ID)).thenReturn(company);
+        codeValue(ClientApiConstants.CLIENT_NON_PERSON_CONSTITUTION, 73L);
+        assertThat(update("\"clientNonPersonDetails\":{\"incorpNumber\":\"C-2\",\"constitutionId\":73,\"mainBusinessLineId\":null}")
+                .getChanges()).containsOnlyKeys("incorpNumber", "constitutionId", "mainBusinessLineId");
+        assertThat(company.constitutionId()).isEqualTo(73L);
+        assertThat(company.mainBusinessLineId()).isNull();
+        verify(this.clientNonPersonRepository).saveAndFlush(company);
+    }
+
+    @Test
+    void detailsMissingFromAnOrganisationAreAddedOnUpdate() {
+        codeValue(ClientApiConstants.CLIENT_NON_PERSON_CONSTITUTION, 71L);
+        codeValue(ClientApiConstants.CLIENT_NON_PERSON_MAIN_BUSINESS_LINE, 72L);
+        final Client client = existing(ClientStatus.ACTIVE);
+        client.setLegalForm(LegalForm.ENTITY.getValue());
+
+        update(COMPANY);
+
+        verify(this.clientNonPersonRepository).save(any());
+    }
+
+    // ---- duplicates, by the constraint names of the PostgreSQL schema
+
+    @ParameterizedTest
+    @CsvSource({ "m_client_external_id_key,externalId", "m_client_account_no_key,accountNo", "m_client_mobile_no_key,mobileNo",
+            "uq_m_client_tax_identification_number,taxIdentificationNumber" })
+    void aDuplicateIsNamed(final String constraint, final String field) {
+        final RuntimeException cause = new RuntimeException("duplicate key value violates unique constraint \"" + constraint + "\"");
+        for (final RuntimeException thrown : List.of(new DataIntegrityViolationException("x", cause), new JpaSystemException(cause),
+                new PersistenceException(new RuntimeException(cause)))) {
+            existing(ClientStatus.ACTIVE);
+            doThrow(thrown).when(this.clientRepository).saveAndFlush(any());
+            assertThat(assertThrows(PlatformDataIntegrityException.class, () -> update("\"" + field + "\":\"5\",\"lastname\":\"Z\""))
+                    .getGlobalisationMessageCode()).isEqualTo("error.msg.client.duplicate." + field);
+            assertThat(assertThrows(PlatformDataIntegrityException.class, () -> this.service.createClient(command("")))
+                    .getGlobalisationMessageCode()).isEqualTo("error.msg.client.duplicate." + field);
+        }
+    }
+
+    @Test
+    void anyOtherDatabaseFaultIsStillAnError() {
+        existing(ClientStatus.ACTIVE);
+        doThrow(new DataIntegrityViolationException("something else")).when(this.clientRepository).saveAndFlush(any());
+
+        assertThrows(RuntimeException.class, () -> update("\"lastname\":\"Z\""));
     }
 }
