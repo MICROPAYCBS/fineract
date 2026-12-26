@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  The source list of 3118 has extra spaces in some names, and 47 places are in it twice because of that, for example
+  "Market  Ward" and "Market Ward". The two become one, with the code of the name that is spelled correctly: addresses and
+  the places below it move to that code. Then the extra spaces go, also from the names saved with addresses, because the
+  staff app and LocationService look a place up by its exact name.
+
+  A place that moves keeps its own code, so its code can start with that of a place that is gone. The place that a place
+  belongs to is in parent_code only.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3120_merge_duplicate_locations.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="3120-merge-villages" author="micropay">
+        <sql>
+            UPDATE m_address SET location_code = 'UG-111-03-04-02-004' WHERE location_code = 'UG-111-03-04-02-003';
+            UPDATE m_address SET location_code = 'UG-111-03-06-02-002' WHERE location_code = 'UG-111-03-06-03-002';
+            UPDATE m_address SET location_code = 'UG-119-01-02-05-004' WHERE location_code = 'UG-119-01-02-05-003';
+            UPDATE m_address SET location_code = 'UG-119-01-04-03-005' WHERE location_code = 'UG-119-01-04-03-003';
+            UPDATE m_address SET location_code = 'UG-119-01-04-03-006' WHERE location_code = 'UG-119-01-04-03-004';
+            UPDATE m_address SET location_code = 'UG-119-01-04-04-004' WHERE location_code = 'UG-119-01-04-04-002';
+            UPDATE m_address SET location_code = 'UG-119-01-04-05-009' WHERE location_code = 'UG-119-01-04-05-007';
+            UPDATE m_address SET location_code = 'UG-121-01-01-03-005' WHERE location_code = 'UG-121-01-01-03-004';
+            UPDATE m_address SET location_code = 'UG-123-01-01-09-007' WHERE location_code = 'UG-123-01-01-09-005';
+            UPDATE m_address SET location_code = 'UG-123-01-10-01-007' WHERE location_code = 'UG-123-01-10-01-005';
+            UPDATE m_address SET location_code = 'UG-124-01-03-02-006' WHERE location_code = 'UG-124-01-03-02-005';
+            UPDATE m_address SET location_code = 'UG-124-01-05-02-019' WHERE location_code = 'UG-124-01-05-02-018';
+            UPDATE m_address SET location_code = 'UG-201-01-02-04-005' WHERE location_code = 'UG-201-01-02-04-003';
+            UPDATE m_address SET location_code = 'UG-201-01-04-05-003' WHERE location_code = 'UG-201-01-04-05-001';
+            UPDATE m_address SET location_code = 'UG-201-01-06-08-004' WHERE location_code = 'UG-201-01-06-08-003';
+            UPDATE m_address SET location_code = 'UG-201-01-10-06-004' WHERE location_code = 'UG-201-01-10-06-002';
+            UPDATE m_address SET location_code = 'UG-203-04-03-04-004' WHERE location_code = 'UG-203-04-03-04-002';
+            UPDATE m_address SET location_code = 'UG-203-04-06-06-003' WHERE location_code = 'UG-203-04-06-06-001';
+            UPDATE m_address SET location_code = 'UG-203-04-07-05-004' WHERE location_code = 'UG-203-04-07-05-003';
+            UPDATE m_address SET location_code = 'UG-204-01-05-02-012' WHERE location_code = 'UG-204-01-05-02-011';
+            UPDATE m_address SET location_code = 'UG-205-01-09-11-003' WHERE location_code = 'UG-205-01-09-11-002';
+            UPDATE m_address SET location_code = 'UG-210-01-03-04-013' WHERE location_code = 'UG-210-01-03-04-011';
+            UPDATE m_address SET location_code = 'UG-217-01-06-03-002' WHERE location_code = 'UG-217-01-06-03-001';
+            UPDATE m_address SET location_code = 'UG-230-01-02-03-006' WHERE location_code = 'UG-230-01-02-03-004';
+            UPDATE m_address SET location_code = 'UG-230-01-03-04-005' WHERE location_code = 'UG-230-01-03-04-004';
+            UPDATE m_address SET location_code = 'UG-307-01-01-04-006' WHERE location_code = 'UG-307-01-01-04-005';
+            UPDATE m_address SET location_code = 'UG-307-01-01-07-002' WHERE location_code = 'UG-307-01-01-07-001';
+            UPDATE m_address SET location_code = 'UG-310-01-02-04-012' WHERE location_code = 'UG-310-01-02-04-011';
+            UPDATE m_address SET location_code = 'UG-310-01-12-03-008' WHERE location_code = 'UG-310-01-12-03-007';
+            UPDATE m_address SET location_code = 'UG-403-01-02-01-002' WHERE location_code = 'UG-403-01-02-01-001';
+            UPDATE m_address SET location_code = 'UG-403-01-02-01-006' WHERE location_code = 'UG-403-01-02-01-004';
+            UPDATE m_address SET location_code = 'UG-403-02-02-02-006' WHERE location_code = 'UG-403-02-02-02-004';
+            UPDATE m_address SET location_code = 'UG-407-02-14-06-008' WHERE location_code = 'UG-407-02-14-06-007';
+            UPDATE m_address SET location_code = 'UG-410-01-09-01-001' WHERE location_code = 'UG-410-01-09-01-002';
+            UPDATE m_address SET location_code = 'UG-410-01-09-01-001' WHERE location_code = 'UG-410-01-09-01-003';
+            UPDATE m_address SET location_code = 'UG-410-02-01-01-003' WHERE location_code = 'UG-410-02-01-01-001';
+            UPDATE m_address SET location_code = 'UG-410-02-05-03-003' WHERE location_code = 'UG-410-02-05-03-002';
+            UPDATE m_address SET location_code = 'UG-412-01-03-01-011' WHERE location_code = 'UG-412-01-03-01-009';
+            UPDATE m_address SET location_code = 'UG-412-01-03-02-013' WHERE location_code = 'UG-412-01-03-02-012';
+            UPDATE m_address SET location_code = 'UG-415-01-14-04-004' WHERE location_code = 'UG-415-01-14-04-002';
+            UPDATE m_address SET location_code = 'UG-419-02-08-04-003' WHERE location_code = 'UG-419-02-08-04-002';
+            UPDATE m_address SET location_code = 'UG-424-01-03-01-005' WHERE location_code = 'UG-424-01-03-01-004';
+            DELETE FROM m_location WHERE code IN (
+                'UG-111-03-04-02-003', 'UG-111-03-06-03-002', 'UG-119-01-02-05-003', 'UG-119-01-04-03-003', 'UG-119-01-04-03-004',
+                'UG-119-01-04-04-002', 'UG-119-01-04-05-007', 'UG-121-01-01-03-004', 'UG-123-01-01-09-005', 'UG-123-01-10-01-005',
+                'UG-124-01-03-02-005', 'UG-124-01-05-02-018', 'UG-201-01-02-04-003', 'UG-201-01-04-05-001', 'UG-201-01-06-08-003',
+                'UG-201-01-10-06-002', 'UG-203-04-03-04-002', 'UG-203-04-06-06-001', 'UG-203-04-07-05-003', 'UG-204-01-05-02-011',
+                'UG-205-01-09-11-002', 'UG-210-01-03-04-011', 'UG-217-01-06-03-001', 'UG-230-01-02-03-004', 'UG-230-01-03-04-004',
+                'UG-307-01-01-04-005', 'UG-307-01-01-07-001', 'UG-310-01-02-04-011', 'UG-310-01-12-03-007', 'UG-403-01-02-01-001',
+                'UG-403-01-02-01-004', 'UG-403-02-02-02-004', 'UG-407-02-14-06-007', 'UG-410-01-09-01-002', 'UG-410-01-09-01-003',
+                'UG-410-02-01-01-001', 'UG-410-02-05-03-002', 'UG-412-01-03-01-009', 'UG-412-01-03-02-012', 'UG-415-01-14-04-002',
+                'UG-419-02-08-04-002', 'UG-424-01-03-01-004');
+        </sql>
+    </changeSet>
+
+    <changeSet id="3120-merge-parishes-and-county" author="micropay">
+        <sql>
+            UPDATE m_location SET parent_code = 'UG-203-03' WHERE parent_code = 'UG-203-02';
+            UPDATE m_location SET parent_code = 'UG-111-03-06-03' WHERE parent_code = 'UG-111-03-06-02';
+            UPDATE m_location SET parent_code = 'UG-205-01-09-05' WHERE parent_code = 'UG-205-01-09-04';
+            UPDATE m_location SET parent_code = 'UG-226-01-03-04' WHERE parent_code = 'UG-226-01-03-03';
+            UPDATE m_location SET parent_code = 'UG-310-02-09-04' WHERE parent_code = 'UG-310-02-09-02';
+            DELETE FROM m_location WHERE code IN (
+                'UG-203-02', 'UG-111-03-06-02', 'UG-205-01-09-04', 'UG-226-01-03-03', 'UG-310-02-09-02');
+        </sql>
+    </changeSet>
+
+    <changeSet id="3120-remove-extra-spaces" author="micropay">
+        <sql>
+            UPDATE m_location SET name = TRIM(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(name, '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' '))
+            WHERE name LIKE '%  %' OR name LIKE ' %' OR name LIKE '% ';
+        </sql>
+    </changeSet>
+
+    <changeSet id="3120-address-names-from-locations" author="micropay">
+        <sql>
+            UPDATE m_address SET
+                town_village = (SELECT v.name FROM m_location v WHERE v.code = m_address.location_code),
+                address_line_2 = (SELECT p.name FROM m_location v JOIN m_location p ON p.code = v.parent_code WHERE v.code = m_address.location_code),
+                address_line_1 = (SELECT s.name FROM m_location v JOIN m_location p ON p.code = v.parent_code JOIN m_location s ON s.code = p.parent_code WHERE v.code = m_address.location_code),
+                county_district = (SELECT c.name FROM m_location v JOIN m_location p ON p.code = v.parent_code JOIN m_location s ON s.code = p.parent_code JOIN m_location c ON c.code = s.parent_code WHERE v.code = m_address.location_code),
+                city = (SELECT d.name FROM m_location v JOIN m_location p ON p.code = v.parent_code JOIN m_location s ON s.code = p.parent_code JOIN m_location c ON c.code = s.parent_code JOIN m_location d ON d.code = c.parent_code WHERE v.code = m_address.location_code)
+            WHERE location_code IS NOT NULL;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>
