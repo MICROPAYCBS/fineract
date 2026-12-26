@@ -329,6 +329,8 @@ The user who created, last changed or sent a report cannot approve or reject it,
 
 **goAML XML.** `FiaGoAmlWriter` writes the file on approval from the report and the customer record as they are then. The codes come from `fineract.module.fraud.fia.goaml.*` in `micropay-fraud.properties`. When `xsd-path` points to the goAML schema, the XML is checked against it and approval fails if it does not validate. Approval also fails when a foreign currency transaction has no local value (no treasury rate). Missing customer details (date of birth, identity document, address) do not stop approval; the staff app shows them as "Not recorded" so the preparer can fix the customer record first, and the XSD check (when set) refuses a file the schema requires them in. The XML can only be downloaded once stored; a CSV of the report can be downloaded at any time. Formulas are neutralised in the CSV.
 
+An address from the location picker is written with the sub-county as `city`, the district as `state`, and street, village, parish and county in `address`. The picker keeps the district in `m_address.city` and the county in `county_district`. Any address without all six levels is written as its columns say. To be confirmed against the FIA schema.
+
 ```http
 GET  /v1/fia/reports?type=STR&status=DRAFT,REJECTED&overdue=true&search=…&orderBy=due&offset=0&limit=50
 GET  /v1/fia/reports/12

@@ -423,9 +423,11 @@ CREATE TABLE m_address (
     street VARCHAR(100),
     address_line_1 VARCHAR(100),
     address_line_2 VARCHAR(100),
+    address_line_3 VARCHAR(100),
     town_village VARCHAR(100),
     city VARCHAR(100),
     county_district VARCHAR(100),
+    state_province_id INTEGER,
     country_id INTEGER,
     postal_code VARCHAR(20)
 );

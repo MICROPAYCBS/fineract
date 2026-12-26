@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.fineract.fraud.FraudDatabase;
@@ -262,6 +263,33 @@ class FiaReportOnDatabaseTest {
         assertThat(transactions.toLocal(new BigDecimal("2"), "USD", TODAY.minusDays(9))).isNull();
         assertThat(transactions.toLocal(new BigDecimal("2"), "UGX", TODAY)).isEqualByComparingTo("2");
         assertThat(transactions.toLocal(null, "USD", TODAY)).isNull();
+    }
+
+    @Test
+    void anAddressFromThePickerGoesOutWithItsDistrict() {
+        final Long region = db.codeValue("STATE", "Western");
+        final Map<String, Object> picked = new HashMap<>(Map.of("street", "Plot 9", "address_line_1", "Pakanyi", "address_line_2",
+                "Kihaguzi", "town_village", "Kyema", "city", "Masindi", "county_district", "Buruuli", "state_province_id", region));
+        address(picked);
+        picked.putAll(Map.of("street", " ", "address_line_2", "Kyema", "address_line_3", "Near the school"));
+        address(picked);
+        picked.remove("state_province_id");
+        address(picked);
+
+        final List<FiaPartyData.Address> found = reader.party(client).addresses();
+
+        assertThat(found).hasSize(3);
+        assertThat(found.get(0))
+                .isEqualTo(new FiaPartyData.Address("Home", "Plot 9", "Kyema, Kihaguzi, Buruuli", "Pakanyi", "Masindi", null, null));
+        assertThat(found.get(1)).as("a parish and village of one name")
+                .isEqualTo(new FiaPartyData.Address("Home", "Near the school", "Kyema, Buruuli", "Pakanyi", "Masindi", null, null));
+        assertThat(found.get(2)).as("not complete, so not from the picker")
+                .isEqualTo(new FiaPartyData.Address("Home", "Pakanyi", "Kyema", "Masindi", "Buruuli", null, null));
+    }
+
+    private void address(Map<String, Object> columns) {
+        db.row("m_client_address", Map.of("client_id", client, "address_type_id", db.codeValue("ADDRESS_TYPE", "Home"), "is_active", true,
+                "address_id", db.row("m_address", columns)));
     }
 
     @Test

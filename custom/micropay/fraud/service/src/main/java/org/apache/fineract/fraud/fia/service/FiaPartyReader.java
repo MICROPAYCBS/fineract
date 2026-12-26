@@ -10,10 +10,15 @@
 package org.apache.fineract.fraud.fia.service;
 
 import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.fraud.fia.data.FiaPartyData;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -58,16 +63,13 @@ public class FiaPartyReader {
                 }, clientId).stream().filter(java.util.Objects::nonNull).toList();
 
         final List<FiaPartyData.Address> addresses = jdbcTemplate.query("SELECT t.code_value AS address_type, a.street, a.address_line_1, "
-                + "a.address_line_2, a.town_village, a.city, a.county_district, a.postal_code, cv.code_value AS country, ca.is_active "
+                + "a.address_line_2, a.address_line_3, a.town_village, a.city, a.county_district, a.state_province_id, a.postal_code, cv.code_value AS country, ca.is_active "
                 + "FROM m_client_address ca JOIN m_address a ON a.id = ca.address_id LEFT JOIN m_code_value t ON t.id = ca.address_type_id "
                 + "LEFT JOIN m_code_value cv ON cv.id = a.country_id WHERE ca.client_id = ? ORDER BY ca.id", (rs, n) -> {
                     if (!FiaTransactionReader.yes(rs.getObject("is_active"))) {
                         return null;
                     }
-                    final String line1 = firstNonBlank(rs.getString("address_line_1"), rs.getString("street"));
-                    return new FiaPartyData.Address(rs.getString("address_type"), line1, rs.getString("address_line_2"),
-                            firstNonBlank(rs.getString("city"), rs.getString("town_village")), rs.getString("county_district"),
-                            rs.getString("postal_code"), rs.getString("country"));
+                    return address(rs);
                 }, clientId).stream().filter(java.util.Objects::nonNull).toList();
 
         return Optional.of(new FiaPartyData(clientId, (String) c.get("account_no"), organisation, (String) c.get("firstname"),
@@ -75,6 +77,35 @@ public class FiaPartyReader {
                 organisation ? firstNonBlank((String) c.get("fullname"), (String) c.get("display_name")) : null, organisation ? null : born,
                 (String) c.get("gender"), (String) c.get("nationality"), (String) c.get("mobile_no"), (String) c.get("email_address"),
                 (String) c.get("office_name"), (String) c.get("incorp_no"), organisation ? born : null, identifiers, addresses));
+    }
+
+    /**
+     * The address picker of the staff app keeps its six levels in these columns: region in state_province_id, district
+     * in city, county in county_district, sub-county in address_line_1, parish in address_line_2 and village in
+     * town_village. An address with all six comes from the picker; any other was typed or imported, and its columns
+     * mean what they say.
+     */
+    private static FiaPartyData.Address address(ResultSet rs) throws SQLException {
+        final String type = rs.getString("address_type");
+        final String street = rs.getString("street");
+        final String line1 = rs.getString("address_line_1");
+        final String line2 = rs.getString("address_line_2");
+        final String village = rs.getString("town_village");
+        final String city = rs.getString("city");
+        final String county = rs.getString("county_district");
+        final String postalCode = rs.getString("postal_code");
+        final String country = rs.getString("country");
+        if (rs.getObject("state_province_id") != null && StringUtils.isNoneBlank(line1, line2, village, city, county)) {
+            return new FiaPartyData.Address(type, joined(street, rs.getString("address_line_3")), joined(village, line2, county), line1,
+                    city, postalCode, country);
+        }
+        return new FiaPartyData.Address(type, firstNonBlank(line1, street), line2, firstNonBlank(city, village), county, postalCode,
+                country);
+    }
+
+    private static String joined(String... parts) {
+        return StringUtils.trimToNull(
+                Stream.of(parts).filter(StringUtils::isNotBlank).map(String::trim).distinct().collect(Collectors.joining(", ")));
     }
 
     private static String firstNonBlank(String first, String second) {
