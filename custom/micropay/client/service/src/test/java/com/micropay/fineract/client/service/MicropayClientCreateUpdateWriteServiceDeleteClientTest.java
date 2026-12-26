@@ -17,6 +17,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.micropay.fineract.client.industry.service.ProhibitedIndustryRule;
 import org.apache.fineract.commands.service.CommandProcessingService;
 import org.apache.fineract.infrastructure.accountnumberformat.domain.AccountNumberFormatRepositoryWrapper;
 import org.apache.fineract.infrastructure.accountnumberformat.service.AccountNumberGeneratorService;
@@ -98,7 +99,7 @@ class MicropayClientCreateUpdateWriteServiceDeleteClientTest {
                 mock(ExternalIdFactory.class), mock(ClientActivationHelper.class), mock(CustomerClassRepository.class),
                 mock(CustomerClassClientValidationService.class), mock(ClientTitleWritePlatformService.class),
                 mock(ClientContactValidationService.class), mock(ClientContactWritePlatformService.class),
-                mock(SubIndustryRepository.class));
+                mock(SubIndustryRepository.class), mock(ProhibitedIndustryRule.class));
 
         when(clientRepository.findOneWithNotFoundDetection(CLIENT_ID)).thenReturn(client);
         when(client.isDraftOrPending()).thenReturn(true);

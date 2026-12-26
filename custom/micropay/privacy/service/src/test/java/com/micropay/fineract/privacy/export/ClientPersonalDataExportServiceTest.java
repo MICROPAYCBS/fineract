@@ -163,8 +163,8 @@ class ClientPersonalDataExportServiceTest {
         final Map<String, Object> export = this.service.export(CLIENT_ID, this.user);
 
         assertThat(export).containsOnlyKeys("export", "client", "identifiers", "addresses", "contacts", "familyMembers", "incomeSources",
-                "complianceProfile", "otherBankAccounts", "beneficialOwners", "datatables", "consents", "savingsAccounts", "loans",
-                "shareAccounts", "notes", "documents");
+                "complianceProfile", "otherBankAccounts", "beneficialOwners", "industryApprovals", "datatables", "consents",
+                "savingsAccounts", "loans", "shareAccounts", "notes", "documents");
         assertThat(export.get("export")).asInstanceOf(InstanceOfAssertFactories.map(String.class, Object.class))
                 .containsEntry("generatedBy", "dpo").containsEntry("transactionsFrom", "2025-12-23")
                 .containsEntry("transactionsTo", "2026-12-23").containsEntry("transactionMonths", 12);

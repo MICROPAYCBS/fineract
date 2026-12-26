@@ -35,6 +35,9 @@ public interface MicropayConfigurationService {
 
     boolean isOrganizationWideAuditViewEnabled();
 
+    /** Whether a customer needs a sub-industry, and an approval if that is prohibited, before it is active. */
+    boolean isProhibitedIndustryApprovalRequired();
+
     Integer retrieveSessionIdleTimeoutMinutes();
 
     Integer retrieveSessionIdleWarningSeconds();

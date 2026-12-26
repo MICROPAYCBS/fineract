@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonParser;
+import com.micropay.fineract.client.industry.service.ProhibitedIndustryRule;
 import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -162,6 +163,8 @@ class MicropayClientCreateUpdateWriteServiceTest {
     private ClientContactWritePlatformService contacts;
     @Mock
     private SubIndustryRepository subIndustryRepository;
+    @Mock
+    private ProhibitedIndustryRule industryRule;
 
     @Mock
     private GroupRepository groupRepository;
@@ -190,7 +193,7 @@ class MicropayClientCreateUpdateWriteServiceTest {
                 this.addressService, this.familyMembers, this.incomeSources, this.complianceProfile, this.identifiers,
                 this.identifierValidation, this.events, mock(EntityDatatableChecksWritePlatformService.class), this.externalIdFactory,
                 this.activationHelper, this.customerClassRepository, this.customerClassValidation, this.titles, this.contactValidation,
-                this.contacts, this.subIndustryRepository);
+                this.contacts, this.subIndustryRepository, this.industryRule);
 
         this.user = mock(AppUser.class);
         when(this.context.authenticatedUser()).thenReturn(this.user);
@@ -517,6 +520,38 @@ class MicropayClientCreateUpdateWriteServiceTest {
         update("\"subIndustryId\":null");
         assertThat(client.getSubIndustryId()).isNull();
         verify(this.subIndustryRepository, never()).existsById(7L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "ACTIVE, true", "TRANSFER_IN_PROGRESS, true", "TRANSFER_ON_HOLD, true", "PENDING, false", "DRAFT, false",
+            "CLOSED, false" })
+    void onlyACustomerThatStaysActiveIsCheckedForAProhibitedIndustry(final ClientStatus status, final boolean checked) {
+        final Client client = existing(status);
+        client.setSubIndustryId(7L);
+        doThrow(new IllegalStateException("not approved")).when(this.industryRule).requireAllowed(CLIENT_ID, 8L);
+
+        update("\"subIndustryId\":7");
+        verifyNoInteractions(this.industryRule);
+        if (checked) {
+            assertThrows(IllegalStateException.class, () -> update("\"subIndustryId\":8"));
+            verify(this.clientRepository, never()).saveAndFlush(any());
+        } else {
+            update("\"subIndustryId\":8");
+            assertThat(client.getSubIndustryId()).isEqualTo(8L);
+        }
+    }
+
+    @Test
+    void onlyACustomerCreatedActiveIsCheckedForAProhibitedIndustry() {
+        doThrow(new IllegalStateException("prohibited")).when(this.industryRule).requireAllowedWhenCreatedActive(7L);
+
+        this.service.createClient(command("\"subIndustryId\":7"));
+        assertThat(this.saved.getSubIndustryId()).isEqualTo(7L);
+
+        this.saved = null;
+        assertThrows(IllegalStateException.class,
+                () -> this.service.createClient(command("\"active\":true,\"activationDate\":\"2026-12-20\",\"subIndustryId\":7")));
+        assertThat(this.saved).isNull();
     }
 
     @Test

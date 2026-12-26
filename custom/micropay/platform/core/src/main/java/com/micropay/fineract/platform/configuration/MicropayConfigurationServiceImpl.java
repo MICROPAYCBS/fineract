@@ -91,6 +91,11 @@ public class MicropayConfigurationServiceImpl implements MicropayConfigurationSe
     }
 
     @Override
+    public boolean isProhibitedIndustryApprovalRequired() {
+        return getGlobalConfigurationPropertyData(MicropayGlobalConfigurationConstants.REQUIRE_PROHIBITED_INDUSTRY_APPROVAL).isEnabled();
+    }
+
+    @Override
     public Integer retrieveSessionIdleTimeoutMinutes() {
         final GlobalConfigurationPropertyData property = getGlobalConfigurationPropertyData(
                 MicropayGlobalConfigurationConstants.SESSION_IDLE_TIMEOUT_MINUTES);

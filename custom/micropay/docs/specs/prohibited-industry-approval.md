@@ -1,8 +1,9 @@
-# Approval for customers in a prohibited industry (proposal)
+# Approval for customers in a prohibited industry
 
-Status: proposal of 2026-12-26, nothing is built. It answers decision 5 in `../test-coverage/decisions.md`.
+Status: agreed on 2026-12-26 with the recommendations A to D below. Steps 1 and 2 of the order are built (setting off by
+default); the web screens and the query for existing customers are not. It answers decision 5 in `../test-coverage/decisions.md`.
 
-## Today
+## Before this change
 
 - An industry or sub-industry can be marked as prohibited. The only effect is on the customer risk score, where it counts as
   HIGH. Nobody is asked and nothing is stopped: such a customer is activated like any other.
@@ -22,12 +23,13 @@ A separate step, "approve prohibited industry", that only these customers need.
 
 1. **Rule.** A customer whose sub-industry is marked as prohibited, or lies under a prohibited industry, cannot become active
    without an approval. This is the same reading of the flags as in the risk score.
-2. **Approval.** A user with a new permission opens the Pending customer, enters a reason and approves. Stored: customer,
+2. **Approval.** A user with the new permission `APPROVE_CLIENTINDUSTRY` opens the Pending customer, enters a reason and approves. Stored: customer,
    sub-industry, reason, who and when. To refuse, the existing "reject customer" is used.
 3. **Tied to the industry.** The approval counts for that sub-industry only. After a change to another prohibited one, a new
    approval is needed.
 4. **Active customers.** Moving an active customer into a prohibited sub-industry is refused until that sub-industry is
-   approved for the customer. Otherwise the rule could be avoided by changing the industry after activation.
+   approved for the customer. Otherwise the rule could be avoided by changing the industry after activation. For the same
+   reason an active customer cannot lose its sub-industry.
 5. **Created as active, and Excel import.** Refused with a clear message: create the customer as not active, get the approval,
    then activate.
 6. **Another person.** The approver may not be the user who created the customer, unless the existing setting
@@ -51,11 +53,11 @@ A separate step, "approve prohibited industry", that only these customers need.
 
 1. **Customers without a sub-industry are not caught.** In the local database none of the 2,574 customers has one. The rule is
    only as good as the data.
-2. **The web form uses a fixed list.** Sub-industries come from `public/data/sectors-lookup.json` in `mifos-web-next` (57
-   entries), not from the server. One that is added later cannot be chosen. The ids in the file match the local database; if a
-   real database has other ids, the wrong sub-industry is stored. The list should be read from the server first.
+2. **The web form used a fixed list.** Fixed: it reads the sub-industries from the server (`GET /subindustries/options`).
 3. **There is no web screen for sub-industries,** so only a whole industry can be marked as prohibited there.
 4. **Income sources** can name a sub-industry as well. The risk score ignores it, and so does this proposal.
+5. **Only the creator is kept from approving.** Someone else who changed the sub-industry afterwards can approve it. Switch on
+   maker-checker for the approval if that is not enough.
 
 ## Decisions
 

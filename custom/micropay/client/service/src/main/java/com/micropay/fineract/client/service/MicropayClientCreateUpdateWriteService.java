@@ -26,6 +26,7 @@
 package com.micropay.fineract.client.service;
 
 import com.google.gson.JsonElement;
+import com.micropay.fineract.client.industry.service.ProhibitedIndustryRule;
 import com.micropay.fineract.platform.command.MicropayCommandWrapperBuilder;
 import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
@@ -119,8 +120,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Micropay's changes: a new client starts as a draft; Micropay's customer fields (tax number, alternative contacts,
  * sub-industry, customer class, title, nationality, risk profile, marital status); gender as a fixed list (not a code
  * value); contacts, income sources, compliance profile and identifiers sent with the client; the activation checks
- * (contacts, identifiers, customer class) when a client is created active; no change of legal form on update; and
- * delete of a draft or pending client with no associated data.
+ * (contacts, identifiers, customer class, prohibited industry) when a client is created active; no change of legal form
+ * on update; and delete of a draft or pending client with no associated data.
  */
 @AllArgsConstructor
 @Component
@@ -160,6 +161,7 @@ public class MicropayClientCreateUpdateWriteService {
     private final ClientContactValidationService clientContactValidationService;
     private final ClientContactWritePlatformService clientContactWritePlatformService;
     private final SubIndustryRepository subIndustryRepository;
+    private final ProhibitedIndustryRule prohibitedIndustryRule;
 
     @Transactional
     public CommandProcessingResult deleteClient(final Long clientId) {
@@ -326,6 +328,9 @@ public class MicropayClientCreateUpdateWriteService {
             if (subIndustryId != null) {
                 validateSubIndustryExists(subIndustryId);
                 newClient.setSubIndustryId(subIndustryId);
+            }
+            if (active) {
+                this.prohibitedIndustryRule.requireAllowedWhenCreatedActive(subIndustryId);
             }
             if (customerClassId != null) {
                 newClient.setCustomerClassId(customerClassId);
@@ -563,6 +568,9 @@ public class MicropayClientCreateUpdateWriteService {
                 final Long newValue = command.longValueOfParameterNamed(ClientApiConstants.subIndustryIdParamName);
                 if (newValue != null) {
                     validateSubIndustryExists(newValue);
+                }
+                if (clientForUpdate.isActive() || clientForUpdate.isTransferInProgressOrOnHold()) {
+                    this.prohibitedIndustryRule.requireAllowed(clientId, newValue);
                 }
                 changes.put(ClientApiConstants.subIndustryIdParamName, newValue);
                 clientForUpdate.setSubIndustryId(newValue);

@@ -21,6 +21,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonParser;
+import com.micropay.fineract.client.industry.service.ProhibitedIndustryRule;
 import java.util.List;
 import java.util.Optional;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
@@ -50,9 +51,10 @@ class MicropayClientSubmitAndIdentifierTest {
     private final ClientLifecycleWritePlatformService lifecycle = mock(ClientLifecycleWritePlatformService.class);
     private final ClientContactValidationService contacts = mock(ClientContactValidationService.class);
     private final ClientIdentifierValidationService identifiers = mock(ClientIdentifierValidationService.class);
+    private final ProhibitedIndustryRule industryRule = mock(ProhibitedIndustryRule.class);
     private final MicropayClientWritePlatformServiceJpaRepositoryImpl service = new MicropayClientWritePlatformServiceJpaRepositoryImpl(
             mock(PlatformSecurityContext.class), this.clients, this.writes, this.lifecycle,
-            mock(ClientAssignmentWritePlatformService.class), this.contacts, this.identifiers);
+            mock(ClientAssignmentWritePlatformService.class), this.contacts, this.identifiers, this.industryRule);
     private final Client client = mock(Client.class);
     private final JsonCommand command = JsonCommand.from("{}");
 
@@ -90,6 +92,16 @@ class MicropayClientSubmitAndIdentifierTest {
         when(this.client.isNotPending()).thenReturn(true);
         assertThrows(ClientMustBePendingToBeActivatedException.class, () -> this.service.activateClient(4L, this.command));
         verify(this.lifecycle).activateClient(4L, this.command);
+    }
+
+    @Test
+    void activationStopsAtAProhibitedIndustryThatIsNotApproved() {
+        when(this.clients.findOneWithNotFoundDetection(4L)).thenReturn(this.client);
+        when(this.client.getCustomerClassId()).thenReturn(null);
+        when(this.client.getSubIndustryId()).thenReturn(7L);
+        doThrow(new IllegalStateException("not approved")).when(this.industryRule).requireAllowed(4L, 7L);
+        assertThrows(IllegalStateException.class, () -> this.service.activateClient(4L, this.command));
+        verify(this.lifecycle, never()).activateClient(any(), any());
     }
 
     @Test

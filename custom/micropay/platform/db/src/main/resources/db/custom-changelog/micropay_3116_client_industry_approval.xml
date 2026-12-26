@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  Approval of a customer in a prohibited industry, see custom/micropay/docs/specs/prohibited-industry-approval.md.
+  - The rule is off until require-prohibited-industry-approval is enabled.
+  - No role gets the permission here, and maker-checker for it is off until it is switched on for the task.
+  - A pending customer that is deleted takes its approvals along; the command audit keeps what was approved.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3116_client_industry_approval.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="3116-client-industry-approval-postgresql" author="micropay" context="postgresql">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="m_client_industry_approval"/>
+            </not>
+        </preConditions>
+        <createTable tableName="m_client_industry_approval">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_industry_approval_client"
+                             referencedTableName="m_client" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="sub_industry_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_industry_approval_sub_industry"
+                             referencedTableName="m_sub_industry" referencedColumnNames="id"/>
+            </column>
+            <column name="reason" type="VARCHAR(500)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="approved_by" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_industry_approval_approved_by"
+                             referencedTableName="m_appuser" referencedColumnNames="id"/>
+            </column>
+            <column name="approved_on_utc" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addUniqueConstraint tableName="m_client_industry_approval" columnNames="client_id, sub_industry_id"
+                             constraintName="uq_client_industry_approval"/>
+    </changeSet>
+
+    <changeSet id="3116-client-industry-approval-mysql" author="micropay" context="mysql">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="m_client_industry_approval"/>
+            </not>
+        </preConditions>
+        <createTable tableName="m_client_industry_approval">
+            <column name="id" type="BIGINT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="client_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_industry_approval_client"
+                             referencedTableName="m_client" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="sub_industry_id" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_industry_approval_sub_industry"
+                             referencedTableName="m_sub_industry" referencedColumnNames="id"/>
+            </column>
+            <column name="reason" type="VARCHAR(500)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="approved_by" type="BIGINT">
+                <constraints nullable="false" foreignKeyName="fk_client_industry_approval_approved_by"
+                             referencedTableName="m_appuser" referencedColumnNames="id"/>
+            </column>
+            <column name="approved_on_utc" type="DATETIME(6)">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addUniqueConstraint tableName="m_client_industry_approval" columnNames="client_id, sub_industry_id"
+                             constraintName="uq_client_industry_approval"/>
+    </changeSet>
+
+    <changeSet id="3116-client-industry-perm-approve" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'APPROVE_CLIENTINDUSTRY'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="portfolio"/>
+            <column name="code" value="APPROVE_CLIENTINDUSTRY"/>
+            <column name="entity_name" value="CLIENTINDUSTRY"/>
+            <column name="action_name" value="APPROVE"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="3116-client-industry-perm-approve-checker" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM m_permission WHERE code = 'APPROVE_CLIENTINDUSTRY_CHECKER'</sqlCheck>
+        </preConditions>
+        <insert tableName="m_permission">
+            <column name="grouping" value="portfolio"/>
+            <column name="code" value="APPROVE_CLIENTINDUSTRY_CHECKER"/>
+            <column name="entity_name" value="CLIENTINDUSTRY"/>
+            <column name="action_name" value="APPROVE_CHECKER"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+    <changeSet id="3116-config-sequence" author="micropay" context="postgresql">
+        <sql>
+            SELECT SETVAL('c_configuration_id_seq', COALESCE(MAX(id), 0)+1, false)
+            FROM c_configuration;
+        </sql>
+    </changeSet>
+
+    <changeSet id="3116-config-require-prohibited-industry-approval" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM c_configuration WHERE name = 'require-prohibited-industry-approval'</sqlCheck>
+        </preConditions>
+        <insert tableName="c_configuration">
+            <column name="name" value="require-prohibited-industry-approval"/>
+            <column name="value"/>
+            <column name="date_value"/>
+            <column name="string_value"/>
+            <column name="enabled" valueBoolean="false"/>
+            <column name="is_trap_door" valueBoolean="false"/>
+            <column name="description"
+                    value="When enabled, a customer needs a sub-industry before activation, and a customer in a prohibited industry or sub-industry needs an approval by a user with the permission APPROVE_CLIENTINDUSTRY. Customers that are already active are not affected until their sub-industry is changed."/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>

@@ -37,6 +37,7 @@ import static com.micropay.fineract.platform.command.MicropayCommandWrapperConst
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_BLACKLISTCATEGORY;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTBLACKLIST;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTCONTACT;
+import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTINDUSTRY;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTTITLE;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_CLIENTUBO;
 import static com.micropay.fineract.platform.command.MicropayCommandWrapperConstants.ENTITY_COMPLIANCEPROFILE;
@@ -1001,6 +1002,14 @@ public class MicropayCommandWrapperBuilder {
         this.entityName = ENTITY_BLACKLISTCATEGORY;
         this.entityId = categoryId;
         this.href = "/clients/blacklist/categories/" + categoryId;
+        return this;
+    }
+
+    public MicropayCommandWrapperBuilder approveClientIndustry(final Long clientId) {
+        this.actionName = ACTION_APPROVE;
+        this.entityName = ENTITY_CLIENTINDUSTRY;
+        this.clientId = clientId;
+        this.href = "/clients/" + clientId + "/industry-approvals";
         return this;
     }
 

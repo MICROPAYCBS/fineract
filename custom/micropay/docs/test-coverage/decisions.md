@@ -1,7 +1,7 @@
 # Decisions needed
 
-Things found on the way that change business rules, permissions or the database. Numbers 1, 3, 4 and 6 are decided; 2 and 5 are
-still open and nothing is done for them yet.
+Things found on the way that change business rules, permissions or the database. Numbers 1, 3, 4, 5 and 6 are decided; 2 is
+still open and nothing is done for it yet.
 
 1. **Interest recalculation. Decided on 2026-12-26: the fix stays in the loan commit.** The nightly job "Recalculate Interest
    For Loans", run without an office parameter, skipped every loan with no planned disbursement still to pay out: nearly all
@@ -24,8 +24,9 @@ still open and nothing is done for them yet.
    changed: list them with `custom/micropay/tools/sql/find-unusual-risk-levels.sql` and correct them before deploying. A
    record with an old value can still be changed as long as that value is not sent again; the web forms
    (`mifos-web-next`) send it, so they ask for a valid level first.
-5. **Prohibited industries.** The flag only raises the fraud score. Should a prohibited industry also block onboarding, or
-   need an approval?
+5. **Prohibited industries. Decided on 2026-12-26: an approval, off by default.** The flag only raised the fraud score. With the
+   setting `require-prohibited-industry-approval` on, such a customer needs an approval by another user before it is active. The
+   server part is built; the web screens are not. See `../specs/prohibited-industry-approval.md`.
 6. **Address check. Approved and done on 2026-12-26 (commit 1).** It belongs to the KYC level ENHANCED of a customer class, not
    to its enhanced due diligence flag as written here before. Activating a client in such a class now needs an address that is
    active. Clients that are already active are not checked again.

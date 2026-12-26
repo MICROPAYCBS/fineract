@@ -25,6 +25,7 @@
  */
 package com.micropay.fineract.client.service;
 
+import com.micropay.fineract.client.industry.service.ProhibitedIndustryRule;
 import lombok.AllArgsConstructor;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
@@ -48,8 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>
  * Create, update and delete go to {@link MicropayClientCreateUpdateWriteService}, Micropay's copy of upstream's
  * ClientCreateUpdateWritePlatformService. Activation runs Micropay's checks (the client is pending, its customer class
- * is ready, mandatory contacts and a person's identifier are present) before upstream's activation. Submit (draft to
- * pending) is Micropay's own. Everything else is upstream's.
+ * is ready, mandatory contacts and a person's identifier are present, a prohibited industry is approved) before
+ * upstream's activation. Submit (draft to pending) is Micropay's own. Everything else is upstream's.
  */
 @AllArgsConstructor
 @Service
@@ -62,6 +63,7 @@ public class MicropayClientWritePlatformServiceJpaRepositoryImpl implements Clie
     private final ClientAssignmentWritePlatformService clientAssignmentWritePlatformService;
     private final ClientContactValidationService clientContactValidationService;
     private final ClientIdentifierValidationService clientIdentifierValidationService;
+    private final ProhibitedIndustryRule prohibitedIndustryRule;
 
     @Override
     public CommandProcessingResult deleteClient(final Long clientId) {
@@ -90,6 +92,7 @@ public class MicropayClientWritePlatformServiceJpaRepositoryImpl implements Clie
         }
         this.clientContactValidationService.validateMandatoryContactsForClient(clientId);
         this.clientIdentifierValidationService.validateAtLeastOneIdentifierForPersonClient(clientId, client.getLegalForm());
+        this.prohibitedIndustryRule.requireAllowed(clientId, client.getSubIndustryId());
         return this.clientLifecycleWritePlatformService.activateClient(clientId, command);
     }
 

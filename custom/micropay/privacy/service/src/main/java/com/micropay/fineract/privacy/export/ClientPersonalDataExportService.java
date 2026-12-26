@@ -119,6 +119,7 @@ public class ClientPersonalDataExportService {
         export.put("complianceProfile", first(rows(COMPLIANCE_SQL, clientId)));
         export.put("otherBankAccounts", rows(OTHER_BANKS_SQL, clientId));
         export.put("beneficialOwners", rows(UBO_SQL, clientId));
+        export.put("industryApprovals", rows(INDUSTRY_APPROVALS_SQL, clientId));
         export.put("datatables", datatables(clientId));
         final Map<String, Object> consents = consentService.consentData(clientId);
         consents.remove("clientId");
@@ -312,6 +313,9 @@ public class ClientPersonalDataExportService {
             + "u.identification_number, nat.code_value AS nationality, u.status FROM m_client_ubo u "
             + "LEFT JOIN m_code_value it ON it.id = u.identification_type_id LEFT JOIN m_code_value nat ON nat.id = u.nationality_country_id "
             + "WHERE u.client_id = ? ORDER BY u.id";
+    private static final String INDUSTRY_APPROVALS_SQL = "SELECT s.sub_industry_name AS industry, a.reason, "
+            + "a.approved_on_utc AS approved_at FROM m_client_industry_approval a JOIN m_sub_industry s ON s.id = a.sub_industry_id "
+            + "WHERE a.client_id = ? ORDER BY a.id";
     // Left out: reason_for_block, sub_status_enum (blocks), on-hold amounts and their reasons.
     private static final String SAVINGS_SQL = "SELECT sa.id, sa.account_no, sa.external_id, p.name AS product, sa.deposit_type_enum, "
             + "sa.status_enum, sa.currency_code AS currency, sa.nominal_annual_interest_rate AS annual_interest_rate, "
