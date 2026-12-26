@@ -111,10 +111,10 @@ public class ClientAnonymiser {
                 clientId));
         erased.put("smsMessages", updateIfTable("sms_messages_outbound",
                 "UPDATE sms_messages_outbound SET mobile_no = NULL, message = ? WHERE client_id = ?", erasedText, clientId));
-        erased.put("emailMessages",
-                updateIfTable("scheduled_email_messages_outbound",
-                        "UPDATE scheduled_email_messages_outbound SET email_address = NULL, message = ? WHERE client_id = ?", erasedText,
-                        clientId));
+        erased.put("emailMessages", updateIfTable("scheduled_email_messages_outbound",
+                // neither column may be empty; NULL made the whole erasure fail for a customer who was ever emailed
+                "UPDATE scheduled_email_messages_outbound SET email_address = ?, email_subject = ?, message = ? WHERE client_id = ?",
+                erasedText, erasedText, erasedText, clientId));
         erased.put("datatableColumns", datatables(clientId));
 
         // The customer record itself, last
