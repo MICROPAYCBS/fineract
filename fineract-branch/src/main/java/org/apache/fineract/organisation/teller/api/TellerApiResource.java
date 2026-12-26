@@ -58,7 +58,6 @@ import org.apache.fineract.infrastructure.core.data.ApiParameterError;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.DefaultToApiJsonSerializer;
-import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.Page;
 import org.apache.fineract.infrastructure.core.service.SearchParameters;
 import org.apache.fineract.organisation.teller.data.CashierData;
@@ -149,12 +148,14 @@ public class TellerApiResource {
     @AlternativeOperationId("getCashierData_1")
     @ApiResponse(responseCode = "200", description = "OK", content = @Content(schema = @Schema(implementation = TellerApiResourceSwagger.GetTellersTellerIdCashiersResponse.class)))
     public CashiersForTeller getCashierData(@PathParam("tellerId") @Parameter(description = "tellerId") final Long tellerId,
-            @QueryParam("fromdate") @Parameter(description = "fromdate") final String fromDateStr,
-            @QueryParam("todate") @Parameter(description = "todate") final String toDateStr) {
+            @QueryParam("fromdate") @Parameter(description = "fromdate, as yyyyMMdd: the first day of the window") final String fromDateStr,
+            @QueryParam("todate") @Parameter(description = "todate, as yyyyMMdd: the last day of the window") final String toDateStr) {
         final DateTimeFormatter dateFormatter = DateTimeFormatter.BASIC_ISO_DATE;
 
-        final LocalDate fromDate = fromDateStr != null ? LocalDate.parse(fromDateStr, dateFormatter) : DateUtils.getBusinessLocalDate();
-        final LocalDate toDate = toDateStr != null ? LocalDate.parse(toDateStr, dateFormatter) : DateUtils.getBusinessLocalDate();
+        // A missing bound is left open rather than defaulted to the business date, so a request without dates keeps
+        // listing every cashier of the teller. See FINERACT-3427.
+        final LocalDate fromDate = fromDateStr != null ? LocalDate.parse(fromDateStr, dateFormatter) : null;
+        final LocalDate toDate = toDateStr != null ? LocalDate.parse(toDateStr, dateFormatter) : null;
 
         final TellerData teller = this.readPlatformService.findTeller(tellerId);
         final Collection<CashierData> cashiers = this.readPlatformService.getCashiersForTeller(tellerId, fromDate, toDate);

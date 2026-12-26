@@ -182,7 +182,10 @@ public class MicropayTellerManagementReadPlatformServiceImpl implements TellerMa
 
     @Override
     public Collection<CashierData> getCashiersForTeller(Long tellerId, LocalDate fromDate, LocalDate toDate) {
-        return retrieveCashiersForTellers(tellerId);
+        // a cashier counts when any day of the assignment is in the window; a missing bound is open (FINERACT-3427)
+        return retrieveCashiersForTellers(tellerId).stream()
+                .filter(cashier -> toDate == null || cashier.getStartDate() == null || !cashier.getStartDate().isAfter(toDate))
+                .filter(cashier -> fromDate == null || cashier.getEndDate() == null || !cashier.getEndDate().isBefore(fromDate)).toList();
     }
 
     @Override

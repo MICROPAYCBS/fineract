@@ -311,6 +311,22 @@ class TellerManagementReadTest {
     }
 
     @Test
+    void theCashiersOfATillInAPeriod() {
+        assertThat(cashiers(null, null)).containsExactlyInAnyOrder(50L, 51L, 52L);
+        assertThat(cashiers("2026-12-10", "2026-12-10")).as("the last day counts").containsExactlyInAnyOrder(50L, 52L);
+        assertThat(cashiers("2026-12-11", null)).containsExactlyInAnyOrder(51L, 52L);
+        assertThat(cashiers(null, "2026-12-10")).containsExactlyInAnyOrder(50L, 52L);
+        assertThat(cashiers("2027-01-01", "2027-01-31")).isEmpty();
+        this.db.jdbc.update("update m_cashiers set start_date = null, end_date = null where id = 52");
+        assertThat(cashiers("2027-01-01", "2027-01-31")).as("no dates, so always").containsExactly(52L);
+    }
+
+    private List<Long> cashiers(final String from, final String to) {
+        return this.reads.getCashiersForTeller(5L, from == null ? null : LocalDate.parse(from), to == null ? null : LocalDate.parse(to))
+                .stream().map(CashierData::getId).toList();
+    }
+
+    @Test
     void aCashierPlacedInAnotherBranchSeesTheirOwnTill() {
         this.db.userOf(2, 30L, 130L);
         assertThat(this.reads.findTeller(6L).getName()).isEqualTo("Jinja till");
