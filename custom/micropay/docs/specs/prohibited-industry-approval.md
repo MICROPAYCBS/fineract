@@ -1,7 +1,7 @@
 # Approval for customers in a prohibited industry
 
-Status: agreed on 2026-12-26 with the recommendations A to D below. Steps 1 and 2 of the order are built (setting off by
-default); the web screens and the query for existing customers are not. It answers decision 5 in `../test-coverage/decisions.md`.
+Status: agreed on 2026-12-26 with the recommendations A to D below. Steps 1 to 3 of the order are built (setting off by
+default); the query for existing customers is not. It answers decision 5 in `../test-coverage/decisions.md`.
 
 ## Before this change
 
