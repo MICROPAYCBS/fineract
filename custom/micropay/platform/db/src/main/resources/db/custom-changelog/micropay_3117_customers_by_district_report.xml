@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright (c) 2026 Micropay. All rights reserved.
+
+    PROPRIETARY AND CONFIDENTIAL. This file is part of Micropay's
+    proprietary software and is not licensed under the Apache License.
+    No part of it may be copied, modified, distributed, sublicensed or
+    used without the prior written permission of Micropay. See the
+    LICENSE file in the root of this repository.
+
+-->
+<!--
+  Report "Customers by district". The address picker of the staff app keeps the district in m_address.city (and the county
+  in county_district), see 3012. An address that was typed or imported counts under whatever its city says.
+-->
+<databaseChangeLog logicalFilePath="db/changelog/tenant/module/micropay/parts/3117_customers_by_district_report.xml" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.3.xsd">
+
+    <changeSet id="3117-customers-by-district-report" author="micropay">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="0">SELECT COUNT(1) FROM stretchy_report WHERE report_name = 'Customers by district'</sqlCheck>
+        </preConditions>
+        <insert tableName="stretchy_report">
+            <column name="report_name" value="Customers by district"/>
+            <column name="report_type" value="Table"/>
+            <column name="report_category" value="Client"/>
+            <column name="report_sql" value="SELECT COALESCE(MIN(d.district), 'Not recorded') AS &quot;District&quot;, COUNT(DISTINCT c.id) AS &quot;Customers&quot;, COUNT(DISTINCT CASE WHEN c.status_enum = 300 THEN c.id END) AS &quot;Active customers&quot; FROM m_office o JOIN m_office ounder ON ounder.hierarchy LIKE CONCAT(o.hierarchy, '%') AND ounder.hierarchy LIKE CONCAT('${currentUserHierarchy}', '%') JOIN m_client c ON c.office_id = ounder.id LEFT JOIN (SELECT ca.client_id, TRIM(a.city) AS district FROM m_client_address ca JOIN m_address a ON a.id = ca.address_id WHERE ca.is_active = TRUE AND TRIM(a.city) &lt;&gt; '') d ON d.client_id = c.id WHERE o.id = '${officeId}' GROUP BY UPPER(d.district) ORDER BY COUNT(DISTINCT c.id) DESC, UPPER(d.district)"/>
+            <column name="description" value="Customers of a branch and the branches below it, per district of their active addresses. A customer with active addresses in two districts counts in both. Customers without an active address that names a district are under Not recorded. Customers includes pending and closed ones."/>
+            <column name="core_report" valueBoolean="false"/>
+            <column name="use_report" valueBoolean="true"/>
+            <column name="self_service_user_report" valueBoolean="false"/>
+        </insert>
+        <insert tableName="stretchy_report_parameter">
+            <column name="report_id" valueComputed="(SELECT id FROM stretchy_report WHERE report_name = 'Customers by district')"/>
+            <column name="parameter_id" valueComputed="(SELECT id FROM stretchy_parameter WHERE parameter_name = 'OfficeIdSelectOne')"/>
+        </insert>
+        <insert tableName="m_permission">
+            <column name="grouping" value="report"/>
+            <column name="code" value="READ_Customers by district"/>
+            <column name="entity_name" value="Customers by district"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+
+</databaseChangeLog>
