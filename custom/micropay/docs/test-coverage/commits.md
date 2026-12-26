@@ -160,3 +160,26 @@ git commit -m "Add setup rules integration tests and record the test coverage wo
 ```
 
 Afterwards `git status` should show nothing left to commit. Then `git push`.
+
+## 11. 16 files (steps 9 and 10)
+
+```
+git add -- custom/micropay/docs/test-coverage/commits.md
+git add -- custom/micropay/docs/test-coverage/todo.md
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/FraudApi.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/blacklist/api/BlacklistApiResourceTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/fia/goaml/FiaGoAmlWriterTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/fia/service/FiaReportDataValidatorTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/fia/service/FiaStrExportTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/hold/api/FraudHoldsApiResourceTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/riskscore/api/RiskScoreApiResourceTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/ruleset/api/FraudRuleSetApiResourceTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/ruleset/service/FraudRuleSetDataValidatorTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/ruleset/service/FraudRuleSetOnDatabaseTest.java
+git add -- custom/micropay/fraud/service/src/test/java/org/apache/fineract/fraud/ubo/api/ClientUboApiResourceTest.java
+git add -- custom/micropay/privacy/service/src/test/java/com/micropay/fineract/privacy/api/PrivacyErasureApiResourceTest.java
+git add -- custom/micropay/treasury/service/src/test/java/org/apache/fineract/treasury/service/TreasuryTransferReadTest.java
+git add -- custom/micropay/treasury/service/src/test/resources/treasury-schema.sql
+git commit -m "Add fraud API, FIA report, privacy erasure and treasury transfer tests" -m "- fraud module 95% of lines and 84% of branches, all custom modules 93% and 84%
+- tests only, no production code changed"
+```

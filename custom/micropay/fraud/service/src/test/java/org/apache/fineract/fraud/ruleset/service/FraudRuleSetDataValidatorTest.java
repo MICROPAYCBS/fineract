@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.fineract.fraud.ruleset.data.FraudRuleSettings;
 import org.apache.fineract.infrastructure.core.data.ApiParameterError;
+import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,29 @@ class FraudRuleSetDataValidatorTest {
         allOff.setLength(allOff.length() - 1);
         allOff.append("}}}");
         assertTrue(errors(allOff.toString()).contains("settings.rules"));
+    }
+
+    @Test
+    void aSettingOfTheWrongKindIsRefusedWithItsName() {
+        assertEquals(List.of("settings"), errors("{\"settings\":[1]}"));
+        assertEquals(List.of("description"), errors("{\"description\":\"" + "d".repeat(301) + "\"}"));
+        assertEquals(List.of("settings.notifications.to"), errors("{\"settings\":{\"notifications\":{\"to\":\"a@test.example\"}}}"));
+        assertEquals(List.of("settings.notifications.to", "settings.notifications.to", "settings.notifications.to"),
+                errors("{\"settings\":{\"notifications\":{\"to\":[\"a@test.example\",\"A@test.example\",\"nobody\",{}]}}}"));
+        assertTrue(errors("{\"settings\":{\"amounts\":{\"materialAmount\":{\"USD\":\"ten\"}}}}")
+                .contains("settings.amounts.materialAmount.USD"));
+        assertTrue(errors("{\"settings\":{\"amounts\":{\"materialAmount\":{\"USD\":{\"a\":1}}}}}")
+                .contains("settings.amounts.materialAmount.USD.a"));
+        assertTrue(errors("{\"settings\":{\"" + FraudRuleSettings.SCHEMA_VERSION_KEY + "\":99}}")
+                .contains("settings." + FraudRuleSettings.SCHEMA_VERSION_KEY));
+    }
+
+    @Test
+    void aReasonIsNeededToReject() {
+        assertEquals("Too low", underTest.validateReason("{\"reason\":\" Too low \"}"));
+        assertThrows(PlatformApiDataValidationException.class, () -> underTest.validateReason(null));
+        assertThrows(PlatformApiDataValidationException.class, () -> underTest.validateReason("{\"reason\":\"" + "r".repeat(501) + "\"}"));
+        assertThrows(InvalidJsonException.class, () -> underTest.validateSettings(" ", FraudRuleSettings.DEFAULTS, null));
     }
 
     @Test
