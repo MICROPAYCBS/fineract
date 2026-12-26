@@ -44,6 +44,7 @@ import org.apache.fineract.portfolio.sector.serialization.SectorCommandFromApiJs
 import org.apache.fineract.portfolio.sector.service.SectorReadPlatformServiceImpl;
 import org.apache.fineract.portfolio.sector.service.SectorWritePlatformServiceImpl;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryData;
+import org.apache.fineract.portfolio.subindustry.data.SubIndustryOptionData;
 import org.apache.fineract.portfolio.subindustry.domain.SubIndustry;
 import org.apache.fineract.portfolio.subindustry.domain.SubIndustryRepository;
 import org.apache.fineract.portfolio.subindustry.exception.SubIndustryNotFoundException;
@@ -328,7 +329,9 @@ class IndustryTreeTest {
         assertThat(List.of(coffee.getPriorityIndustry(), coffee.getProhibitedIndustry(), coffee.getRequiresEdd())).containsExactly(true,
                 false, false);
         assertThat(subReads.retrieveAll()).extracting(SubIndustryData::getId).containsExactly(2L, 1L);
-        assertThat(subReads.retrieveActiveForDropdown()).extracting(SubIndustryData::getId).containsExactly(1L);
+        final List<SubIndustryOptionData> options = List.of(new SubIndustryOptionData(2L, "OLD", "Old", null, null, false),
+                new SubIndustryOptionData(1L, "ROB", "Robusta", "Coffee", "Agriculture", true));
+        assertEquals(options, subReads.retrieveOptions());
         assertEquals("Coffee", subReads.retrieveOne(1L).getIndustryName());
 
         assertThrows(SectorNotFoundException.class, () -> sectorReads.retrieveOne(9L));
@@ -336,6 +339,7 @@ class IndustryTreeTest {
         assertThrows(SubIndustryNotFoundException.class, () -> subReads.retrieveOne(9L));
         this.fixture.allNeedReadPermission(List.of(sectorReads::retrieveAll, () -> sectorReads.retrieveOne(1L), industryReads::retrieveAll,
                 () -> industryReads.retrieveOne(1L), subReads::retrieveAll, () -> subReads.retrieveOne(1L)));
+        assertEquals(options, subReads.retrieveOptions(), "staff who open customers need no permission for the names");
     }
 
     private Sector sector(final Long id, final Long parent) {

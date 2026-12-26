@@ -38,6 +38,7 @@ import org.apache.fineract.infrastructure.core.serialization.ToApiJsonSerializer
 import org.apache.fineract.portfolio.industry.service.IndustryReadPlatformService;
 import org.apache.fineract.portfolio.refdata.UpdateBody;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryData;
+import org.apache.fineract.portfolio.subindustry.data.SubIndustryOptionData;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryRequest;
 import org.apache.fineract.portfolio.subindustry.serialization.SubIndustryCommandFromApiJsonDeserializer;
 import org.apache.fineract.portfolio.subindustry.service.SubIndustryReadPlatformService;
@@ -76,6 +77,15 @@ public class SubIndustryApiResource {
         response.put("statusOptions", List.of("ACTIVE", "INACTIVE"));
         response.put("industryOptions", this.industryReadPlatformService.retrieveActiveForDropdown());
         return response;
+    }
+
+    @GET
+    @Path("/options")
+    @Produces({ MediaType.APPLICATION_JSON })
+    @Operation(summary = "List sub-industry options", operationId = "retrieveSubIndustryOptions", description = "Returns the id, code and names of every sub-industry, for the choices on a customer form. Offer only those with active true; the others name what a customer already has. Any signed-in user may read it.")
+    @ApiResponse(responseCode = "200", description = "OK", content = @Content(array = @ArraySchema(schema = @Schema(implementation = SubIndustryOptionData.class))))
+    public List<SubIndustryOptionData> retrieveOptions() {
+        return this.readPlatformService.retrieveOptions();
     }
 
     @GET

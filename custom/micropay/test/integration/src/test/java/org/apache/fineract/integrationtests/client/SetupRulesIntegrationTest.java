@@ -134,6 +134,18 @@ public class SetupRulesIntegrationTest extends FeignIntegrationTest {
     }
 
     @Test
+    void aNewSubIndustryCanBeChosenForACustomer() {
+        final String name = code();
+        final long subIndustry = id(FeignRawHttpHelper.post("/subindustries",
+                "{\"subIndustryCode\": \"" + name + "\", \"subIndustryName\": \"" + name + "\", \"industryId\": 1}"));
+        final String options = FeignRawHttpHelper.get("/subindustries/options");
+        assertThat(options).contains("\"id\":" + subIndustry + ",").contains("\"subIndustryName\":\"" + name + "\"")
+                .doesNotContain("riskLevel");
+        FeignRawHttpHelper.delete("/subindustries/" + subIndustry);
+        assertThat(FeignRawHttpHelper.get("/subindustries/options")).doesNotContain(name);
+    }
+
+    @Test
     void anEnhancedCustomerNeedsAnAddressThatIsInUse() {
         final long customerClass = id(FeignRawHttpHelper.post("/customerclasses",
                 "{\"classCode\": \"" + code() + "\", \"className\": \"c\", \"legalFormId\": 1, \"kycLevel\": \"ENHANCED\", "

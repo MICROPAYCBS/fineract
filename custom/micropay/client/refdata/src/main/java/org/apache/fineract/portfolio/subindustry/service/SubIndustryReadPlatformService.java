@@ -11,6 +11,7 @@ package org.apache.fineract.portfolio.subindustry.service;
 
 import java.util.List;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryData;
+import org.apache.fineract.portfolio.subindustry.data.SubIndustryOptionData;
 
 public interface SubIndustryReadPlatformService {
 
@@ -18,5 +19,6 @@ public interface SubIndustryReadPlatformService {
 
     SubIndustryData retrieveOne(Long subIndustryId);
 
-    List<SubIndustryData> retrieveActiveForDropdown();
+    /** Every sub-industry, inactive ones too: a customer can still have one. Needs no read permission. */
+    List<SubIndustryOptionData> retrieveOptions();
 }

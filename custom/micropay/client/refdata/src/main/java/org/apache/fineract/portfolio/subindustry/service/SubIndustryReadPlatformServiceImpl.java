@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.fineract.infrastructure.core.domain.JdbcSupport;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.portfolio.subindustry.data.SubIndustryData;
+import org.apache.fineract.portfolio.subindustry.data.SubIndustryOptionData;
 import org.apache.fineract.portfolio.subindustry.exception.SubIndustryNotFoundException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -80,9 +81,14 @@ public class SubIndustryReadPlatformServiceImpl implements SubIndustryReadPlatfo
     }
 
     @Override
-    public List<SubIndustryData> retrieveActiveForDropdown() {
+    public List<SubIndustryOptionData> retrieveOptions() {
         this.context.authenticatedUser();
-        final SubIndustryMapper mapper = new SubIndustryMapper();
-        return this.jdbcTemplate.query("SELECT " + mapper.schema() + " WHERE si.status = 'ACTIVE' ORDER BY si.sub_industry_name", mapper);
+        return this.jdbcTemplate.query(
+                "SELECT si.id, si.sub_industry_code, si.sub_industry_name, i.industry_name, s.sector_name, si.status FROM m_sub_industry si"
+                        + " LEFT JOIN m_industry i ON i.id = si.industry_id LEFT JOIN m_sector s ON s.id = i.sector_id"
+                        + " ORDER BY si.sub_industry_name, si.id",
+                (rs, rowNum) -> new SubIndustryOptionData(rs.getLong("id"), rs.getString("sub_industry_code"),
+                        rs.getString("sub_industry_name"), rs.getString("industry_name"), rs.getString("sector_name"),
+                        "ACTIVE".equals(rs.getString("status"))));
     }
 }
