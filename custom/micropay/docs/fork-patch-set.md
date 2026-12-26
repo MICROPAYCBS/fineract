@@ -372,6 +372,9 @@ FINERACT Jira ticket. Ordered by independence from Micropay-specific code.
 | 15 | `LoanChargeAssembler.createNewFromJson`, `LoanChargeService.update(loanCharge, amount, dueDate, numberOfRepayments)` | tiered *flat* charges (fork feature, `Charge.isTiered()`) added to a loan via `POST /loans/{id}/charges` used `0` as the tier lookup base and always resolved the first band; both paths now use the loan principal (or the `principal` parameter). Found by `TieredChargesTest` during §6. | `e1ec52f40a` |
 | 16 | `ReportParameterData.formatParameterName` (fineract-core) | report parameter labels: strips the `Select`/`SelectOne`/`SelectAll` suffix and returns sentence case ("Office" not "OfficeSelectOne"); the Dec 2026 merge finished it so `ReportParameterDataTest` passes | `de097d758a` + step 2 |
 | 17 | `LoanProductUpdateUtil` (fineract-loan) | the changes map gets the external-id type's string value, not the enum object, so the update response serialises cleanly | `2a016011cf` |
+| 18 | `DatatableColumnValidationValidator` (fineract-core) | a column length of 0 means "no limit" (PostgreSQL reports it for `text` columns), so text can be saved in a datatable `Text` column | — |
+| 19 | `TellerApiResource.getCashierData` (fineract-branch) | a missing `fromdate` / `todate` stays open instead of becoming the business date (as FINERACT-3427); the twin `MicropayTellerManagementReadPlatformServiceImpl` filters on the window | — |
+| 20 | `FeignRawHttpHelper` (integration-tests) | `delete(path)` for the fork integration tests | — |
 
 Seam PRs (also upstream candidates, zero behaviour change): the 19 `@ConditionalOnMissingBean`
 annotations in §1.1, `ApprovalWorkflowHook`, `ServerExceptionReporter`, `DepositAccountActivationFundingService`.

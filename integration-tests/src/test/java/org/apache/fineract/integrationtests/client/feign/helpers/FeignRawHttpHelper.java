@@ -50,6 +50,10 @@ public final class FeignRawHttpHelper {
         return execute("GET", path, null);
     }
 
+    public static String delete(String path) {
+        return execute("DELETE", path, null);
+    }
+
     public static String post(String path, String jsonBody, String username, String password) {
         return execute("POST", path, jsonBody, basicAuth(username, password));
     }
