@@ -167,6 +167,9 @@ public class RuleSetProvider {
         } catch (JacksonException e) {
             throw new IllegalArgumentException("The fraud rules are not valid JSON: " + e.getOriginalMessage(), e);
         }
+        if (body == null) {
+            throw new IllegalArgumentException("The fraud rules are empty");
+        }
         return new RuleSet[] { version(body.get("current"), source), version(body.get("next"), source) };
     }
 

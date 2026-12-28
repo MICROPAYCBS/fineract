@@ -70,4 +70,20 @@ class WatchlistIndexTest {
                 .containsExactly("LOCAL");
         assertThat(search("Sarah Namubiru", null, PartyType.PERSON)).isEmpty();
     }
+
+    @Test
+    void aNameOfNothingButTitlesOrSignsMatchesNobody() {
+        final WatchlistEntry blank = new WatchlistEntry("LOCAL", "1", PartyType.UNKNOWN, "The Company Ltd",
+                List.of("...", "Madonna", "MADONNA"), List.of(), List.of());
+        final WatchlistIndex small = new WatchlistIndex("v", List.of(blank));
+
+        assertThat(small.nameCount()).as("the same alias once").isEqualTo(1);
+        for (String name : new String[] { null, "", "Dr.", "Company Ltd", "Madonna Smith" }) {
+            assertThat(small.search(new ScreeningSubject("default", 1L, name, null, PartyType.PERSON), 1)).as(name).isEmpty();
+        }
+        assertThat(small.search(new ScreeningSubject("default", 1L, "madonna", null, PartyType.PERSON), 85)).hasSize(1);
+        assertThat(NameMatcher.score(List.of(), List.of("a", "b"))).isZero();
+        assertThat(NameMatcher.score(List.of("a", "b"), List.of())).isZero();
+        assertThat(NameMatcher.score(List.of("a", "b"), List.of("a"))).isZero();
+    }
 }

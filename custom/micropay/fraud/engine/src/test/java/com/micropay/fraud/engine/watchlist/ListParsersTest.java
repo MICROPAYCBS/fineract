@@ -91,4 +91,63 @@ class ListParsersTest {
                 () -> new OfacSdnParser().parse("OFAC", new ByteArrayInputStream("<sdnList><sdnEntry>".getBytes(StandardCharsets.UTF_8))))
                 .isInstanceOf(IOException.class);
     }
+
+    private static InputStream text(String content) {
+        return new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aLocalCsvMayBeShortCommentedOrIncomplete() throws IOException {
+        assertThat(new CsvListParser().parse("LOCAL", text("\n# nothing yet\n"))).isEmpty();
+        assertThatThrownBy(() -> new CsvListParser().parse("LOCAL", text("uid,type\n1,PERSON\n"))).isInstanceOf(IOException.class)
+                .hasMessageContaining("uid and name");
+        assertThatThrownBy(() -> new CsvListParser().parse("LOCAL", text("name\nJane\n"))).isInstanceOf(IOException.class);
+
+        final List<WatchlistEntry> entries = new CsvListParser().parse("LOCAL", text(
+                "\uFEFFUID, Name ,type,aliases\n# comment\n\n1,Jane,individual,Janey||\n2,\"Ace \"\"A\"\" Traders\",Company\n3,Boat,vessel\n"
+                        + "4,Unknown\n5\n,No Id\n"));
+
+        assertThat(entries).extracting(WatchlistEntry::primaryName).containsExactly("Jane", "Ace \"A\" Traders", "Boat", "Unknown");
+        assertThat(entries).extracting(WatchlistEntry::partyType).containsExactly(PartyType.PERSON, PartyType.ENTITY, PartyType.OTHER,
+                PartyType.UNKNOWN);
+        assertThat(entries.get(0).aliases()).containsExactly("Janey");
+    }
+
+    /**
+     * A listing without an id or a name cannot be matched or pointed back to; one bad record must not stop the list.
+     */
+    @Test
+    void incompleteListingsAreLeftOutAndWeakAliasesToo() throws IOException {
+        final List<WatchlistEntry> ofac = new OfacSdnParser().parse("OFAC", text("<sdnList><sdnEntry><lastName>No Id</lastName></sdnEntry>"
+                + "<sdnEntry><uid>1</uid></sdnEntry><sdnEntry><uid>2</uid><lastName> </lastName></sdnEntry><sdnEntry><uid>3</uid>"
+                + "<lastName><![CDATA[Doe]]></lastName><akaList><aka><category>weak</category><lastName>Dee</lastName></aka><aka/></akaList>"
+                + "</sdnEntry></sdnList>"));
+        assertThat(ofac).singleElement().satisfies(entry -> {
+            assertThat(entry.primaryName()).isEqualTo("Doe");
+            assertThat(entry.aliases()).isEmpty();
+        });
+
+        final List<WatchlistEntry> un = new UnConsolidatedParser().parse("UN", text(
+                "<L><INDIVIDUAL><FIRST_NAME>No Id</FIRST_NAME></INDIVIDUAL><ENTITY><DATAID>1</DATAID></ENTITY><INDIVIDUAL><DATAID>2</DATAID>"
+                        + "<FIRST_NAME>Jane</FIRST_NAME><INDIVIDUAL_ALIAS><QUALITY>Low</QUALITY><ALIAS_NAME>J</ALIAS_NAME></INDIVIDUAL_ALIAS>"
+                        + "<INDIVIDUAL_ALIAS><QUALITY>Good</QUALITY></INDIVIDUAL_ALIAS></INDIVIDUAL></L>"));
+        assertThat(un).singleElement().satisfies(entry -> {
+            assertThat(entry.uid()).isEqualTo("2");
+            assertThat(entry.aliases()).isEmpty();
+        });
+
+        final List<WatchlistEntry> eu = new EuConsolidatedParser().parse("EU",
+                text("<export><sanctionEntity><nameAlias wholeName='No Id'/></sanctionEntity><sanctionEntity logicalId='1'/>"
+                        + "<sanctionEntity logicalId='2'><nameAlias firstName='Jane' lastName='Doe' strong='false'/><nameAlias wholeName='JD' "
+                        + "strong='false'/><nameAlias wholeName='Janet Doe' strong='true'/><nameAlias/><birthdate year='1970'/><regulation/>"
+                        + "</sanctionEntity></export>"));
+        assertThat(eu).singleElement().satisfies(entry -> {
+            assertThat(entry.uid()).isEqualTo("2");
+            assertThat(entry.primaryName()).as("the first name stays, or the listing would have none").isEqualTo("Jane Doe");
+            assertThat(entry.aliases()).containsExactly("Janet Doe");
+            assertThat(entry.birthDates()).containsExactly("1970");
+            assertThat(entry.programs()).isEmpty();
+            assertThat(entry.partyType()).isEqualTo(PartyType.OTHER);
+        });
+    }
 }

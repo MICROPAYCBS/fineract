@@ -213,3 +213,47 @@ git commit -m "Add savings, share account, job sequence, settings and error repo
 - every command of the Micropay command builder is checked against the permissions in the changelogs
 - tests only, no production code changed"
 ```
+
+## 14. 10 files (step 13)
+
+```
+git add -- custom/micropay/security/service/dependencies.gradle
+git add -- custom/micropay/security/service/src/main/java/com/micropay/fineract/security/service/MicropayAppUserWritePlatformServiceJpaRepositoryImpl.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/auth/MicropayAuthenticationEventsPostProcessorTest.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/auth/MicropayLoginLockoutExpiryTest.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/config/MicropayProductionConfigGuardTest.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/service/MicropayAppUserWritePlatformServiceTest.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/service/MicropaySecurityReadsOnDatabaseTest.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/service/MicropayTwoFactorConfigurationServiceTest.java
+git add -- custom/micropay/security/service/src/test/java/com/micropay/fineract/security/service/MicropayTwoFactorServiceDeliveryTest.java
+git add -- custom/micropay/security/service/src/test/resources/security-schema.sql
+git commit -m "Report database and email errors on users correctly, and add security tests" -m "- a database error without a cause ended in a NullPointerException that hid it
+- a failed email to a new user is reported on the email field, not under the address itself
+- sign-in, two-factor, user and audit tests, reads on an in-memory database; security 98% of lines and 92% of branches"
+```
+
+## 15. 19 files (step 13)
+
+```
+git add -- custom/micropay/docs/test-coverage/commits.md
+git add -- custom/micropay/docs/test-coverage/todo.md
+git add -- custom/micropay/fraud/engine/src/main/java/com/micropay/fraud/engine/ruleset/RuleSetProvider.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/WatchlistIntegrationTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/api/ApiKeyFilterTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/event/ClientNamesTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/ingest/FineractEventMapperTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/ruleset/RuleSetProviderTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/ruleset/RuleSetSettingsTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/scoring/RuleSetScoringTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/watchlist/ListParsersTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/watchlist/WatchlistIndexTest.java
+git add -- custom/micropay/fraud/engine/src/test/java/com/micropay/fraud/engine/watchlist/WatchlistRefresherTest.java
+git add -- custom/micropay/scoring/service/src/test/java/org/apache/fineract/scoring/authority/AuthorityRuleEvaluatorTest.java
+git add -- custom/micropay/scoring/service/src/test/java/org/apache/fineract/scoring/engine/ExpertScorecardEngineTest.java
+git add -- custom/micropay/scoring/service/src/test/java/org/apache/fineract/scoring/input/ScoringInputCollectorTest.java
+git add -- custom/micropay/scoring/service/src/test/java/org/apache/fineract/scoring/limit/LimitCalculatorTest.java
+git add -- custom/micropay/scoring/service/src/test/java/org/apache/fineract/scoring/listener/LoanScoringListenersTest.java
+git add -- custom/micropay/scoring/service/src/test/java/org/apache/fineract/scoring/serialization/ScoringRequestValidationTest.java
+git commit -m "Refuse an empty fraud rules answer, and add scoring and fraud engine tests" -m "- the answer null from Fineract stopped the rules sync for every tenant after it
+- scoring 88% and fraud engine 91% of branches, all custom modules 96% of lines and 87% of branches"
+```

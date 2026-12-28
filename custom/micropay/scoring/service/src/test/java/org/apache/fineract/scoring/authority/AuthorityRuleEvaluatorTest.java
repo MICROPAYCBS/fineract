@@ -127,4 +127,29 @@ class AuthorityRuleEvaluatorTest {
         setup.accept(rule);
         return rule;
     }
+
+    @Test
+    void bothEndsOfABandBelongToIt() {
+        final ScoringAuthorityRule rule = rule(9L, "HEAD_OF_CREDIT", r -> {
+            r.setMinAmount(FIVE_M);
+            r.setMaxAmount(new BigDecimal("8000000"));
+        });
+
+        assertTrue(AuthorityRuleEvaluator.matches(rule, context(FIVE_M, "A", ScoringOutcome.APPROVE, false)));
+        assertTrue(AuthorityRuleEvaluator.matches(rule, context(new BigDecimal("8000000.00"), "A", ScoringOutcome.APPROVE, false)));
+        assertFalse(AuthorityRuleEvaluator.matches(rule, context(new BigDecimal("8000000.01"), "A", ScoringOutcome.APPROVE, false)));
+        assertFalse(AuthorityRuleEvaluator.matches(rule, context(null, "A", ScoringOutcome.APPROVE, false)));
+    }
+
+    @Test
+    void aConditionOnSomethingTheLoanDoesNotHaveIsNotMet() {
+        final AuthorityContext unscored = context(FIVE_M, null, null, false);
+
+        assertFalse(AuthorityRuleEvaluator.matches(rule(1L, "S", r -> r.setGrades("A,B")), unscored));
+        assertFalse(AuthorityRuleEvaluator.matches(rule(1L, "S", r -> r.setOutcomes("REFER")), unscored));
+        assertFalse(AuthorityRuleEvaluator.matches(rule(1L, "S", r -> r.setCurrencyCode("USD")), unscored));
+        assertFalse(AuthorityRuleEvaluator.matches(rule(1L, "S", r -> r.setOverridden(true)), unscored));
+        assertTrue(AuthorityRuleEvaluator.matches(rule(1L, "S", r -> r.setOverridden(false)), unscored));
+        assertTrue(AuthorityRuleEvaluator.matches(rule(1L, "S", r -> r.setGrades(" ")), unscored));
+    }
 }

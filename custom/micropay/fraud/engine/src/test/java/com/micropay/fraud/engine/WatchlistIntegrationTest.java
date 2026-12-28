@@ -19,13 +19,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.micropay.fraud.engine.alert.AlertData;
 import com.micropay.fraud.engine.alert.AlertFilter;
 import com.micropay.fraud.engine.alert.AlertRepository;
+import com.micropay.fraud.engine.alert.AlertSort;
+import com.micropay.fraud.engine.alert.AlertStatus;
 import com.micropay.fraud.engine.alert.AlertType;
+import com.micropay.fraud.engine.alert.AlertVerdict;
 import com.micropay.fraud.engine.api.ApiKeyFilter;
 import com.micropay.fraud.engine.event.ClientEvent;
 import com.micropay.fraud.engine.event.PartyType;
 import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import com.micropay.fraud.engine.scoring.Severity;
 import com.micropay.fraud.engine.scoring.TransactionProcessor;
+import com.micropay.fraud.engine.stats.AlertStats;
+import com.micropay.fraud.engine.stats.StatsRepository;
 import com.micropay.fraud.engine.watchlist.RefreshResult;
 import com.micropay.fraud.engine.watchlist.WatchlistRefresher;
 import com.micropay.fraud.engine.watchlist.WatchlistService;
@@ -34,6 +39,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -73,6 +79,8 @@ class WatchlistIntegrationTest {
     @Autowired
     private AlertRepository alerts;
     @Autowired
+    private StatsRepository stats;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private WebApplicationContext context;
@@ -94,6 +102,7 @@ class WatchlistIntegrationTest {
         useRules("default", 85, true);
         jdbcTemplate.update("DELETE FROM fe_watchlist_match");
         jdbcTemplate.update("DELETE FROM fe_alert_reason");
+        jdbcTemplate.update("DELETE FROM fe_alert_history");
         jdbcTemplate.update("DELETE FROM fe_alert");
         jdbcTemplate.update("DELETE FROM fe_client_profile");
         jdbcTemplate.update("DELETE FROM fe_processed_event");
@@ -291,5 +300,34 @@ class WatchlistIntegrationTest {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @Test
+    void theQueueIsFilteredByPersonAndTimeAndSortedByAge() {
+        refresher.refreshLists();
+        processor.process(client("ClientCreateBusinessEvent", 601L, "Joseph", "Kony", LocalDate.of(1964, 9, 18)));
+        processor.process(client("ClientCreateBusinessEvent", 602L, "Brian", "Okello", LocalDate.of(1985, 11, 20)));
+        final List<AlertData> newest = alerts.find(new AlertFilter(null, null, null, null, null, null, null), AlertSort.NEWEST, 0, 10);
+        assertThat(newest).extracting(AlertData::clientId).containsExactly(602L, 601L);
+        final Long id = newest.get(0).id();
+        alerts.update(id, AlertStatus.CLOSED, AlertVerdict.NOT_FRAUD, "amina", "another person", "amina", Instant.now());
+
+        final Instant hourAgo = Instant.now().minusSeconds(3600);
+        assertThat(found(new AlertFilter(null, null, null, null, null, null, null, "amina"))).containsExactly(602L);
+        assertThat(found(new AlertFilter(null, null, AlertStatus.CLOSED, Severity.HIGH, null, null, null))).containsExactly(602L);
+        assertThat(found(new AlertFilter(null, null, null, null, null, hourAgo, null))).hasSize(2);
+        assertThat(found(new AlertFilter(null, null, null, null, null, null, hourAgo))).isEmpty();
+        assertThat(alerts.findById(id).orElseThrow().verdict()).isEqualTo(AlertVerdict.NOT_FRAUD);
+
+        final AlertStats all = stats.stats(null, null, null);
+        assertThat(all.total()).isEqualTo(2);
+        assertThat(all.open().total()).isEqualTo(1);
+        assertThat(all.byVerdict()).containsEntry("NOT_FRAUD", 1L).containsEntry("NONE", 1L);
+        assertThat(stats.stats("default", null, hourAgo).total()).isZero();
+    }
+
+    private List<Long> found(AlertFilter filter) {
+        assertThat(alerts.count(filter)).isEqualTo(alerts.find(filter, 0, 10).size());
+        return alerts.find(filter, 0, 10).stream().map(AlertData::clientId).toList();
     }
 }

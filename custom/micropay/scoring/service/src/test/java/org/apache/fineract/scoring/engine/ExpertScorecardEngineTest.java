@@ -17,6 +17,7 @@ import static org.apache.fineract.scoring.input.ScoringCharacteristics.CLIENT_MO
 import static org.apache.fineract.scoring.input.ScoringCharacteristics.CLIENT_MONTHS_ACTIVE;
 import static org.apache.fineract.scoring.input.ScoringCharacteristics.SAVINGS_MONTHLY_DEPOSITS_6M;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,6 +34,8 @@ import org.apache.fineract.scoring.domain.ScorecardType;
 import org.apache.fineract.scoring.domain.ScoringOutcome;
 import org.apache.fineract.scoring.domain.ScoringRuleType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ExpertScorecardEngineTest {
 
@@ -211,5 +214,62 @@ class ExpertScorecardEngineTest {
             final ScoringOutcome outcome) {
         return ScorecardGradeBand.create(grade, BigDecimal.valueOf(min), BigDecimal.valueOf(max), pd == null ? null : new BigDecimal(pd),
                 outcome);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "LT, 4, true", "LT, 5, false", "LTE, 5, true", "LTE, 6, false", "GT, 6, true", "GT, 5, false", "GTE, 5, true",
+            "GTE, 4, false", "EQ, 5.00, true", "EQ, 6, false", "NEQ, 6, true", "NEQ, 5.00, false", "MISSING, 5, false", "MISSING, , true",
+            "NEQ, , false" })
+    void aNumberIsComparedWithTheLimitOfTheRule(final RuleOperator operator, final String actual, final boolean fires) {
+        assertEquals(fires, ExpertScorecardEngine.fires(characteristicRule(operator, "5"), actual));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "EQ, Trade, true", "EQ, farming, false", "NEQ, Trade, false", "NEQ, farming, true", "LT, farming, false",
+            "GTE, trade, false" })
+    void aTextIsOnlyTheSameOrNot(final RuleOperator operator, final String actual, final boolean fires) {
+        assertEquals(fires, ExpertScorecardEngine.fires(characteristicRule(operator, "TRADE"), actual));
+    }
+
+    @Test
+    void aRuleWithoutAValueEqualsNothing() {
+        assertFalse(ExpertScorecardEngine.fires(characteristicRule(RuleOperator.EQ, null), "trade"));
+        assertTrue(ExpertScorecardEngine.fires(characteristicRule(RuleOperator.NEQ, null), 5));
+    }
+
+    @Test
+    void aBinTakesOnlyTheValuesItIsFor() {
+        final ScorecardBin missing = ScorecardBin.create("X", null, null, null, true, BigDecimal.ONE, null);
+        assertTrue(ExpertScorecardEngine.matches(missing, null));
+        assertFalse(ExpertScorecardEngine.matches(missing, 5));
+
+        final ScorecardBin range = bin("X", 5, 10, 1, null);
+        assertFalse(ExpertScorecardEngine.matches(range, null));
+        assertFalse(ExpertScorecardEngine.matches(range, "4.99"));
+        assertTrue(ExpertScorecardEngine.matches(range, 5));
+        assertTrue(ExpertScorecardEngine.matches(range, "9.99"));
+        assertFalse(ExpertScorecardEngine.matches(range, 10), "the upper bound belongs to the next bin");
+        assertFalse(ExpertScorecardEngine.matches(range, "many"));
+
+        final ScorecardBin text = ScorecardBin.create("X", null, null, "10", false, BigDecimal.ONE, null);
+        assertTrue(ExpertScorecardEngine.matches(text, new BigDecimal("10.00")), "however the database writes the number");
+        assertFalse(ExpertScorecardEngine.matches(text, 11));
+    }
+
+    /** Without this a characteristic nobody has a bin for would go unnoticed. */
+    @Test
+    void aValueNoBinTakesScoresNothing() {
+        final Scorecard scorecard = Scorecard.createDraft("GAP", 1, "Gap", null, ScorecardType.APPLICATION, BigDecimal.ONE);
+        scorecard.addBin(bin("X", 5, 10, 20, "LOW_X"));
+        scorecard.addGradeBand(band("A", 0, 100, null, ScoringOutcome.APPROVE));
+
+        final ScoringResult result = engine.evaluate(scorecard, Map.of("X", 11));
+
+        assertEquals(0, BigDecimal.ONE.compareTo(result.score()));
+        assertEquals(List.of(), result.reasonCodes());
+    }
+
+    private static ScorecardRule characteristicRule(final RuleOperator operator, final String value) {
+        return ScorecardRule.create(ScoringRuleType.CHARACTERISTIC, "X", operator, value, ScoringOutcome.REFER, "R");
     }
 }

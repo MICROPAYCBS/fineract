@@ -77,4 +77,32 @@ class LimitCalculatorTest {
         inputs.put(BASE, base == null ? null : new BigDecimal(base));
         return LimitCalculator.calculate(policy, grade, outcome, inputs);
     }
+
+    @Test
+    void aBaseOfZeroOrLessGetsNothing() {
+        assertEquals(0, BigDecimal.ZERO.compareTo(calculate("A", ScoringOutcome.APPROVE, "0")));
+        assertEquals(0, BigDecimal.ZERO.compareTo(calculate("A", ScoringOutcome.APPROVE, "-5")));
+    }
+
+    @Test
+    void withoutARoundingUnitTheLimitIsCutToCents() {
+        for (final BigDecimal unit : new BigDecimal[] { null, BigDecimal.ZERO }) {
+            policy.setRoundingUnit(unit);
+            assertEquals(new BigDecimal("2.46"), calculate("A", ScoringOutcome.APPROVE, "1.2345"));
+        }
+    }
+
+    @Test
+    void withoutABaseTheMaximumIsTheLimit() {
+        policy.setBaseCharacteristic(null);
+        assertEquals(0, new BigDecimal("5000000").compareTo(calculate("A", ScoringOutcome.APPROVE, "1")));
+    }
+
+    @Test
+    void theWorseOutcomeCounts() {
+        assertEquals(ScoringOutcome.DECLINE, ScoringOutcome.worst(ScoringOutcome.DECLINE, ScoringOutcome.REFER));
+        assertEquals(ScoringOutcome.REFER, ScoringOutcome.worst(ScoringOutcome.APPROVE, ScoringOutcome.REFER));
+        assertEquals(ScoringOutcome.REFER, ScoringOutcome.worst(null, ScoringOutcome.REFER));
+        assertEquals(ScoringOutcome.REFER, ScoringOutcome.worst(ScoringOutcome.REFER, null));
+    }
 }

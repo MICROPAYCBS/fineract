@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 
 import com.micropay.fraud.engine.config.FraudEngineProperties;
 import com.micropay.fraud.engine.config.RuleSet;
+import com.micropay.fraud.engine.fineract.FineractClient;
 import com.micropay.fraud.engine.rule.FraudRules;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -190,5 +191,67 @@ class RuleSetProviderTest {
         public Instant instant() {
             return now;
         }
+    }
+
+    @Test
+    void anAnswerThatHoldsNoUsableVersionIsRefused() throws IOException {
+        final String noSettings = "{\"current\":{\"versionNo\":2,\"settings\":null}}";
+        for (String answer : new String[] { "not json", "[]", "null", noSettings,
+                payload(seededSettings(), 2, "tomorrow", null, null, null) }) {
+            assertThatThrownBy(() -> underTest.accept("default", answer)).as(answer).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(underTest.forTenant("default").source()).isEqualTo(RuleSet.Source.PROPERTIES);
+        verify(cache, never()).save(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void aVersionMayComeWithoutNumberAndTime() throws IOException {
+        underTest.accept("default", "{\"current\":{\"settings\":" + seededSettings() + "}}");
+
+        assertThat(underTest.forTenant("default").source()).isEqualTo(RuleSet.Source.FINERACT);
+        assertThat(underTest.status("default").versionNo()).isNull();
+        assertThat(underTest.status("default").effectiveFrom()).isNull();
+    }
+
+    @Test
+    void aKeptVersionThatCannotBeReadLeavesTheEngineSettings() {
+        when(cache.find("broken")).thenReturn(Optional.of(new RuleSetCacheRepository.Cached("broken", "{", NOW)));
+        when(cache.find("down")).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+
+        assertThat(underTest.forTenant("broken").source()).isEqualTo(RuleSet.Source.PROPERTIES);
+        assertThat(underTest.forTenant("down").source()).isEqualTo(RuleSet.Source.PROPERTIES);
+        assertThat(underTest.forTenant(null).source()).as("the default tenant").isEqualTo(RuleSet.Source.PROPERTIES);
+        assertThat(underTest.status()).extracting(RuleSetStatus::tenantId).containsExactly("broken", "default", "down");
+    }
+
+    @Test
+    void rulesNotReadForAWhileAreStale() throws IOException {
+        underTest.accept("default", payload(seededSettings(), 1, "2000-01-01T00:00Z", null, null, null));
+        assertThat(underTest.status("default").stale()).isFalse();
+
+        clock.now = NOW.plusMillis(properties().ruleSets().staleAfterMs() + 1);
+        assertThat(underTest.status("default").stale()).isTrue();
+    }
+
+    @Test
+    void oneTenantsBadAnswerDoesNotStopTheOthers() throws IOException {
+        final FineractClient fineract = mock(FineractClient.class);
+        final FraudEngineProperties two = new Binder(new MapConfigurationPropertySource(Map.of("fraud.watchlist.tenants", "a,b,c,d")))
+                .bindOrCreate("fraud", FraudEngineProperties.class);
+        final RuleSetSync sync = new RuleSetSync(two, fineract, underTest);
+        sync.run();
+        verify(fineract, never()).effectiveRuleSets(anyString());
+
+        when(fineract.isEnabled()).thenReturn(true);
+        when(fineract.effectiveRuleSets("a")).thenReturn("null");
+        when(fineract.effectiveRuleSets("b")).thenReturn(" ");
+        when(fineract.effectiveRuleSets("c")).thenThrow(new org.springframework.web.client.ResourceAccessException("refused"));
+        when(fineract.effectiveRuleSets("d")).thenReturn(payload(seededSettings(), 5, "2000-01-01T00:00Z", null, null, null));
+        sync.run();
+
+        assertThat(underTest.forTenant("d").version()).isEqualTo(5);
+        assertThat(underTest.status("a").lastError()).isNotBlank();
+        assertThat(underTest.status("b").lastError()).contains("no fraud rules");
+        assertThat(underTest.status("c").lastError()).contains("refused");
     }
 }

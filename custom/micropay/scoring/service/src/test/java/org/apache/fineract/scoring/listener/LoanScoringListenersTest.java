@@ -22,6 +22,10 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.util.Optional;
+import org.apache.fineract.infrastructure.event.business.BusinessEventListener;
+import org.apache.fineract.infrastructure.event.business.domain.loan.LoanApprovedBusinessEvent;
+import org.apache.fineract.infrastructure.event.business.domain.loan.LoanCreatedBusinessEvent;
+import org.apache.fineract.infrastructure.event.business.domain.loan.LoanDisbursalBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.service.BusinessEventNotifierService;
 import org.apache.fineract.organisation.monetary.domain.Money;
 import org.apache.fineract.portfolio.loanaccount.domain.Loan;
@@ -37,10 +41,13 @@ import org.apache.fineract.scoring.service.ScoringService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -197,5 +204,57 @@ class LoanScoringListenersTest {
         decision.setReasonCodes("ID_EXPIRED");
         when(scoringService.scoreAndRecord(any(), any(), any())).thenReturn(decision);
         when(scoringService.effectiveOutcome(decision)).thenReturn(outcome);
+    }
+
+    @Test
+    void aSubmissionIsScoredOnlyOnceItIsCommitted() {
+        configure(ScoringMode.ENFORCED);
+        decide(ScoringOutcome.DECLINE);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            listeners.onSubmitted(loan);
+            verify(scoringService, never()).scoreAndRecord(any(), any(), any());
+
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(scoringService).scoreAndRecord(any(), any(), eq(ScoringTrigger.SUBMIT));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void aSubmittedGroupLoanOrAProductWithoutScoringIsNotScored() {
+        when(scoringService.findActiveConfig(PRODUCT_ID)).thenReturn(Optional.empty());
+        listeners.onSubmitted(loan);
+        configure(ScoringMode.ENFORCED);
+        when(loan.getClientId()).thenReturn(null);
+        listeners.onSubmitted(loan);
+
+        verify(scoringService, never()).scoreAndRecord(any(), any(), any());
+    }
+
+    /** Before the disbursal, so that a refusal stops the money; after the other two. */
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void theThreeStepsOfALoanAreListenedTo() {
+        configure(ScoringMode.ENFORCED);
+        decide(ScoringOutcome.APPROVE);
+        when(scoringService.effectiveOutcome(any())).thenReturn(ScoringOutcome.APPROVE);
+        listeners.addListeners();
+
+        final ArgumentCaptor<BusinessEventListener> created = ArgumentCaptor.forClass(BusinessEventListener.class);
+        final ArgumentCaptor<BusinessEventListener> approved = ArgumentCaptor.forClass(BusinessEventListener.class);
+        final ArgumentCaptor<BusinessEventListener> disbursed = ArgumentCaptor.forClass(BusinessEventListener.class);
+        verify(businessEventNotifierService).addPostBusinessEventListener(eq(LoanCreatedBusinessEvent.class), created.capture());
+        verify(businessEventNotifierService).addPostBusinessEventListener(eq(LoanApprovedBusinessEvent.class), approved.capture());
+        verify(businessEventNotifierService).addPreBusinessEventListener(eq(LoanDisbursalBusinessEvent.class), disbursed.capture());
+        created.getValue().onBusinessEvent(new LoanCreatedBusinessEvent(loan));
+        approved.getValue().onBusinessEvent(new LoanApprovedBusinessEvent(loan));
+        disbursed.getValue().onBusinessEvent(new LoanDisbursalBusinessEvent(loan));
+
+        for (final ScoringTrigger trigger : new ScoringTrigger[] { ScoringTrigger.SUBMIT, ScoringTrigger.APPROVE,
+                ScoringTrigger.DISBURSE }) {
+            verify(scoringService).scoreAndRecord(any(), any(), eq(trigger));
+        }
     }
 }

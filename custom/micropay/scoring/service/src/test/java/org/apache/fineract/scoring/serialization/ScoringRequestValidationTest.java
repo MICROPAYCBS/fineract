@@ -187,4 +187,16 @@ class ScoringRequestValidationTest {
     private static String quoted(final String json) {
         return json.replace('\'', '"');
     }
+
+    @Test
+    void aBinIsEitherMissingOrAValueOrARange() {
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'missing':true")).isEmpty();
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'missing':true,'upper':2")).containsExactly("bins[0].missing");
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'missing':true,'matchValue':'x'"))
+                .containsExactly("bins[0].missing");
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'matchValue':'x','lower':2")).containsExactly("bins[0].matchValue");
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'matchValue':'x'")).isEmpty();
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'lower':2")).isEmpty();
+        assertThat(bin("'characteristic':'CLIENT_AGE_YEARS','points':1,'upper':2")).isEmpty();
+    }
 }

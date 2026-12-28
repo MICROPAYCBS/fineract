@@ -28,6 +28,8 @@ import org.apache.fineract.scoring.input.ScoringInputCollector.LoanFacts;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class ScoringInputCollectorTest {
@@ -188,5 +190,51 @@ class ScoringInputCollectorTest {
 
     private static void number(final String code, final String expected, final Map<String, Object> inputs) {
         assertThat((BigDecimal) inputs.get(code)).as(code).isEqualByComparingTo(expected);
+    }
+
+    /** MariaDB and older columns hand dates and flags over in other types than PostgreSQL. */
+    @ParameterizedTest
+    @CsvSource({ "TIMESTAMP, INT, 1, true", "VARCHAR(30), INT, 0, false", "DATE, VARCHAR(5), true, true", "DATE, VARCHAR(5), no, false" })
+    void datesAndFlagsAreReadWhateverTheColumnType(final String dateType, final String flagType, final String flag, final boolean staff) {
+        this.jdbc.execute("ALTER TABLE m_client ALTER COLUMN date_of_birth " + dateType);
+        this.jdbc.execute("ALTER TABLE m_client ALTER COLUMN is_staff " + flagType);
+        this.jdbc.update("UPDATE m_client SET date_of_birth = '1990-12-15', is_staff = '" + flag + "' WHERE id = 20");
+        final Map<String, Object> inputs = forClient();
+        number("CLIENT_AGE_YEARS", "36", inputs);
+        assertEquals(staff, inputs.get("CLIENT_IS_STAFF"));
+    }
+
+    @Test
+    void anIncomeOfZeroGivesNoRatio() {
+        this.jdbc.update("INSERT INTO m_client_income_source VALUES (20, 0, NULL, NULL, 'ACTIVE')");
+        final Map<String, Object> inputs = this.collector.collect(new LoanFacts(1L, 20L, 5L, new BigDecimal("1000"), 4), Set.of());
+        number("CLIENT_MONTHLY_INCOME", "0", inputs);
+        assertNull(inputs.get("LOAN_PRINCIPAL_TO_MONTHLY_INCOME"));
+        this.jdbc.update("UPDATE m_client_income_source SET monthly_income = 100");
+        assertNull(forClient().get("LOAN_PRINCIPAL_TO_MONTHLY_INCOME"), "a client without a loan");
+    }
+
+    @Test
+    void aGroupLoanAndALoanWithoutAnAmountYet() {
+        this.database.loan(1, null, 100);
+        this.jdbc.update("UPDATE m_loan SET principal_amount = NULL, principal_amount_proposed = 800");
+        final LoanFacts facts = this.collector.loanFacts(1L);
+        assertNull(facts.clientId());
+        assertThat(facts.principal()).isEqualByComparingTo("800");
+    }
+
+    /** Text from a datatable counts as a number where it is one. */
+    @Test
+    void valuesAsNumbers() {
+        assertThat(ScoringCharacteristics.toNumber(true)).isEqualByComparingTo("1");
+        assertThat(ScoringCharacteristics.toNumber(false)).isEqualByComparingTo("0");
+        assertThat(ScoringCharacteristics.toNumber(" 7.5 ")).isEqualByComparingTo("7.5");
+        assertThat(ScoringCharacteristics.toNumber(7L)).isEqualByComparingTo("7");
+        for (final Object none : new Object[] { null, " ", "seven" }) {
+            assertNull(ScoringCharacteristics.toNumber(none));
+        }
+        for (final String code : new String[] { null, "CLIENT_AGE_YEARS", "DT:.x", "DT:visits.", "DT:visits.a b" }) {
+            assertThat(ScoringCharacteristics.parseDatatable(code)).isEmpty();
+        }
     }
 }

@@ -10,6 +10,8 @@
 package com.micropay.fraud.engine.scoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.micropay.fraud.engine.TestEvents;
 import com.micropay.fraud.engine.config.FraudEngineProperties;
@@ -19,6 +21,7 @@ import com.micropay.fraud.engine.feature.BehaviourFeatures;
 import com.micropay.fraud.engine.rule.FraudRule;
 import com.micropay.fraud.engine.rule.FraudRules;
 import com.micropay.fraud.engine.rule.RuleHit;
+import com.micropay.fraud.engine.ruleset.RuleSetProvider;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -82,5 +85,49 @@ class RuleSetScoringTest {
 
     private static BehaviourFeatures features() {
         return new BehaviourFeatures(BigDecimal.valueOf(5_000_000), true, null, 10, 0, 0, BigDecimal.ZERO, 1L, 3, null, 0);
+    }
+
+    @Test
+    void theHighestReasonsDecideTheSeverity() {
+        assertThat(severity(80)).isEqualTo(Severity.HIGH);
+        assertThat(severity(79)).isEqualTo(Severity.MEDIUM);
+        assertThat(severity(60)).isEqualTo(Severity.MEDIUM);
+        assertThat(severity(59)).isEqualTo(Severity.LOW);
+    }
+
+    private Severity severity(int points) {
+        return scorer.assess(event(), features(), OptionalDouble.empty(), null,
+                rules(1, Set.of(FraudRules.ODD_HOURS), Map.of(FraudRules.RAPID_IN_OUT, points), 40)).severity();
+    }
+
+    @Test
+    void aHighRiskCustomerIsHeldToTheLowerBarAndTheReasonSaysSo() {
+        final RuleSet rules = rules(1, Set.of(FraudRules.ODD_HOURS), Map.of(FraudRules.RAPID_IN_OUT, 35), 40);
+
+        for (String tier : new String[] { null, "LOW", "MEDIUM" }) {
+            assertThat(scorer.assess(event(), features(), OptionalDouble.empty(), tier, rules).alert()).isFalse();
+        }
+        for (String tier : new String[] { "HIGH", "VERY_HIGH" }) {
+            final RiskAssessment tight = scorer.assess(event(), features(), OptionalDouble.empty(), tier, rules);
+            assertThat(tight.alert()).isTrue();
+            assertThat(tight.score()).as("no points of its own").isEqualTo(35);
+            assertThat(tight.reasons().getLast().detail()).startsWith("HIGH".equals(tier) ? "High-risk" : "Very high-risk");
+        }
+        final RuleSet nothing = rules(1, Set.of(FraudRules.ODD_HOURS, FraudRules.RAPID_IN_OUT), Map.of(), 40);
+        assertThat(scorer.assess(event(), features(), OptionalDouble.empty(), "HIGH", nothing).reasons()).isEmpty();
+        assertThat(RiskScorer.isHighRisk(null, "HIGH")).isFalse();
+        assertThat(RiskScorer.isHighRisk(new FraudEngineProperties.RiskTiers(false, 1, 1, 1, 1), "HIGH")).isFalse();
+    }
+
+    @Test
+    void theTenantsOwnRulesAreUsed() {
+        final RuleSetProvider provider = mock(RuleSetProvider.class);
+        when(provider.forTenant(TestEvents.TENANT)).thenReturn(rules(12, Set.of(), Map.of(), 40));
+
+        final RiskAssessment risk = new RiskScorer(List.of(ODD), provider).assess(event(), features(), OptionalDouble.of(0.5));
+
+        assertThat(risk.ruleSetVersion()).isEqualTo(12);
+        assertThat(risk.anomalyScore()).isEqualTo(0.5);
+        assertThat(risk.score()).as("an anomaly below the bar adds nothing").isEqualTo(20);
     }
 }

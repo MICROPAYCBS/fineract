@@ -12,7 +12,9 @@ package com.micropay.fraud.engine.ingest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.micropay.fraud.engine.event.AccountType;
+import com.micropay.fraud.engine.event.ClientEvent;
 import com.micropay.fraud.engine.event.FineractEvent;
+import com.micropay.fraud.engine.event.PartyType;
 import com.micropay.fraud.engine.event.TransactionEvent;
 import com.micropay.fraud.engine.event.TransactionKind;
 import java.math.BigDecimal;
@@ -20,9 +22,13 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.apache.fineract.avro.client.v1.ClientDataV1;
+import org.apache.fineract.avro.generic.v1.CurrencyDataV1;
+import org.apache.fineract.avro.generic.v1.EnumOptionDataV1;
 import org.apache.fineract.avro.loan.v1.LoanTransactionAdjustmentDataV1;
 import org.apache.fineract.avro.loan.v1.LoanTransactionDataV1;
 import org.apache.fineract.avro.loan.v1.LoanTransactionEnumDataV1;
+import org.apache.fineract.avro.payment.v1.PaymentDetailDataV1;
+import org.apache.fineract.avro.payment.v1.PaymentTypeDataV1;
 import org.apache.fineract.avro.savings.v1.AccountTransferDataV1;
 import org.apache.fineract.avro.savings.v1.SavingsAccountTransactionDataV1;
 import org.apache.fineract.avro.savings.v1.SavingsAccountTransactionEnumDataV1;
@@ -163,5 +169,55 @@ class FineractEventMapperTest {
         assertThat(event.businessDate()).isNull();
         assertThat(event.currency()).isNull();
         assertThat(FineractEventMapper.parseTimestamp("2026-10-20T09:15:00Z")).isEqualTo(Instant.parse("2026-10-20T09:15:00Z"));
+    }
+
+    @Test
+    void aNewClientIsScreenedUnderNameBirthDateAndLegalForm() {
+        final ClientDataV1 client = client(5L);
+        client.setFirstname("Jane");
+        client.setLastname("Doe");
+        client.setDateOfBirth("1980-05-01");
+        final ClientEvent bare = (ClientEvent) map("ClientCreateBusinessEvent", client).orElseThrow();
+        assertThat(bare.fullName()).isEqualTo("Jane Doe");
+        assertThat(bare.dateOfBirth()).isEqualTo(LocalDate.of(1980, 5, 1));
+        assertThat(bare.activationDate()).isNull();
+        assertThat(bare.partyType()).isEqualTo(PartyType.UNKNOWN);
+
+        final EnumOptionDataV1 form = new EnumOptionDataV1();
+        client.setLegalForm(form);
+        assertThat(((ClientEvent) map("ClientActivateBusinessEvent", client).orElseThrow()).partyType()).isEqualTo(PartyType.UNKNOWN);
+        form.setId(2);
+        assertThat(((ClientEvent) map("ClientActivateBusinessEvent", client).orElseThrow()).partyType()).isEqualTo(PartyType.ENTITY);
+    }
+
+    @Test
+    void aRepaymentKeepsItsCurrencyAndChannel() {
+        final LoanTransactionDataV1 repayment = loan(false);
+        repayment.getType().setRepayment(true);
+        final CurrencyDataV1 currency = new CurrencyDataV1();
+        currency.setCode("UGX");
+        repayment.setCurrency(currency);
+        repayment.setPaymentDetailData(new PaymentDetailDataV1());
+        final String type = "LoanTransactionMakeRepaymentPostBusinessEvent";
+        assertThat(transaction(type, repayment).channel()).isNull();
+
+        final PaymentTypeDataV1 mobile = new PaymentTypeDataV1();
+        mobile.setName("Mobile Money");
+        repayment.getPaymentDetailData().setPaymentType(mobile);
+        assertThat(transaction(type, repayment)).satisfies(e -> {
+            assertThat(e.kind()).isEqualTo(TransactionKind.LOAN_REPAYMENT);
+            assertThat(e.currency()).isEqualTo("UGX");
+            assertThat(e.channel()).isEqualTo("Mobile Money");
+            assertThat(e.transfer()).isFalse();
+        });
+        repayment.setTransfer(transfer(1L, 2L));
+        assertThat(transaction(type, repayment).transfer()).isTrue();
+    }
+
+    @Test
+    void aTypeThatIsNotSwitchedOnIsIgnored() {
+        assertThat(map("SavingsPostInterestBusinessEvent", savings(true))).isEmpty();
+        assertThat(map("LoanAdjustTransactionBusinessEvent", savings(true))).isEmpty();
+        assertThat(map(DEPOSIT, loan(true))).isEmpty();
     }
 }
