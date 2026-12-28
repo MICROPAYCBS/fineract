@@ -20,6 +20,7 @@ Unit tests only; integration tests are not counted. Commit messages are in `comm
 - [x] 8. Decisions 3 and 6: a null clears an optional value, enhanced KYC needs an active address
 - [x] 9. Fraud 95% / 84%: API classes, FIA report checks and export files, life of a fraud rules version
 - [x] 10. Privacy erasure API and treasury transfer lists, which had no tests
+- [x] 11. Treasury deals: creating and editing 100% / 95%, accrual to maturity 99% / 88%; two defects fixed (treasury now 95% / 86%)
 
 The lowest business module is security, 83% of lines. `platform/core` (2%) and `monitoring/sentry` (25%) hold plumbing
 and are counted in the total, but are not business modules.

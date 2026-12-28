@@ -183,3 +183,16 @@ git add -- custom/micropay/treasury/service/src/test/resources/treasury-schema.s
 git commit -m "Add fraud API, FIA report, privacy erasure and treasury transfer tests" -m "- fraud module 95% of lines and 84% of branches, all custom modules 93% and 84%
 - tests only, no production code changed"
 ```
+
+## 12. 6 files (step 11)
+
+```
+git add -- custom/micropay/docs/test-coverage/commits.md
+git add -- custom/micropay/docs/test-coverage/todo.md
+git add -- custom/micropay/treasury/README.md
+git add -- custom/micropay/treasury/service/src/main/java/org/apache/fineract/treasury/service/TreasuryDealWriteService.java
+git add -- custom/micropay/treasury/service/src/test/java/org/apache/fineract/treasury/service/TreasuryDealLifecycleServiceTest.java
+git add -- custom/micropay/treasury/service/src/test/java/org/apache/fineract/treasury/service/TreasuryDealWriteServiceTest.java
+git commit -m "Undo a roll-over when its new deal is rejected or cancelled, and add treasury deal tests" -m "- the old deal stayed marked as rolled over and could not be rolled over again
+- a new deal sent with an empty frequency takes its deal type's frequency"
+```

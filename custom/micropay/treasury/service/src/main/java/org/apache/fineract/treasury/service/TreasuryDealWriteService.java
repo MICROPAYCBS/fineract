@@ -392,7 +392,7 @@ public class TreasuryDealWriteService {
             deal.setNotes(request.get(NOTES_PARAM));
         }
         // a new deal, or one moved to another type, takes the type's frequency unless it gives one (-1: not given)
-        if (!request.has(FREQUENCY_PARAM) && (deal.getId() == null || request.has(DEAL_TYPE_ID_PARAM))) {
+        if (request.get(FREQUENCY_PARAM) == null && (deal.getId() == null || request.has(DEAL_TYPE_ID_PARAM))) {
             deal.setFrequency(-1);
         }
     }
@@ -548,6 +548,27 @@ public class TreasuryDealWriteService {
         deal.setClosedOnDate(DateUtils.getBusinessLocalDate());
         deal.setCloseReason(reason);
         this.dealRepository.saveAndFlush(deal);
+        if (deal.getRolledFromDealId() != null) {
+            undoRollover(deal, userId);
+        }
+    }
+
+    /**
+     * The deal a rejected or cancelled one was rolled from is no longer rolled over: it can be rolled over again, and
+     * it is MATURED if it has ended in the meantime.
+     */
+    private void undoRollover(final TreasuryDeal closed, final Long userId) {
+        final TreasuryDeal old = find(closed.getRolledFromDealId());
+        if (!closed.getId().equals(old.getRolledToDealId())) {
+            return;
+        }
+        old.setRolledToDealId(null);
+        old.setRolledOverBy(null);
+        if (old.getStatus() == DealStatus.ROLLED_OVER) {
+            old.setStatus(DealStatus.MATURED);
+        }
+        this.dealRepository.saveAndFlush(old);
+        event(old, TreasuryDealEventType.UPDATED, userId, "Not rolled over: deal " + closed.getId() + " was " + closed.getStatus(), null);
     }
 
     private void saveFlows(final TreasuryDeal deal, final List<Flow> flows) {
