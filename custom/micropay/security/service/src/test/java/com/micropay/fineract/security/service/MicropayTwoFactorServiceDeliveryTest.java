@@ -39,6 +39,7 @@ import org.apache.fineract.infrastructure.security.domain.TFAccessToken;
 import org.apache.fineract.infrastructure.security.domain.TFAccessTokenRepository;
 import org.apache.fineract.infrastructure.security.exception.AccessTokenInvalidIException;
 import org.apache.fineract.infrastructure.security.exception.OTPDeliveryMethodInvalidException;
+import org.apache.fineract.infrastructure.security.exception.OTPTokenInvalidException;
 import org.apache.fineract.infrastructure.security.exception.TotpEnrollmentRequiredException;
 import org.apache.fineract.infrastructure.security.service.AccessTokenGenerationService;
 import org.apache.fineract.infrastructure.security.service.TotpService;
@@ -49,6 +50,7 @@ import org.apache.fineract.infrastructure.sms.scheduler.SmsMessageScheduledJobSe
 import org.apache.fineract.organisation.staff.domain.Staff;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.apache.fineract.useradministration.domain.AppUserRepository;
+import org.apache.fineract.useradministration.exception.UserNotFoundException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -264,5 +266,80 @@ class MicropayTwoFactorServiceDeliveryTest {
         final String body = "{\"token\":\"good\"}";
         return JsonCommand.from(body, helper.parse(body), helper, "TWOFACTOR_ACCESSTOKEN", null, null, null, null, null, null, null, null,
                 null, null, null, null, null);
+    }
+
+    @Test
+    void noCodeIsSentWhenTheMethodIsSwitchedOffOrUnknown() {
+        useEmail();
+        when(this.settings.isEmailEnabled()).thenReturn(false);
+        assertMethodIsRefused("email");
+
+        useSms();
+        when(this.settings.isSMSEnabled()).thenReturn(false);
+        assertMethodIsRefused("sms");
+
+        when(this.settings.getDeliveryMethod()).thenReturn("pigeon");
+        assertMethodIsRefused("pigeon");
+        verifyNoInteractions(this.emailService, this.smsMessages, this.otpRequests);
+    }
+
+    private void assertMethodIsRefused(final String method) {
+        assertThat(this.service.getDeliveryMethodsForUser(this.user)).isEmpty();
+        assertThatThrownBy(() -> this.service.createNewOTPToken(this.user, method, false))
+                .isInstanceOf(OTPDeliveryMethodInvalidException.class);
+    }
+
+    @Test
+    void anAuthenticatorCodeNeedsAKnownUserWhoHasEnrolled() {
+        when(this.settings.isTotpDeliveryEnabled()).thenReturn(true);
+        lenient().when(this.settings.getDeliveryMethod()).thenReturn("totp");
+        assertThatThrownBy(() -> this.service.createAccessTokenFromOTP(this.user, "123456"))
+                .isInstanceOf(TotpEnrollmentRequiredException.class);
+
+        when(this.users.findById(USER_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> this.service.createAccessTokenFromOTP(this.user, "123456")).isInstanceOf(UserNotFoundException.class);
+        assertThatThrownBy(() -> this.service.createNewOTPToken(this.user, "totp", false)).isInstanceOf(UserNotFoundException.class);
+        verifyNoInteractions(this.totpService, this.accessTokens);
+    }
+
+    @Test
+    void anAuthenticatorSessionIsLongOnlyWhenThatWasAskedFor() {
+        when(this.settings.isTotpDeliveryEnabled()).thenReturn(true);
+        when(this.user.isTotpEnabled()).thenReturn(true);
+        when(this.totpService.verifyForUser(this.user, "123456")).thenReturn(true);
+        when(this.attemptGuard.claimTotpCode(this.user, "123456")).thenReturn(true);
+        lenient().when(this.settings.getAccessTokenLiveTime()).thenReturn(60);
+        lenient().when(this.settings.getAccessTokenExtendedLiveTime()).thenReturn(86400);
+        when(this.accessTokenGenerationService.generateRandomToken()).thenReturn("token");
+        lenient().when(this.configuration.retrieveMaxActiveSessions()).thenReturn(null);
+        final OTPDeliveryMethod app = new OTPDeliveryMethod().setName("totp");
+        when(this.otpRequests.getOTPRequestForUser(this.user)).thenReturn(null, OTPRequest.create("", 30, false, app),
+                OTPRequest.create("", 30, true, app));
+
+        assertThat(lifeInSeconds()).isEqualTo(60);
+        assertThat(lifeInSeconds()).isEqualTo(60);
+        assertThat(lifeInSeconds()).isEqualTo(86400);
+    }
+
+    private long lifeInSeconds() {
+        final TFAccessToken token = this.service.createAccessTokenFromOTP(this.user, "123456");
+        return java.time.Duration.between(token.getValidFrom(), token.getValidTo()).toSeconds();
+    }
+
+    @Test
+    void aTextedOrEmailedCodeMustHaveBeenAskedForAndStillBeValid() {
+        when(this.otpRequests.getOTPRequestForUser(this.user)).thenReturn(null,
+                OTPRequest.create("48213", -10, false, new OTPDeliveryMethod().setName("email")));
+
+        assertThatThrownBy(() -> this.service.createAccessTokenFromOTP(this.user, "48213")).isInstanceOf(OTPTokenInvalidException.class);
+        assertThatThrownBy(() -> this.service.createAccessTokenFromOTP(this.user, "48213")).isInstanceOf(OTPTokenInvalidException.class);
+        verifyNoInteractions(this.accessTokens);
+        verify(this.attemptGuard, never()).recordFailure(any());
+    }
+
+    @Test
+    void signingOutWithAnUnknownTokenIsRefused() {
+        assertThatThrownBy(() -> this.service.invalidateAccessToken(this.user, signOut())).isInstanceOf(AccessTokenInvalidIException.class);
+        verify(this.accessTokens, never()).save(any());
     }
 }

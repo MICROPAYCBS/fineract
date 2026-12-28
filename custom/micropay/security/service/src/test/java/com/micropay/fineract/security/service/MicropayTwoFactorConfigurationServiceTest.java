@@ -28,6 +28,7 @@ import org.apache.fineract.infrastructure.security.data.OTPDeliveryMethod;
 import org.apache.fineract.infrastructure.security.data.OTPRequest;
 import org.apache.fineract.infrastructure.security.domain.TwoFactorConfiguration;
 import org.apache.fineract.infrastructure.security.domain.TwoFactorConfigurationRepository;
+import org.apache.fineract.organisation.staff.domain.Staff;
 import org.apache.fineract.useradministration.domain.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -187,5 +188,35 @@ class MicropayTwoFactorConfigurationServiceTest {
 
     private static OTPRequest request() {
         return OTPRequest.create("48213", 300, false, new OTPDeliveryMethod().setName("email").setTarget("jane@example.org"));
+    }
+
+    @Test
+    void aMethodCanBeChosenBeforeAnySettingExists() {
+        this.stored.clear();
+
+        assertThat(update("{\"otp-delivery-method\":\"totp\"}")).isEqualTo(Map.of("otp-delivery-method", "totp"));
+        assertThat(this.service.isTotpDeliveryEnabled()).isTrue();
+    }
+
+    @Test
+    void choosingTheSameMethodAgainRepairsAFlagThatDisagrees() {
+        store("otp-delivery-email-enable", null);
+
+        assertThat(update("{\"otp-delivery-method\":\"email\"}")).isEqualTo(Map.of("otp-delivery-email-enable", true));
+        assertThat(value("otp-delivery-email-enable")).isEqualTo("true");
+    }
+
+    @Test
+    void theMessageMayNameTheStaffMembersPhone() {
+        store("otp-delivery-sms-text", "{{token}} for [{{mobileno}}]");
+        final AppUser user = user();
+        final Staff staff = mock(Staff.class);
+        assertThat(this.service.getFormattedSmsTextFor(user, request())).isEqualTo("48213 for []");
+
+        when(user.getStaff()).thenReturn(staff);
+        assertThat(this.service.getFormattedSmsTextFor(user, request())).isEqualTo("48213 for []");
+
+        when(staff.getMobileNo()).thenReturn("0700000000");
+        assertThat(this.service.getFormattedSmsTextFor(user, request())).isEqualTo("48213 for [0700000000]");
     }
 }

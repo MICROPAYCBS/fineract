@@ -9,6 +9,7 @@
  */
 package com.micropay.fineract.security.auth;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
@@ -152,5 +154,74 @@ class MicropayLoginLockoutExpiryTest {
                 .thenThrow(new DataAccessResourceFailureException("down"));
 
         assertFalse(expiry(LOCK).unlockIfExpired(ATTEMPT));
+    }
+
+    private static AuthenticationFailureBadCredentialsEvent wrongPassword(final String username) {
+        return new AuthenticationFailureBadCredentialsEvent(new UsernamePasswordAuthenticationToken(username, "x"),
+                new BadCredentialsException("bad"));
+    }
+
+    @Test
+    void aLaterWrongPasswordMovesTheRecordedTime() {
+        when(jdbc.update(MicropayLoginLockoutExpiry.UPDATE_SQL, NOW, 7L)).thenReturn(1);
+
+        expiry(LOCK).onAuthenticationFailure(wrongPassword("teller"));
+
+        verify(jdbc, never()).update(eq(MicropayLoginLockoutExpiry.INSERT_SQL), any(), any());
+    }
+
+    @Test
+    void twoWrongPasswordsAtTheSameMomentAreBothRecorded() {
+        when(jdbc.update(MicropayLoginLockoutExpiry.INSERT_SQL, 7L, NOW)).thenThrow(new DuplicateKeyException("other request was first"));
+
+        expiry(LOCK).onAuthenticationFailure(wrongPassword("teller"));
+
+        verify(jdbc, times(2)).update(MicropayLoginLockoutExpiry.UPDATE_SQL, NOW, 7L);
+    }
+
+    @Test
+    void nothingIsRecordedForAnUnknownUserANamelessAttemptOrWithTheLimitOff() {
+        expiry(LOCK).onAuthenticationFailure(wrongPassword("nobody"));
+        expiry(LOCK).onAuthenticationFailure(wrongPassword(" "));
+        when(configuration.isMaxLoginRetriesEnabled()).thenReturn(false);
+        expiry(LOCK).onAuthenticationFailure(wrongPassword("teller"));
+
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void aFailureToRecordDoesNotFailTheSignIn() {
+        when(configuration.isMaxLoginRetriesEnabled()).thenThrow(new DataAccessResourceFailureException("down"));
+
+        assertDoesNotThrow(() -> expiry(LOCK).onAuthenticationFailure(wrongPassword("teller")));
+    }
+
+    @Test
+    void onlyAKnownLockedUserUnderTheRetryLimitIsUnlocked() {
+        lastFailedAt(0L);
+        assertFalse(expiry(LOCK).unlockIfExpired(null));
+        assertFalse(expiry(LOCK).unlockIfExpired(new UsernamePasswordAuthenticationToken("nobody", "x")));
+        assertFalse(expiry(null).unlockIfExpired(ATTEMPT));
+        assertFalse(expiry(LOCK.negated()).unlockIfExpired(ATTEMPT));
+
+        when(user.isAccountNonLocked()).thenReturn(true);
+        assertFalse(expiry(LOCK).unlockIfExpired(ATTEMPT));
+
+        when(user.isAccountNonLocked()).thenReturn(false);
+        when(user.isLoginRetryLimitEnabled()).thenReturn(false);
+        assertFalse(expiry(LOCK).unlockIfExpired(ATTEMPT), "locked by an administrator, not by wrong passwords");
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void anUnlockWorksWithTheSystemClockAndWithoutCaches() {
+        when(cacheManager.getCache(anyString())).thenReturn(null);
+        lastFailedAt(0L);
+
+        assertTrue(new MicropayLoginLockoutExpiry(repository, configuration, jdbc, cacheManager, mock(PlatformTransactionManager.class), LOCK)
+                .unlockIfExpired(ATTEMPT));
+
+        verify(repository).saveAndFlush(user);
     }
 }

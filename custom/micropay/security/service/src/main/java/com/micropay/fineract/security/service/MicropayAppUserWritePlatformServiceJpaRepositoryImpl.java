@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.fineract.commands.domain.CommandSource;
 import org.apache.fineract.commands.domain.CommandSourceRepository;
@@ -157,7 +158,7 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
             final String email = command.stringValueOfParameterNamed("email");
             final ApiParameterError error = ApiParameterError.parameterError("error.msg.user.email.invalid",
                     "Sending email failed; is parameter email is invalid? More details available in server log: " + e.getMessage(), "email",
-                    email);
+                    (Object) email); // as a String it would be taken for the parameter name
 
             throw new PlatformApiDataValidationException("validation.msg.validation.errors.exist", "Validation errors exist.",
                     List.of(error), e);
@@ -578,7 +579,8 @@ public class MicropayAppUserWritePlatformServiceJpaRepositoryImpl implements App
     private RuntimeException handleDataIntegrityIssues(final JsonCommand command, final Throwable realCause, final Exception dve) {
         // TODO: this needs to be fixed. The error condition should be independent from the underlying message and
         // naming of the constraint
-        if (realCause.getMessage().contains("username_org")) {
+        // an exception without a cause, or a cause without a message, is an unknown error too
+        if (realCause != null && StringUtils.contains(realCause.getMessage(), "username_org")) {
             final String username = command.stringValueOfParameterNamed("username");
             final String defaultMessage = "User with username " + username + " already exists.";
             return new PlatformDataIntegrityException("error.msg.user.duplicate.username", defaultMessage, "username", username);

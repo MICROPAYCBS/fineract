@@ -19,6 +19,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
@@ -89,6 +91,34 @@ class MicropayProductionConfigGuardTest {
         p.put("fineract.security.cors.allowed-origin-patterns", "https://cbs.example.ug");
         p.put("management.endpoints.web.exposure.include", "health,prometheus");
         p.put("management.server.port", "9090");
+
+        assertEquals(List.of(), MicropayProductionConfigGuard.problems(env(p)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "springdoc.swagger-ui.enabled, true, Swagger", "springdoc.api-docs.enabled, true, Swagger",
+            "management.endpoints.web.exposure.include, 'health, env', Actuator",
+            "fineract.database.defaultMasterPassword, ' ', FINERACT_DEFAULT_MASTER_PASSWORD",
+            "fineract.security.2fa.enabled, false, FINERACT_SECURITY_2FA_ENABLED" })
+    void oneBadSettingIsEnoughToRefuse(final String key, final String value, final String named) {
+        final Map<String, Object> p = goodProduction();
+        p.put(key, value);
+
+        final List<String> problems = MicropayProductionConfigGuard.problems(env(p));
+
+        assertEquals(1, problems.size(), String.join("\n", problems));
+        assertTrue(problems.getFirst().contains(named));
+    }
+
+    @Test
+    void acceptsAnyOriginWithoutCredentialsAnOwnCertificateAndNoActuator() {
+        final Map<String, Object> p = goodProduction();
+        p.put("fineract.security.cors.enabled", "true");
+        p.put("fineract.security.cors.allow-credentials", "false");
+        p.put("server.ssl.enabled", "true");
+        p.put("server.ssl.key-store", "file:/etc/fineract/own.p12");
+        p.put("server.ssl.key-store-password", "own-secret");
+        p.put("management.endpoints.web.exposure.include", " , ");
 
         assertEquals(List.of(), MicropayProductionConfigGuard.problems(env(p)));
     }

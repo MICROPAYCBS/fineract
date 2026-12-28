@@ -9,6 +9,7 @@
  */
 package com.micropay.fineract.security.auth;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -22,7 +23,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.core.Response;
 import java.util.function.Predicate;
+import org.apache.fineract.infrastructure.core.data.ApiGlobalErrorResponse;
 import org.apache.fineract.infrastructure.security.service.LoginAttemptEventListener;
 import org.apache.fineract.infrastructure.security.service.TemporaryPasswordAwareAuthenticationProvider;
 import org.junit.jupiter.api.Test;
@@ -181,5 +184,63 @@ class MicropayAuthenticationEventsPostProcessorTest {
         doThrow(new IllegalStateException("no tenant")).when(counter).onAuthenticationSuccess(any());
 
         assertTrue(wrapped().authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password")).isAuthenticated());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static MicropayAuthenticationEventsPostProcessor withoutListeners() {
+        return new MicropayAuthenticationEventsPostProcessor(mock(ObjectProvider.class), mock(ObjectProvider.class));
+    }
+
+    @Test
+    void aBeanOfThatNameThatIsNoProviderIsLeftAlone() {
+        final Object other = new Object();
+
+        assertSame(other,
+                withoutListeners().postProcessAfterInitialization(other, MicropayAuthenticationEventsPostProcessor.PROVIDER_BEAN_NAME));
+    }
+
+    @Test
+    void signingInWorksBeforeTheListenersExist() {
+        final DaoAuthenticationProvider early = assertInstanceOf(DaoAuthenticationProvider.class, withoutListeners()
+                .postProcessAfterInitialization(realProvider(), MicropayAuthenticationEventsPostProcessor.PROVIDER_BEAN_NAME));
+
+        assertTrue(early.authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password")).isAuthenticated());
+        assertThrows(BadCredentialsException.class, () -> early.authenticate(new UsernamePasswordAuthenticationToken("teller", "x")));
+
+        final DaoAuthenticationProvider locked = new TemporaryPasswordAwareAuthenticationProvider(lockedUsers);
+        locked.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
+        final DaoAuthenticationProvider earlyLocked = assertInstanceOf(DaoAuthenticationProvider.class,
+                withoutListeners().postProcessAfterInitialization(locked, MicropayAuthenticationEventsPostProcessor.PROVIDER_BEAN_NAME));
+        assertThrows(LockedException.class,
+                () -> earlyLocked.authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password")));
+    }
+
+    @Test
+    void anExpiredLockIsLiftedThroughTheWrappedProvider() {
+        when(expiry.unlockIfExpired(any())).thenAnswer(call -> unlock(call.getArgument(0)));
+        final DaoAuthenticationProvider provider = new TemporaryPasswordAwareAuthenticationProvider(lockedUsers);
+        provider.setPasswordEncoder(PasswordEncoderFactories.createDelegatingPasswordEncoder());
+        final DaoAuthenticationProvider wrappedProvider = assertInstanceOf(DaoAuthenticationProvider.class, postProcessor()
+                .postProcessAfterInitialization(provider, MicropayAuthenticationEventsPostProcessor.PROVIDER_BEAN_NAME));
+
+        assertTrue(wrappedProvider.authenticate(new UsernamePasswordAuthenticationToken("teller", "right-password")).isAuthenticated());
+        verify(counter).onAuthenticationSuccess(any(AuthenticationSuccessEvent.class));
+    }
+
+    @Test
+    void otherEventsAndCallsWithoutAnAttemptAreNotCounted() {
+        postProcessor().deliver("something else");
+        assertThrows(IllegalArgumentException.class, () -> proxied().authenticate(null));
+
+        verifyNoInteractions(counter, expiry, publisher);
+    }
+
+    /** The same answer as a wrong password, so nobody learns that the user exists. */
+    @Test
+    void aLockedUserGetsTheAnswerOfAWrongPassword() {
+        final Response response = new LockedExceptionMapper().toResponse(new LockedException("locked"));
+
+        assertEquals(401, response.getStatus());
+        assertEquals("error.msg.not.authenticated", ((ApiGlobalErrorResponse) response.getEntity()).getUserMessageGlobalisationCode());
     }
 }

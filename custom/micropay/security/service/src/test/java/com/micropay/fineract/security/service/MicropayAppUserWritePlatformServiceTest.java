@@ -22,6 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,6 +41,7 @@ import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.exception.PlatformApiDataValidationException;
 import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityException;
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
+import org.apache.fineract.infrastructure.core.service.PlatformEmailSendException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.infrastructure.security.service.PlatformPasswordEncoder;
@@ -62,6 +64,7 @@ import org.apache.fineract.useradministration.exception.PasswordPreviouslyUsedEx
 import org.apache.fineract.useradministration.exception.RoleNotFoundException;
 import org.apache.fineract.useradministration.exception.UserNotFoundException;
 import org.apache.fineract.useradministration.service.UserDataValidator;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -670,5 +673,84 @@ class MicropayAppUserWritePlatformServiceTest {
         final ArgumentCaptor<AppUserPreviousPassword> saved = ArgumentCaptor.forClass(AppUserPreviousPassword.class);
         verify(this.previousPasswords).save(saved.capture());
         return saved.getValue().getPassword();
+    }
+
+    // failures
+
+    @Test
+    void aFailedEmailIsReportedOnTheEmailField() {
+        when(this.offices.findOneWithNotFoundDetection(OFFICE_ID)).thenReturn(this.office);
+        doThrow(new PlatformEmailSendException(new IllegalStateException("no such mailbox"))).when(this.userDomainService).create(any(),
+                any());
+
+        assertThatThrownBy(() -> this.service.createUser(newUser("true"))).isInstanceOfSatisfying(PlatformApiDataValidationException.class,
+                e -> assertThat(e.getErrors()).singleElement()
+                        .satisfies(error -> assertThat(error.getParameterName()).isEqualTo("email")));
+    }
+
+    /** An error without a cause used to end in a NullPointerException, which hid it. */
+    @Test
+    void anUnknownDatabaseErrorIsReportedAsOneWithOrWithoutACause() {
+        lenient().when(this.offices.findOneWithNotFoundDetection(OFFICE_ID)).thenReturn(this.office);
+        final List<RuntimeException> failures = List.of(new DataIntegrityViolationException("x", new RuntimeException("other constraint")),
+                new PersistenceException("flush", new RuntimeException("other constraint")), new PersistenceException("flush"),
+                new PersistenceException("flush", new RuntimeException()));
+        for (final RuntimeException failure : failures) {
+            doThrow(failure).when(this.userDomainService).create(any(), any());
+            doThrow(failure).when(this.users).saveAndFlush(any());
+
+            assertThat(List.<ThrowingCallable>of(() -> this.service.createUser(newUser("false")),
+                    () -> this.service.updateUser(USER_ID, command("{\"firstname\":\"" + failure.hashCode() + "\"}")),
+                    () -> this.service.changeUserPassword(USER_ID, command("{\"password\":\"new\"}"))))
+                    .allSatisfy(change -> assertThatThrownBy(change).hasStackTraceContaining("Unknown data integrity issue"));
+        }
+    }
+
+    @Test
+    void aUserMovesToAnotherOfficeTogetherWithTheStaffMember() {
+        this.user.changeStaff(staff());
+        final Office newOffice = office(5L, ".2.5.");
+        when(this.offices.findOneWithNotFoundDetection(5L)).thenReturn(newOffice);
+        staffInOffice(5L);
+
+        this.service.updateUser(USER_ID, command("{\"officeId\":5,\"staffId\":7}"));
+
+        assertThat(this.user.getOffice()).isSameAs(newOffice);
+        assertThat(this.user.getStaff().getId()).isEqualTo(STAFF_ID);
+    }
+
+    @Test
+    void aPasswordSetByAnAdministratorMayStayWhenTheSettingIsOff() {
+        this.service.updateUser(USER_ID, command("{\"password\":\"new\"}"));
+
+        assertThat(this.user.getPassword()).isEqualTo(NEW_HASH);
+        assertThat(this.user.isPasswordResetRequired()).isFalse();
+    }
+
+    @Test
+    void aPasswordChangeWithoutAPasswordChangesNothing() {
+        assertThat(this.service.changeUserPassword(USER_ID, command("{}")).getChanges()).isNullOrEmpty();
+        verify(this.users, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void theHistoryIsNotCheckedWithoutAReuseSetting() {
+        when(this.configuration.getPasswordReuseRestrictionCount()).thenReturn(null);
+
+        this.service.changeUserPassword(USER_ID, command("{\"password\":\"new\"}"));
+
+        verify(this.previousPasswords, never()).findByUserId(anyLong(), any());
+        assertThat(savedHistoryPassword()).isEqualTo(OLD_HASH);
+    }
+
+    @Test
+    void anUpdateWhoseRequestIsGoneIsCheckedAgainstTheSignedInUser() {
+        when(this.commandSources.findById(900L)).thenReturn(Optional.empty());
+        final String body = "{\"firstname\":\"Janet\"}";
+
+        this.service.updateUser(USER_ID, JsonCommand.fromExistingCommand(900L, body, this.json.parse(body), this.json, "USER", USER_ID,
+                null, null, null, null, null, null, null));
+
+        verify(this.validator).validateForUpdate(body, this.admin);
     }
 }
