@@ -24,6 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import jakarta.persistence.PersistenceException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -40,6 +41,7 @@ import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
+import org.apache.fineract.infrastructure.core.exception.GeneralPlatformDomainRuleException;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
 import org.apache.fineract.infrastructure.security.exception.NoAuthorizationException;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
@@ -57,6 +59,7 @@ import org.apache.fineract.portfolio.savings.domain.SavingsAccountAssembler;
 import org.apache.fineract.portfolio.savings.domain.SavingsAccountTransaction;
 import org.apache.fineract.portfolio.savings.service.SavingsAccountDomainService;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccount;
+import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountChargePaidBy;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountRepositoryWrapper;
 import org.apache.fineract.portfolio.shareaccounts.domain.ShareAccountTransaction;
 import org.apache.fineract.portfolio.shareaccounts.serialization.ShareAccountDataSerializer;
@@ -397,5 +400,133 @@ class MicropayShareAccountCommandsTest {
         assertThat(commands()).allSatisfy(c -> assertThatThrownBy(() -> c.apply(ID, command("")))
                 .hasStackTraceContaining("Unknown data integrity issue"));
         assertThatThrownBy(() -> this.service.createShareAccount(command(""))).hasStackTraceContaining("Unknown data integrity issue");
+    }
+
+    private static String codeOf(final org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        return org.assertj.core.api.Assertions.catchThrowableOfType(GeneralPlatformDomainRuleException.class, call)
+                .getGlobalisationMessageCode();
+    }
+
+    @Test
+    void sharesCannotBePaidFromSavingsWithoutALinkedAccountOrEnoughMoney() {
+        when(this.serializer.validateAndApprove(any(), eq(this.account))).thenReturn(changes("status", 200));
+        when(this.account.getShareAccountTransactions()).thenReturn(Set.of(approved(1L, 10, true)));
+        when(this.savings.getWithdrawableBalance()).thenReturn(new BigDecimal("99"));
+        assertThat(codeOf(() -> this.service.approveShareAccount(ID, command(NOTE))))
+                .isEqualTo("error.msg.shareaccount.insufficient.available.balance.on.linked.savings");
+
+        when(this.savings.getId()).thenReturn(null);
+        assertThat(codeOf(() -> this.service.approveShareAccount(ID, command(NOTE))))
+                .isEqualTo("error.msg.shareaccount.useSavings.requires.linked.savings");
+        when(this.account.getSavingsAccount()).thenReturn(null);
+        assertThat(codeOf(() -> this.service.approveShareAccount(ID, command(NOTE))))
+                .isEqualTo("error.msg.shareaccount.useSavings.requires.linked.savings");
+
+        verifyNoInteractions(this.savingsDomain, this.journal);
+    }
+
+    @Test
+    void anApprovalWithoutADateTakesTheExactBalanceOnTheBusinessDate() {
+        when(this.serializer.validateAndApprove(any(), eq(this.account))).thenReturn(changes("status", 200));
+        when(this.account.getShareAccountTransactions()).thenReturn(Set.of(approved(1L, 10, true)));
+        when(this.account.getAccountNumber()).thenReturn(null);
+        when(this.savings.getWithdrawableBalance()).thenReturn(new BigDecimal("100"));
+
+        this.service.approveShareAccount(ID, command("'note': ' '"));
+
+        verify(this.savingsDomain).handleWithdrawal(eq(this.savings), any(), eq(TODAY), eq(new BigDecimal("100")), isNull(), any(),
+                eq(false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("payouts")
+    void aPayoutIntoSavingsNeedsALinkedAccount(
+            final BiFunction<MicropayShareAccountCommandsTest, ShareAccountTransaction, CommandProcessingResult> payout) {
+        when(this.account.getSavingsAccount()).thenReturn(null);
+
+        assertThat(codeOf(() -> payout.apply(this, redemption(6, true))))
+                .isEqualTo("error.msg.shareaccount.useSavings.requires.linked.savings");
+
+        verifyNoInteractions(this.savingsDomain, this.journal);
+    }
+
+    @ParameterizedTest
+    @MethodSource("payouts")
+    void aPayoutInCashLeavesSavingsAlone(
+            final BiFunction<MicropayShareAccountCommandsTest, ShareAccountTransaction, CommandProcessingResult> payout) {
+        payout.apply(this, redemption(6, false));
+
+        verify(this.product).removeSubscribedShares(6L);
+        verifyNoInteractions(this.savingsDomain);
+        assertThat(booked()).singleElement().satisfies(t -> assertThat(t).containsEntry("useSavings", false));
+    }
+
+    @Test
+    void aRequestThatChangesNothingSavesAndBooksNothing() {
+        assertThat(List.<BiFunction<Long, JsonCommand, CommandProcessingResult>>of(this.service::applyAddtionalShares,
+                this.service::approveAdditionalShares, this.service::rejectAdditionalShares, this.service::redeemShares,
+                this.service::closeShareAccount)).allSatisfy(c -> assertThat(c.apply(ID, command(NOTE)).getResourceId()).isEqualTo(ID));
+
+        verify(this.accounts, never()).save(any());
+        verify(this.accounts, never()).saveAndFlush(any());
+        verifyNoInteractions(this.journal, this.savingsDomain, this.mocks.get(NoteRepository.class));
+    }
+
+    @Test
+    void changesWithoutRequestedSharesAreSavedButNotBooked() {
+        when(this.serializer.validateAndUpdate(any(), eq(this.account))).thenReturn(changes("externalId", "x"));
+        when(this.serializer.validateAndApproveAddtionalShares(any(), eq(this.account))).thenReturn(changes("externalId", "x"));
+        when(this.serializer.validateAndRejectAddtionalShares(any(), eq(this.account))).thenReturn(changes("externalId", "x"));
+
+        this.service.updateShareAccount(ID, command(""));
+        this.service.approveAdditionalShares(ID, command(""));
+        this.service.rejectAdditionalShares(ID, command(""));
+
+        verify(this.accounts, org.mockito.Mockito.times(3)).save(this.account);
+        verify(this.product, never()).addSubscribedShares(any());
+        verifyNoInteractions(this.journal);
+    }
+
+    @Test
+    void theChargesPaidWithAPurchaseAreBookedOneByOne() {
+        final ShareAccountTransaction activation = purchase(5L, 0, false);
+        final ShareAccountChargePaidBy paid = mock(ShareAccountChargePaidBy.class);
+        when(paid.getChargeId()).thenReturn(11L);
+        when(paid.getShareChargeId()).thenReturn(12L);
+        when(paid.getAmount()).thenReturn(new BigDecimal("7"));
+        activation.addShareAccountChargePaidBy(paid);
+        when(this.account.getChargeTransactions()).thenReturn(Set.of(activation));
+
+        this.service.activateShareAccount(ID, command(""));
+
+        assertThat(booked()).singleElement().satisfies(t -> assertThat(t).containsEntry("chargesPaid",
+                List.of(Map.of("chargeId", 11L, "sharesChargeId", 12L, "amount", new BigDecimal("7")))));
+    }
+
+    @Test
+    void aRejectionLeavesOutChargesAndInactivePurchases() {
+        final ShareAccountTransaction rejected = mock(ShareAccountTransaction.class);
+        when(rejected.isActive()).thenReturn(true);
+        when(rejected.isPurchaseRejectedTransaction()).thenReturn(true);
+        when(rejected.amount()).thenReturn(new BigDecimal("100"));
+        final ShareAccountTransaction charge = mock(ShareAccountTransaction.class);
+        when(charge.isActive()).thenReturn(true);
+        when(charge.isChargeTransaction()).thenReturn(true);
+        when(this.account.getShareAccountTransactions()).thenReturn(Set.of(rejected, charge, mock(ShareAccountTransaction.class)));
+
+        this.service.rejectShareAccount(ID, command(NOTE));
+
+        assertThat(booked()).singleElement().satisfies(t -> assertThat(t).containsEntry("amount", new BigDecimal("100")));
+        verifyNoInteractions(this.mocks.get(NoteRepository.class));
+    }
+
+    @Test
+    void aPersistenceFailureOnCreateAndUpdateIsReportedAsADataIntegrityProblem() {
+        final PersistenceException failure = new PersistenceException("flush", new IllegalStateException("constraint"));
+        when(this.serializer.validateAndCreate(any())).thenThrow(failure);
+        when(this.serializer.validateAndUpdate(any(), any())).thenThrow(failure);
+
+        assertThatThrownBy(() -> this.service.createShareAccount(command(""))).hasStackTraceContaining("Unknown data integrity issue");
+        assertThatThrownBy(() -> this.service.updateShareAccount(ID, command(""))).hasStackTraceContaining("Unknown data integrity issue");
     }
 }

@@ -196,3 +196,20 @@ git add -- custom/micropay/treasury/service/src/test/java/org/apache/fineract/tr
 git commit -m "Undo a roll-over when its new deal is rejected or cancelled, and add treasury deal tests" -m "- the old deal stayed marked as rolled over and could not be rolled over again
 - a new deal sent with an empty frequency takes its deal type's frequency"
 ```
+
+## 13. 9 files (step 12)
+
+```
+git add -- custom/micropay/docs/test-coverage/commits.md
+git add -- custom/micropay/docs/test-coverage/todo.md
+git add -- custom/micropay/jobs/sequence/src/test/java/org/apache/fineract/infrastructure/jobs/sequence/service/JobSequenceRunFailuresTest.java
+git add -- custom/micropay/monitoring/sentry/src/test/java/org/apache/fineract/infrastructure/monitoring/sentry/SentryServerExceptionReporterTest.java
+git add -- custom/micropay/platform/core/src/test/java/com/micropay/fineract/platform/command/MicropayCommandWrapperBuilderTest.java
+git add -- custom/micropay/platform/core/src/test/java/com/micropay/fineract/platform/configuration/MicropayConfigurationServiceImplTest.java
+git add -- custom/micropay/savings/service/src/test/java/com/micropay/fineract/savings/service/MicropaySavingsAccountDomainServiceJpaTest.java
+git add -- custom/micropay/savings/service/src/test/java/com/micropay/fineract/savings/service/MicropaySavingsInterestAndUndoTest.java
+git add -- custom/micropay/savings/service/src/test/java/com/micropay/fineract/savings/service/MicropayShareAccountCommandsTest.java
+git commit -m "Add savings, share account, job sequence, settings and error reporting tests" -m "- savings and shares 87% of branches, all custom modules 95% of lines and 85% of branches
+- every command of the Micropay command builder is checked against the permissions in the changelogs
+- tests only, no production code changed"
+```

@@ -9,6 +9,7 @@ Unit tests only; integration tests are not counted. Commit messages are in `comm
 | 2026-12-26 | 88% | 80% | steps 1 to 6 |
 | 2026-12-26 | 91% | 82% | step 7: goal reached |
 | 2026-12-26 | 93% | 84% | steps 9 and 10 (all modules measured again) |
+| 2026-12-28 | 95% | 85% | step 12 |
 
 - [x] 1. `client/refdata`: 92% lines, 96% branches
 - [x] 2. Loan 87% / 89%; from/to date filter on a teller's cashier list
@@ -21,6 +22,9 @@ Unit tests only; integration tests are not counted. Commit messages are in `comm
 - [x] 9. Fraud 95% / 84%: API classes, FIA report checks and export files, life of a fraud rules version
 - [x] 10. Privacy erasure API and treasury transfer lists, which had no tests
 - [x] 11. Treasury deals: creating and editing 100% / 95%, accrual to maturity 99% / 88%; two defects fixed (treasury now 95% / 86%)
+- [x] 12. Areas below 80% of branches: savings and shares 97% / 87% (was 75% of branches), job sequences 97% / 80%,
+      `platform/core` 100% / 100%, `monitoring/sentry` 98% / 100%; no defects found
 
-The lowest business module is security, 83% of lines. `platform/core` (2%) and `monitoring/sentry` (25%) hold plumbing
-and are counted in the total, but are not business modules.
+The lowest business module is security, 83% of lines. Two modules still show less than 80% of branches in the report,
+GL balances (57%) and workflow (72%), because the report counts methods that EclipseLink generates (`_persistence_*`).
+Without those, they are at 97% and 92%, and job sequences at 90%.

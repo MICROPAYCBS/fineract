@@ -52,6 +52,8 @@ import org.apache.fineract.infrastructure.event.business.service.BusinessEventNo
 import org.apache.fineract.infrastructure.interbranch.service.CrossBranchTransactionAccessService;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
 import org.apache.fineract.organisation.monetary.domain.MonetaryCurrency;
+import org.apache.fineract.organisation.monetary.domain.Money;
+import org.apache.fineract.organisation.monetary.domain.MoneyHelper;
 import org.apache.fineract.organisation.office.domain.Office;
 import org.apache.fineract.organisation.teller.data.CashierTransactionDataValidator;
 import org.apache.fineract.portfolio.paymentdetail.domain.PaymentDetail;
@@ -157,6 +159,7 @@ class MicropaySavingsAccountDomainServiceJpaTest {
 
     @AfterEach
     void tearDown() {
+        MoneyHelper.clearCacheForTenant("default");
         ThreadLocalContextUtil.reset();
     }
 
@@ -536,5 +539,56 @@ class MicropaySavingsAccountDomainServiceJpaTest {
         final ArgumentCaptor<String> refs = ArgumentCaptor.forClass(String.class);
         verify(account, org.mockito.Mockito.times(2)).deposit(any(), any(), anyBoolean(), any(), refs.capture());
         assertEquals(2, Set.copyOf(refs.getAllValues()).size());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({ "true, true, false, true", "true, false, false, false", "false, true, false, false",
+            "true, true, true, true" })
+    void aReversalReleasesTheLimitUndoesTheTransactionAndRecalculatesInterest(final boolean affectsInterest, final boolean closedPeriod,
+            final boolean pivot, final boolean postedAgain) {
+        MoneyHelper.initializeTenantRoundingMode("default", 6);
+        final SavingsAccount account = account();
+        final SavingsAccountTransaction original = SavingsAccountTransaction.deposit(account, this.homeOffice, this.cash,
+                DATE.minusDays(40), Money.of(account.getCurrency(), AMOUNT), "ref-1");
+        original.setId(TXN_ID);
+        final SavingsAccountTransaction reversed = org.mockito.Mockito.spy(original);
+        lenient().doReturn(affectsInterest).when(reversed).isPostInterestCalculationRequired();
+        lenient().when(account.isBeforeLastPostingPeriod(DATE.minusDays(40), pivot)).thenReturn(closedPeriod);
+
+        final SavingsAccountTransaction reversal = this.service.handleReversal(account, List.of(reversed), pivot);
+
+        assertTrue(reversal.isReversalTransaction());
+        assertEquals(TXN_ID, org.springframework.test.util.ReflectionTestUtils.getField(reversal, "originalTxnId"));
+        final InOrder order = inOrder(this.channelLimits, account, this.savingsAccountRepository, this.savingsAccountTransactionRepository,
+                this.journalEntryWritePlatformService);
+        order.verify(this.channelLimits).release(TXN_ID);
+        order.verify(account).undoTransaction(reversed, pivot);
+        order.verify(account).validateAccountBalanceConstraintsMinimal(AMOUNT, false);
+        order.verify(this.savingsAccountRepository).save(account);
+        order.verify(this.savingsAccountTransactionRepository).saveAllAndFlush(List.of(reversal));
+        order.verify(this.journalEntryWritePlatformService).createJournalEntriesForSavings(this.bridgeData);
+        if (postedAgain) {
+            verify(this.postInterestService).postInterest(eq(account), any(), eq(DATE), eq(false), anyBoolean(), any(), isNull(), eq(pivot),
+                    eq(true));
+            verifyNoInteractions(this.interestCalculationService);
+        } else {
+            verify(this.interestCalculationService).calculateInterestUsing(eq(account), any(), eq(DATE), eq(false), anyBoolean(), any(),
+                    isNull(), eq(pivot), eq(true));
+            verifyNoInteractions(this.postInterestService);
+        }
+    }
+
+    @Test
+    void aReversalThatOverdrawsTheAccountSavesNothing() {
+        MoneyHelper.initializeTenantRoundingMode("default", 6);
+        final SavingsAccount account = account();
+        doThrow(new IllegalStateException("insufficient")).when(account).validateAccountBalanceConstraintsMinimal(any(), anyBoolean());
+        final SavingsAccountTransaction original = SavingsAccountTransaction.deposit(account, this.homeOffice, this.cash, DATE,
+                Money.of(account.getCurrency(), AMOUNT), "ref-1");
+
+        assertThrows(IllegalStateException.class, () -> this.service.handleReversal(account, List.of(original), false));
+
+        assertNothingSaved(account);
+        verify(this.savingsAccountTransactionRepository, never()).saveAllAndFlush(any());
     }
 }
