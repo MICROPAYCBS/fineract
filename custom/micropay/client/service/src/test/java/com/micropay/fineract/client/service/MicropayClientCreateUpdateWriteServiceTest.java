@@ -29,6 +29,7 @@ import com.google.gson.JsonParser;
 import com.micropay.fineract.client.industry.service.ProhibitedIndustryRule;
 import jakarta.persistence.PersistenceException;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +43,7 @@ import org.apache.fineract.infrastructure.businessdate.domain.BusinessDateType;
 import org.apache.fineract.infrastructure.codes.domain.CodeValue;
 import org.apache.fineract.infrastructure.codes.domain.CodeValueRepositoryWrapper;
 import org.apache.fineract.infrastructure.configuration.domain.ConfigurationDomainService;
+import org.apache.fineract.infrastructure.configuration.service.ConfigurationReadPlatformService;
 import org.apache.fineract.infrastructure.core.api.JsonCommand;
 import org.apache.fineract.infrastructure.core.data.CommandProcessingResult;
 import org.apache.fineract.infrastructure.core.domain.ExternalId;
@@ -51,6 +53,7 @@ import org.apache.fineract.infrastructure.core.exception.PlatformDataIntegrityEx
 import org.apache.fineract.infrastructure.core.serialization.FromJsonHelper;
 import org.apache.fineract.infrastructure.core.service.ExternalIdFactory;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.apache.fineract.infrastructure.core.validator.PhoneNumberValidationService;
 import org.apache.fineract.infrastructure.dataqueries.service.EntityDatatableChecksWritePlatformService;
 import org.apache.fineract.infrastructure.event.business.domain.client.ClientActivateBusinessEvent;
 import org.apache.fineract.infrastructure.event.business.domain.client.ClientCreateBusinessEvent;
@@ -61,6 +64,7 @@ import org.apache.fineract.organisation.office.domain.OfficeRepositoryWrapper;
 import org.apache.fineract.organisation.staff.domain.Staff;
 import org.apache.fineract.organisation.staff.domain.StaffRepositoryWrapper;
 import org.apache.fineract.portfolio.client.api.ClientApiConstants;
+import org.apache.fineract.portfolio.client.contract.ClientDatatableChecksReadService;
 import org.apache.fineract.portfolio.client.contract.ClientNoteWriteService;
 import org.apache.fineract.portfolio.client.contract.ClientSavingsReadService;
 import org.apache.fineract.portfolio.client.data.ClientDataValidator;
@@ -94,6 +98,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -172,6 +177,8 @@ class MicropayClientCreateUpdateWriteServiceTest {
     private StaffRepositoryWrapper staffRepository;
     @Mock
     private ClientSavingsReadService savingsReads;
+    @Mock
+    private ClientDataValidator validator;
 
     private final FromJsonHelper jsonHelper = new FromJsonHelper();
     private MicropayClientCreateUpdateWriteService service;
@@ -187,7 +194,7 @@ class MicropayClientCreateUpdateWriteServiceTest {
 
         this.service = new MicropayClientCreateUpdateWriteService(this.context, this.clientRepository, this.clientNonPersonRepository,
                 mock(ClientDeleteAssociatedDataValidator.class), this.officeRepository, mock(ClientNoteWriteService.class),
-                this.groupRepository, mock(ClientDataValidator.class), mock(AccountNumberGeneratorService.class), this.staffRepository,
+                this.groupRepository, this.validator, mock(AccountNumberGeneratorService.class), this.staffRepository,
                 this.codeValueRepository, this.savingsReads, this.commandProcessingService, this.configuration,
                 mock(AccountNumberFormatRepositoryWrapper.class), mock(AccountNumberManualEntryValidator.class), this.jsonHelper,
                 this.addressService, this.familyMembers, this.incomeSources, this.complianceProfile, this.identifiers,
@@ -776,6 +783,75 @@ class MicropayClientCreateUpdateWriteServiceTest {
         update(COMPANY);
 
         verify(this.clientNonPersonRepository).save(any());
+    }
+
+    /** A saved organisation, with the details row {@code company} or, if that is null, without one. */
+    private Client existingOrganisation(final ClientNonPerson company) {
+        final Client client = existing(ClientStatus.ACTIVE);
+        client.setLegalForm(LegalForm.ENTITY.getValue());
+        client.setFullname("Acme");
+        when(this.clientNonPersonRepository.findOneByClientId(CLIENT_ID)).thenReturn(company);
+        return client;
+    }
+
+    private ClientNonPerson company() {
+        return ClientNonPerson.createNew(null, codeValue(ClientApiConstants.CLIENT_NON_PERSON_CONSTITUTION, 71L),
+                codeValue(ClientApiConstants.CLIENT_NON_PERSON_MAIN_BUSINESS_LINE, 72L), "C-1", LocalDate.of(2030, 1, 1), "r");
+    }
+
+    /** Checks updates with the real validator, which reads the details before the service does. */
+    private void useTheRealValidator() {
+        final ClientDataValidator real = new ClientDataValidator(this.jsonHelper, mock(ConfigurationReadPlatformService.class),
+                this.identifierValidation, mock(ClientDatatableChecksReadService.class), mock(PhoneNumberValidationService.class));
+        doAnswer(a -> {
+            real.validateForUpdate(a.getArgument(0));
+            return null;
+        }).when(this.validator).validateForUpdate(any());
+    }
+
+    /** The web app sends only what changed, so details that are left out, null or empty mean no change to them. */
+    @ParameterizedTest
+    @ValueSource(strings = { "", ",\"clientNonPersonDetails\":null", ",\"clientNonPersonDetails\":{}" })
+    void anUpdateWithoutDetailsLeavesTheOrganisationsDetailsAlone(final String details) {
+        useTheRealValidator();
+        when(this.externalIdFactory.createFromCommand(any(), anyString())).thenReturn(new ExternalId("EXT-9"));
+        final ClientNonPerson company = company();
+
+        for (final ClientNonPerson row : Arrays.asList(null, company)) {
+            final Client client = existingOrganisation(row);
+
+            assertThat(update("\"externalId\":\"EXT-9\"" + details).getChanges()).containsOnlyKeys("externalId");
+
+            assertThat(client.getExternalId().getValue()).isEqualTo("EXT-9");
+            verify(this.clientRepository).saveAndFlush(client);
+        }
+
+        assertThat(company.getIncorpNumber()).isEqualTo("C-1");
+        assertThat(company.getRemarks()).isEqualTo("r");
+        assertThat(company.getIncorpValidityTillLocalDate()).isEqualTo(LocalDate.of(2030, 1, 1));
+        assertThat(company.constitutionId()).isEqualTo(71L);
+        assertThat(company.mainBusinessLineId()).isEqualTo(72L);
+        verify(this.clientNonPersonRepository, never()).saveAndFlush(any());
+        verify(this.clientNonPersonRepository, never()).save(any());
+    }
+
+    @Test
+    void nullDetailsAndNothingElseIsAnUpdateWithoutParameters() {
+        useTheRealValidator();
+        existingOrganisation(company());
+
+        assertThrows(PlatformApiDataValidationException.class, () -> update("\"clientNonPersonDetails\":null"));
+    }
+
+    @Test
+    void aNullElsewhereStillClearsItsFieldWhenTheDetailsAreNull() {
+        useTheRealValidator();
+        final Client client = existingOrganisation(company());
+        client.setEmailAddress("a@b.c");
+
+        update("\"emailAddress\":null,\"clientNonPersonDetails\":null");
+
+        assertThat(client.getEmailAddress()).isNull();
     }
 
     // ---- duplicates, by the constraint names of the PostgreSQL schema

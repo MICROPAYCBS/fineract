@@ -462,7 +462,7 @@ public class MicropayClientCreateUpdateWriteService {
         final JsonElement clientNonPersonElement = this.fromApiJsonHelper
                 .parse(command.jsonFragment(ClientApiConstants.clientNonPersonDetailsParamName));
 
-        if (clientNonPersonElement != null && !isEmpty(clientNonPersonElement)) {
+        if (clientNonPersonElement != null && !clientNonPersonElement.isJsonNull() && !isEmpty(clientNonPersonElement)) {
             final String incorpNumber = this.fromApiJsonHelper.extractStringNamed(ClientApiConstants.incorpNumberParamName,
                     clientNonPersonElement);
             final String remarks = this.fromApiJsonHelper.extractStringNamed(ClientApiConstants.remarksParamName, clientNonPersonElement);
@@ -499,11 +499,28 @@ public class MicropayClientCreateUpdateWriteService {
         return element.toString().trim().length() < 4;
     }
 
+    /**
+     * The update request without {@code clientNonPersonDetails} if that is null: upstream's validator fails on a null
+     * there. Every other null stays, because it clears its field.
+     */
+    private String withoutNullNonPersonDetails(final String json) {
+        final JsonElement request = this.fromApiJsonHelper.parse(json);
+        if (request == null || !request.isJsonObject()) {
+            return json;
+        }
+        final JsonElement details = request.getAsJsonObject().get(ClientApiConstants.clientNonPersonDetailsParamName);
+        if (details == null || !details.isJsonNull()) {
+            return json;
+        }
+        request.getAsJsonObject().remove(ClientApiConstants.clientNonPersonDetailsParamName);
+        return request.toString();
+    }
+
     @Transactional
     public CommandProcessingResult updateClient(final Long clientId, final JsonCommand command) {
 
         try {
-            this.fromApiJsonDeserializer.validateForUpdate(command.json());
+            this.fromApiJsonDeserializer.validateForUpdate(withoutNullNonPersonDetails(command.json()));
 
             final Client clientForUpdate = this.clientRepository.findOneWithNotFoundDetection(clientId);
             final String clientHierarchy = clientForUpdate.getOffice().getHierarchy();
@@ -795,41 +812,44 @@ public class MicropayClientCreateUpdateWriteService {
                 this.clientRepository.saveAndFlush(clientForUpdate);
             }
 
+            // Micropay: details that are left out or null mean no change to them (upstream fails on both)
+            final JsonElement clientNonPersonElement = command.jsonElement(ClientApiConstants.clientNonPersonDetailsParamName);
             final ClientNonPerson clientNonPersonForUpdate = this.clientNonPersonRepository.findOneByClientId(clientId);
             if (clientNonPersonForUpdate != null) {
-                final JsonElement clientNonPersonElement = command.jsonElement(ClientApiConstants.clientNonPersonDetailsParamName);
-                final Map<String, Object> clientNonPersonChanges = clientNonPersonForUpdate
-                        .update(JsonCommand.fromExistingCommand(command, clientNonPersonElement));
+                if (clientNonPersonElement != null && clientNonPersonElement.isJsonObject()) {
+                    final Map<String, Object> clientNonPersonChanges = clientNonPersonForUpdate
+                            .update(JsonCommand.fromExistingCommand(command, clientNonPersonElement));
 
-                if (clientNonPersonChanges.containsKey(ClientApiConstants.constitutionIdParamName)) {
+                    if (clientNonPersonChanges.containsKey(ClientApiConstants.constitutionIdParamName)) {
 
-                    final Long newValue = this.fromApiJsonHelper.extractLongNamed(ClientApiConstants.constitutionIdParamName,
-                            clientNonPersonElement);
-                    CodeValue constitution = null;
-                    if (newValue != null) {
-                        constitution = this.codeValueRepository
-                                .findOneByCodeNameAndIdWithNotFoundDetection(ClientApiConstants.CLIENT_NON_PERSON_CONSTITUTION, newValue);
+                        final Long newValue = this.fromApiJsonHelper.extractLongNamed(ClientApiConstants.constitutionIdParamName,
+                                clientNonPersonElement);
+                        CodeValue constitution = null;
+                        if (newValue != null) {
+                            constitution = this.codeValueRepository.findOneByCodeNameAndIdWithNotFoundDetection(
+                                    ClientApiConstants.CLIENT_NON_PERSON_CONSTITUTION, newValue);
+                        }
+                        clientNonPersonForUpdate.updateConstitution(constitution);
                     }
-                    clientNonPersonForUpdate.updateConstitution(constitution);
-                }
 
-                if (clientNonPersonChanges.containsKey(ClientApiConstants.mainBusinessLineIdParamName)) {
+                    if (clientNonPersonChanges.containsKey(ClientApiConstants.mainBusinessLineIdParamName)) {
 
-                    final Long newValue = this.fromApiJsonHelper.extractLongNamed(ClientApiConstants.mainBusinessLineIdParamName,
-                            clientNonPersonElement);
-                    CodeValue mainBusinessLine = null;
-                    if (newValue != null) {
-                        mainBusinessLine = this.codeValueRepository.findOneByCodeNameAndIdWithNotFoundDetection(
-                                ClientApiConstants.CLIENT_NON_PERSON_MAIN_BUSINESS_LINE, newValue);
+                        final Long newValue = this.fromApiJsonHelper.extractLongNamed(ClientApiConstants.mainBusinessLineIdParamName,
+                                clientNonPersonElement);
+                        CodeValue mainBusinessLine = null;
+                        if (newValue != null) {
+                            mainBusinessLine = this.codeValueRepository.findOneByCodeNameAndIdWithNotFoundDetection(
+                                    ClientApiConstants.CLIENT_NON_PERSON_MAIN_BUSINESS_LINE, newValue);
+                        }
+                        clientNonPersonForUpdate.updateMainBusinessLine(mainBusinessLine);
                     }
-                    clientNonPersonForUpdate.updateMainBusinessLine(mainBusinessLine);
-                }
 
-                if (!clientNonPersonChanges.isEmpty()) {
-                    this.clientNonPersonRepository.saveAndFlush(clientNonPersonForUpdate);
-                }
+                    if (!clientNonPersonChanges.isEmpty()) {
+                        this.clientNonPersonRepository.saveAndFlush(clientNonPersonForUpdate);
+                    }
 
-                changes.putAll(clientNonPersonChanges);
+                    changes.putAll(clientNonPersonChanges);
+                }
             } else {
                 final Integer legalFormValue = clientForUpdate.getLegalForm();
                 boolean isEntity = false;
