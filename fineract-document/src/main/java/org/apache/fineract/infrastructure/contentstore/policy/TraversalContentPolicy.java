@@ -30,14 +30,23 @@ import org.springframework.stereotype.Component;
 @Component
 public class TraversalContentPolicy implements ContentPolicy {
 
-    private final Pattern overwriteSiblingsPattern = Pattern.compile(".*((\\.)?\\./+)+(/+)?.*");
+    private static final Pattern PATH_SEPARATOR = Pattern.compile("[/\\\\]");
+    private static final Pattern ONLY_DOTS = Pattern.compile("\\.+");
 
     private final FineractProperties properties;
 
     @Override
     public void check(ContentPolicyContext ctx) {
-        if (overwriteSiblingsPattern.matcher(ctx.getPath()).matches()) {
-            throw new ContentPolicyException(String.format("Trying to overwrite a sibling file: %s", ctx.getPath()));
+        final var path = ctx.getPath();
+
+        // the path is not part of the message, because its control characters would end up in the log
+        if (path.chars().anyMatch(Character::isISOControl)) {
+            throw new ContentPolicyException("Control characters are not allowed in a content path");
+        }
+
+        // check segment by segment, on both separators, so that nothing around a ".." can hide it
+        if (PATH_SEPARATOR.splitAsStream(path).map(String::strip).anyMatch(segment -> ONLY_DOTS.matcher(segment).matches())) {
+            throw new ContentPolicyException(String.format("Trying to overwrite a sibling file: %s", path));
         }
     }
 }

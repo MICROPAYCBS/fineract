@@ -19,16 +19,24 @@
 package org.apache.fineract.infrastructure.contentstore.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.TestConfiguration;
+import org.apache.fineract.infrastructure.contentstore.exception.ContentPolicyException;
 import org.apache.fineract.infrastructure.core.config.FineractProperties;
 import org.apache.fineract.infrastructure.core.domain.FineractPlatformTenant;
 import org.apache.fineract.infrastructure.core.service.ThreadLocalContextUtil;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
@@ -62,6 +70,59 @@ class FileContentStoreServiceTest {
         assertTrue(Files.exists(p));
     }
 
+    @AfterEach
+    void resetTenant() {
+        ThreadLocalContextUtil.reset();
+    }
+
+    @Test
+    void uploadWithLineBreakCannotLeaveTheContentFolder() {
+        setTenant();
+
+        // from <root>/documents/clients/1 up to the parent of the tenant folder
+        var path = "documents/clients/1/a\n/../../../../../escaped/x.pdf";
+
+        assertThrows(ContentPolicyException.class, () -> fileContentStoreService.upload(path, pdf(), "application/pdf"));
+        assertFalse(Files.exists(getRootFolder().resolveSibling("escaped")));
+    }
+
+    @Test
+    void absolutePathOutsideTheContentFolderIsRefused(@TempDir Path outside) throws IOException {
+        setTenant();
+
+        var secret = Files.writeString(outside.resolve("secret.pdf"), "secret");
+        var newFile = outside.resolve("folder").resolve("x.pdf");
+
+        assertThrows(ContentPolicyException.class, () -> fileContentStoreService.download(secret.toString()));
+        assertThrows(ContentPolicyException.class, () -> fileContentStoreService.delete(secret.toString()));
+        assertThrows(ContentPolicyException.class, () -> fileContentStoreService.upload(secret.toString(), pdf(), "application/pdf"));
+        assertThrows(ContentPolicyException.class, () -> fileContentStoreService.upload(newFile.toString(), pdf(), "application/pdf"));
+
+        assertEquals("secret", Files.readString(secret));
+        assertFalse(Files.exists(newFile.getParent()));
+    }
+
+    @Test
+    void storedLocationCanBeDownloadedAndDeleted() throws IOException {
+        setTenant();
+
+        var location = fileContentStoreService.upload("documents/clients/1/report.pdf", pdf(), "application/pdf");
+
+        try (var content = fileContentStoreService.download(location)) {
+            assertEquals("%PDF-1.4\n", new String(content.readAllBytes(), StandardCharsets.UTF_8));
+        }
+
+        // locations stored by older versions can be absolute
+        var absolute = getRootFolder().resolve(location).toAbsolutePath();
+        try (var content = fileContentStoreService.download(absolute.toString())) {
+            assertEquals("%PDF-1.4\n", new String(content.readAllBytes(), StandardCharsets.UTF_8));
+        }
+
+        fileContentStoreService.delete(location);
+
+        assertFalse(Files.exists(absolute));
+    }
+
     @Test
     void relativePath() {
         var rootPath = Path.of("/tmp/fineract/DefaultDemoTenant");
@@ -71,6 +132,10 @@ class FileContentStoreServiceTest {
         assertEquals(Path.of("images/staff/1/PwVhJDLHyxUppiby/michael.vorburger-crepes.jpg"), relativePath);
 
         log.info("Relative path: {}", relativePath);
+    }
+
+    private static ByteArrayInputStream pdf() {
+        return new ByteArrayInputStream("%PDF-1.4\n".getBytes(StandardCharsets.UTF_8));
     }
 
     private Path getRootFolder() {

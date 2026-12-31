@@ -19,6 +19,7 @@
 package org.apache.fineract.infrastructure.contentstore.policy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
@@ -26,6 +27,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.fineract.infrastructure.TestConfiguration;
 import org.apache.fineract.infrastructure.contentstore.exception.ContentPolicyException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ContextConfiguration;
@@ -59,5 +62,34 @@ class TraversalContentPolicyTest {
 
             assertThat(exception.getMessage()).startsWith("Trying to overwrite a sibling file:");
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "documents/clients/1/a\n/../../../../../etc/cron.d/x.pdf", "documents/clients/1/../../x\n.pdf",
+            "documents/clients/1/a\r/../../x.pdf", "documents/clients/1/x\u0000.pdf", "documents/clients/1/a\u0085/../../x.pdf" })
+    void controlCharactersAreRefused(String path) {
+        var exception = assertThrows(ContentPolicyException.class, () -> check(path));
+
+        assertThat(exception.getMessage()).isEqualTo("Control characters are not allowed in a content path");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "documents\\clients\\1\\..\\..\\x.pdf", "documents/clients/1/..", "documents/clients/./x.pdf",
+            "documents/clients/1/.. /x.pdf", "documents/clients/1/a\u2028/../../x.pdf" })
+    void otherTraversalFormsAreRefused(String path) {
+        var exception = assertThrows(ContentPolicyException.class, () -> check(path));
+
+        assertThat(exception.getMessage()).startsWith("Trying to overwrite a sibling file:");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "documents/clients/1/PwVhJDLHyxUppiby/report.pdf", "documents\\clients\\1\\PwVhJDLHyxUppiby\\report.pdf",
+            "documents/clients/1/annual..report v1.2.pdf", "documents/clients/1/.hidden.pdf", "documents/clients/1/résumé.pdf" })
+    void ordinaryPathsAreAllowed(String path) {
+        assertDoesNotThrow(() -> check(path));
+    }
+
+    private void check(String path) {
+        traversalContentPolicy.check(ContentPolicyContext.builder().path(path).mimeType("application/pdf").build());
     }
 }

@@ -121,9 +121,9 @@ public class FileContentStoreService implements ContentStoreService {
 
         final var safePath = pathSanitizer.sanitize(path);
 
-        try {
-            final var target = getPath(safePath, false);
+        final var target = getPath(safePath, false);
 
+        try {
             final boolean deleted = Files.deleteIfExists(target);
 
             if (!hasFiles(target.getParent())) {
@@ -152,6 +152,7 @@ public class FileContentStoreService implements ContentStoreService {
             var file = tail.getFileName();
 
             p = getRootPath().resolve(tail.getParent()).resolve(pathRandomizer.randomize()).resolve(file);
+            p = requireInsideRoot(p);
 
             try {
                 if (Files.notExists(p.getParent())) {
@@ -161,10 +162,25 @@ public class FileContentStoreService implements ContentStoreService {
                 throw new ContentStoreException(e);
             }
         } else {
-            p = getRootPath().resolve(path);
+            p = requireInsideRoot(getRootPath().resolve(path));
         }
 
         return p;
+    }
+
+    /**
+     * Last line of defence behind the content policies: whatever the path looks like, never touch a file outside of the
+     * folder of the current tenant.
+     */
+    private Path requireInsideRoot(Path path) {
+        final var root = getRootPath();
+        final var normalized = path.normalize();
+
+        if (normalized.equals(root) || !normalized.startsWith(root)) {
+            throw new ContentPolicyException("Content path is outside of the content folder");
+        }
+
+        return normalized;
     }
 
     private Path getRelativePath(Path fullPath) {
@@ -173,7 +189,7 @@ public class FileContentStoreService implements ContentStoreService {
 
     private Path getRootPath() {
         return Path.of(properties.getContent().getFilesystem().getRootFolder(),
-                ThreadLocalContextUtil.getTenant().getName().replaceAll(" ", "").trim());
+                ThreadLocalContextUtil.getTenant().getName().replaceAll(" ", "").trim()).toAbsolutePath().normalize();
     }
 
     private InputStream getInputStream(Path path) {
