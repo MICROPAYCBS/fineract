@@ -375,6 +375,7 @@ FINERACT Jira ticket. Ordered by independence from Micropay-specific code.
 | 18 | `DatatableColumnValidationValidator` (fineract-core) | a column length of 0 means "no limit" (PostgreSQL reports it for `text` columns), so text can be saved in a datatable `Text` column | — |
 | 19 | `TellerApiResource.getCashierData` (fineract-branch) | a missing `fromdate` / `todate` stays open instead of becoming the business date (as FINERACT-3427); the twin `MicropayTellerManagementReadPlatformServiceImpl` filters on the window | — |
 | 20 | `FeignRawHttpHelper` (integration-tests) | `delete(path)` for the fork integration tests | — |
+| 21 | `COBFilterApiMatcher` (fineract-loan), new `InvalidJsonRequestFilter` (fineract-core) and `InvalidJsonRequestFilterConfig` (fineract-provider) | a `/v1/batches` body that is not a list of complete requests is answered with 400 instead of 500: the loan filters read it before the JAX-RS exception mappers are reached | — |
 
 Seam PRs (also upstream candidates, zero behaviour change): the 19 `@ConditionalOnMissingBean`
 annotations in §1.1, `ApprovalWorkflowHook`, `ServerExceptionReporter`, `DepositAccountActivationFundingService`.

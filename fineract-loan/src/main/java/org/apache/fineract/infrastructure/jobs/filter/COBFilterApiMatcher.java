@@ -16,6 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
+/*
+ * Modifications Copyright (c) 2026 Micropay. All rights reserved.
+ *
+ * Micropay has modified this file. Micropay's modifications are
+ * proprietary and confidential and are not licensed under the Apache
+ * License. See the LICENSE file in the root of this repository.
+ */
 package org.apache.fineract.infrastructure.jobs.filter;
 
 import static org.apache.fineract.batch.command.CommandStrategyUtils.isRelativeUrlVersioned;
@@ -24,7 +31,9 @@ import java.io.IOException;
 import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.batch.domain.BatchRequest;
+import org.apache.fineract.infrastructure.core.exception.InvalidJsonException;
 import org.apache.fineract.infrastructure.core.http.BodyCachingHttpServletRequestWrapper;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -64,7 +73,7 @@ public abstract class COBFilterApiMatcher implements COBFilterHelper {
     }
 
     protected List<BatchRequest> getBatchRequests(BodyCachingHttpServletRequestWrapper request) throws IOException {
-        List<BatchRequest> batchRequests = objectMapper.readValue(request.getInputStream(), new TypeReference<>() {});
+        List<BatchRequest> batchRequests = parseBatchRequests(request);
         // since we read body, we have to reset so the upcoming readings are successful
         request.resetStream();
         for (BatchRequest batchRequest : batchRequests) {
@@ -75,6 +84,23 @@ public abstract class COBFilterApiMatcher implements COBFilterHelper {
             batchRequest.setRelativeUrl(pathInfo);
         }
         return batchRequests;
+    }
+
+    private List<BatchRequest> parseBatchRequests(BodyCachingHttpServletRequestWrapper request) throws IOException {
+        List<BatchRequest> batchRequests;
+        try {
+            batchRequests = objectMapper.readValue(request.getInputStream(), new TypeReference<>() {});
+        } catch (JacksonException e) {
+            throw new InvalidJsonException(e);
+        }
+        if (batchRequests == null || batchRequests.stream().anyMatch(COBFilterApiMatcher::isIncomplete)) {
+            throw new InvalidJsonException();
+        }
+        return batchRequests;
+    }
+
+    private static boolean isIncomplete(BatchRequest batchRequest) {
+        return batchRequest == null || StringUtils.isBlank(batchRequest.getMethod()) || StringUtils.isBlank(batchRequest.getRelativeUrl());
     }
 
     protected abstract boolean isApiMatching(String method, String pathInfo);
